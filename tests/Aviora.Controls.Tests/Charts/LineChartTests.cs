@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Collections;
 using Avalonia.Media;
 using Aviora.Controls;
 
@@ -104,7 +105,7 @@ public class LineChartTests
     [Fact]
     public void Series_takes_precedence_over_the_legacy_single_series_source()
     {
-        LineChartSeries[] series = [new() { Values = [1, 2, 3] }];
+        AvaloniaList<ChartSeries> series = [new LineChartSeries { Values = [1, 2, 3] }];
         var chart = new LineChart
         {
             Values = [99],

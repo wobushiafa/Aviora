@@ -1,17 +1,31 @@
 using System.Windows.Input;
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Metadata;
+using Avalonia.Controls.Presenters;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
+using Avalonia.Media;
 using Avalonia.VisualTree;
 using Aviora.Presentation.Toasts;
 
 namespace Aviora.Controls;
 
 /// <summary>Displays one styleable toast notification.</summary>
+[TemplatePart(SeverityIndicatorPartName, typeof(Border))]
+[TemplatePart(TitlePartName, typeof(TextBlock))]
+[TemplatePart(ActionPartName, typeof(Button))]
+[TemplatePart(ClosePartName, typeof(Button))]
+[TemplatePart(ContentPresenterPartName, typeof(ContentPresenter))]
 [PseudoClasses(":information", ":success", ":warning", ":error", ":dismissible", ":actionable", ":untitled")]
 public class Toast : ContentControl
 {
+    internal const string SeverityIndicatorPartName = "PART_SeverityIndicator";
+    internal const string TitlePartName = "PART_Title";
+    internal const string ActionPartName = "PART_Action";
+    internal const string ClosePartName = "PART_Close";
+    internal const string ContentPresenterPartName = "PART_ContentPresenter";
     /// <summary>Defines the <see cref="Title"/> property.</summary>
     public static readonly StyledProperty<string?> TitleProperty =
         AvaloniaProperty.Register<Toast, string?>(nameof(Title));
@@ -44,7 +58,16 @@ public class Toast : ContentControl
     public static readonly StyledProperty<object?> ActionCommandParameterProperty =
         AvaloniaProperty.Register<Toast, object?>(nameof(ActionCommandParameter));
 
+    /// <summary>Defines the <see cref="BoxShadow"/> property.</summary>
+    public static readonly StyledProperty<BoxShadows> BoxShadowProperty =
+        AvaloniaProperty.Register<Toast, BoxShadows>(nameof(BoxShadow));
+
+    /// <summary>Defines the <see cref="DismissAutomationName"/> property.</summary>
+    public static readonly StyledProperty<string> DismissAutomationNameProperty =
+        AvaloniaProperty.Register<Toast, string>(nameof(DismissAutomationName), "Dismiss notification");
+
     private readonly DismissToastCommand _dismissCommand;
+    private Button? _closeButton;
 
     static Toast()
     {
@@ -54,6 +77,7 @@ public class Toast : ContentControl
         ActionTextProperty.Changed.AddClassHandler<Toast>((toast, _) => toast.UpdatePseudoClasses());
         ActionCommandProperty.Changed.AddClassHandler<Toast>((toast, _) => toast.UpdatePseudoClasses());
         TitleProperty.Changed.AddClassHandler<Toast>((toast, _) => toast.UpdatePseudoClasses());
+        DismissAutomationNameProperty.Changed.AddClassHandler<Toast>((toast, _) => toast.ApplyDismissAutomationName());
     }
 
     /// <summary>Initializes a toast notification.</summary>
@@ -96,6 +120,20 @@ public class Toast : ContentControl
         set => SetValue(ActionCommandParameterProperty, value);
     }
 
+    /// <summary>Gets or sets the shadow applied to the toast surface.</summary>
+    public BoxShadows BoxShadow
+    {
+        get => GetValue(BoxShadowProperty);
+        set => SetValue(BoxShadowProperty, value);
+    }
+
+    /// <summary>Gets or sets the automation name and tooltip text assigned to the dismiss button.</summary>
+    public string DismissAutomationName
+    {
+        get => GetValue(DismissAutomationNameProperty);
+        set => SetValue(DismissAutomationNameProperty, value);
+    }
+
     /// <summary>Gets the command that requests user dismissal.</summary>
     public ICommand DismissCommand { get; }
 
@@ -105,6 +143,17 @@ public class Toast : ContentControl
 
     /// <summary>Occurs when the user invokes <see cref="DismissCommand"/>.</summary>
     public event EventHandler? DismissRequested;
+
+    /// <inheritdoc />
+    protected override Type StyleKeyOverride => typeof(Toast);
+
+    /// <inheritdoc />
+    protected override void OnApplyTemplate(TemplateAppliedEventArgs e)
+    {
+        base.OnApplyTemplate(e);
+        _closeButton = e.NameScope.Find<Button>(ClosePartName);
+        ApplyDismissAutomationName();
+    }
 
     /// <inheritdoc />
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
@@ -121,19 +170,11 @@ public class Toast : ContentControl
         }
     }
 
-    private void UpdatePseudoClasses()
-    {
-        PseudoClasses.Set(":information", Severity == ToastSeverity.Information);
-        PseudoClasses.Set(":success", Severity == ToastSeverity.Success);
-        PseudoClasses.Set(":warning", Severity == ToastSeverity.Warning);
-        PseudoClasses.Set(":error", Severity == ToastSeverity.Error);
-        PseudoClasses.Set(":dismissible", IsDismissible);
-        PseudoClasses.Set(":actionable", !string.IsNullOrWhiteSpace(ActionText) && ActionCommand is not null);
-        PseudoClasses.Set(":untitled", string.IsNullOrWhiteSpace(Title));
-        _dismissCommand?.RaiseCanExecuteChanged();
-    }
-
-    private static bool IsInteractiveSource(object? source)
+    /// <summary>
+    /// Determines whether the pointer event source resides inside an interactive child element
+    /// that should suppress click-to-dismiss.
+    /// </summary>
+    protected virtual bool IsInteractiveSource(object? source)
     {
         for (Visual? visual = source as Visual; visual is not null; visual = visual.GetVisualParent())
         {
@@ -144,6 +185,27 @@ public class Toast : ContentControl
         }
 
         return false;
+    }
+
+    private void ApplyDismissAutomationName()
+    {
+        if (_closeButton is not null)
+        {
+            AutomationProperties.SetName(_closeButton, DismissAutomationName);
+            ToolTip.SetTip(_closeButton, DismissAutomationName);
+        }
+    }
+
+    private void UpdatePseudoClasses()
+    {
+        PseudoClasses.Set(":information", Severity == ToastSeverity.Information);
+        PseudoClasses.Set(":success", Severity == ToastSeverity.Success);
+        PseudoClasses.Set(":warning", Severity == ToastSeverity.Warning);
+        PseudoClasses.Set(":error", Severity == ToastSeverity.Error);
+        PseudoClasses.Set(":dismissible", IsDismissible);
+        PseudoClasses.Set(":actionable", !string.IsNullOrWhiteSpace(ActionText) && ActionCommand is not null);
+        PseudoClasses.Set(":untitled", string.IsNullOrWhiteSpace(Title));
+        _dismissCommand?.RaiseCanExecuteChanged();
     }
 
     private sealed class DismissToastCommand(Toast owner) : ICommand

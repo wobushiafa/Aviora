@@ -1,5 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Metadata;
+using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Media;
 using Avalonia.Rendering.SceneGraph;
@@ -8,9 +10,19 @@ using SkiaSharp;
 
 namespace Aviora.Controls;
 
-/// <summary>Blurs the already rendered page beneath a tinted, rounded surface.</summary>
-public sealed class BackdropBlur : TemplatedControl
+/// <summary>
+/// Blurs the already rendered content beneath a tinted, rounded surface and optionally hosts foreground content.
+/// </summary>
+[TemplatePart(SurfacePartName, typeof(Border))]
+[TemplatePart(ContentPresenterPartName, typeof(ContentPresenter))]
+public class BackdropBlur : ContentControl
 {
+    /// <summary>The name of the surface border template part.</summary>
+    public const string SurfacePartName = "PART_Surface";
+
+    /// <summary>The name of the content presenter template part.</summary>
+    public const string ContentPresenterPartName = "PART_ContentPresenter";
+
     /// <summary>Defines the <see cref="BlurRadius"/> property.</summary>
     public static readonly StyledProperty<double> BlurRadiusProperty =
         AvaloniaProperty.Register<BackdropBlur, double>(nameof(BlurRadius), 12,
@@ -21,22 +33,28 @@ public sealed class BackdropBlur : TemplatedControl
         AvaloniaProperty.Register<BackdropBlur, double>(nameof(RenderScale), 1,
             validate: value => double.IsFinite(value) && value >= 0.25 && value <= 1);
 
-    // Delegate surface rendering to a real visual child Border so it inherits VisualRoot
-    // HiDPI layout rounding, caches its own border geometry, and never triggers Measure/Arrange in Render().
-    private readonly Border _surface = new() { IsHitTestVisible = false };
-    private readonly BackdropResourcesOwner _backdropResources = new();
+    /// <summary>Defines the <see cref="BoxShadow"/> property.</summary>
+    public static readonly StyledProperty<BoxShadows> BoxShadowProperty =
+        AvaloniaProperty.Register<BackdropBlur, BoxShadows>(nameof(BoxShadow));
 
-    /// <summary>Initializes a new backdrop blur surface.</summary>
-    public BackdropBlur()
-    {
-        LogicalChildren.Add(_surface);
-        VisualChildren.Add(_surface);
-        SyncSurfaceProperties();
-    }
+    /// <summary>Defines the <see cref="FallbackBrush"/> property.</summary>
+    public static readonly StyledProperty<IBrush?> FallbackBrushProperty =
+        AvaloniaProperty.Register<BackdropBlur, IBrush?>(nameof(FallbackBrush));
+
+    // Fallback Border used only when rendered bare without a ControlTemplate (e.g. direct RenderTargetBitmap tests).
+    private Border? _fallbackSurface;
+    private bool _hasTemplate;
+    private readonly BackdropResourcesOwner _backdropResources = new();
 
     static BackdropBlur()
     {
-        AffectsRender<BackdropBlur>(BlurRadiusProperty, RenderScaleProperty, CornerRadiusProperty);
+        AffectsRender<BackdropBlur>(
+            BlurRadiusProperty,
+            RenderScaleProperty,
+            BackgroundSizingProperty,
+            BorderThicknessProperty,
+            CornerRadiusProperty,
+            FallbackBrushProperty);
         IsVisibleProperty.Changed.AddClassHandler<BackdropBlur>((control, e) =>
         {
             if (!e.GetNewValue<bool>())
@@ -44,41 +62,13 @@ public sealed class BackdropBlur : TemplatedControl
                 control._backdropResources.ReleaseTransientSurfaces();
             }
         });
-        BackgroundProperty.Changed.AddClassHandler<BackdropBlur>((control, _) => control.SyncSurfaceProperties());
-        BackgroundSizingProperty.Changed.AddClassHandler<BackdropBlur>((control, _) => control.SyncSurfaceProperties());
-        BorderBrushProperty.Changed.AddClassHandler<BackdropBlur>((control, _) => control.SyncSurfaceProperties());
-        BorderThicknessProperty.Changed.AddClassHandler<BackdropBlur>((control, _) => control.SyncSurfaceProperties());
-        CornerRadiusProperty.Changed.AddClassHandler<BackdropBlur>((control, _) => control.SyncSurfaceProperties());
-    }
-
-    /// <inheritdoc />
-    protected override Size MeasureOverride(Size availableSize)
-    {
-        _surface.Measure(availableSize);
-        return base.MeasureOverride(availableSize);
-    }
-
-    /// <inheritdoc />
-    protected override Size ArrangeOverride(Size finalSize)
-    {
-        _surface.Arrange(new Rect(finalSize));
-        return finalSize;
-    }
-
-    private void SyncSurfaceProperties()
-    {
-        _surface.Background = Background;
-        _surface.BackgroundSizing = BackgroundSizing;
-        _surface.BorderBrush = BorderBrush;
-        _surface.BorderThickness = BorderThickness;
-        _surface.CornerRadius = CornerRadius;
-    }
-
-    /// <inheritdoc />
-    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
-    {
-        _backdropResources.ReleaseTransientSurfaces();
-        base.OnDetachedFromVisualTree(e);
+        BackgroundProperty.Changed.AddClassHandler<BackdropBlur>((control, _) => control.SyncFallbackSurface());
+        BackgroundSizingProperty.Changed.AddClassHandler<BackdropBlur>((control, _) => control.SyncFallbackSurface());
+        BorderBrushProperty.Changed.AddClassHandler<BackdropBlur>((control, _) => control.SyncFallbackSurface());
+        BorderThicknessProperty.Changed.AddClassHandler<BackdropBlur>((control, _) => control.SyncFallbackSurface());
+        CornerRadiusProperty.Changed.AddClassHandler<BackdropBlur>((control, _) => control.SyncFallbackSurface());
+        BoxShadowProperty.Changed.AddClassHandler<BackdropBlur>((control, _) => control.SyncFallbackSurface());
+        PaddingProperty.Changed.AddClassHandler<BackdropBlur>((control, _) => control.SyncFallbackSurface());
     }
 
     /// <summary>
@@ -102,6 +92,65 @@ public sealed class BackdropBlur : TemplatedControl
         set => SetValue(RenderScaleProperty, value);
     }
 
+    /// <summary>
+    /// Gets or sets the box shadows rendered around the surface.
+    /// </summary>
+    public BoxShadows BoxShadow
+    {
+        get => GetValue(BoxShadowProperty);
+        set => SetValue(BoxShadowProperty, value);
+    }
+
+    /// <summary>
+    /// Gets or sets an optional brush painted beneath the surface when the platform renderer
+    /// does not support Skia backdrop sampling.
+    /// </summary>
+    public IBrush? FallbackBrush
+    {
+        get => GetValue(FallbackBrushProperty);
+        set => SetValue(FallbackBrushProperty, value);
+    }
+
+    /// <inheritdoc />
+    protected override void OnApplyTemplate(TemplateAppliedEventArgs e)
+    {
+        DetachFallbackSurface();
+        _hasTemplate = true;
+        base.OnApplyTemplate(e);
+    }
+
+    /// <inheritdoc />
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        if (!_hasTemplate && Template is null)
+        {
+            EnsureFallbackSurface();
+            _fallbackSurface!.Measure(availableSize);
+            return base.MeasureOverride(availableSize);
+        }
+
+        return base.MeasureOverride(availableSize);
+    }
+
+    /// <inheritdoc />
+    protected override Size ArrangeOverride(Size finalSize)
+    {
+        if (!_hasTemplate && Template is null && _fallbackSurface is not null)
+        {
+            _fallbackSurface.Arrange(new Rect(finalSize));
+            return finalSize;
+        }
+
+        return base.ArrangeOverride(finalSize);
+    }
+
+    /// <inheritdoc />
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        _backdropResources.ReleaseTransientSurfaces();
+        base.OnDetachedFromVisualTree(e);
+    }
+
     /// <inheritdoc />
     public override void Render(DrawingContext context)
     {
@@ -109,7 +158,101 @@ public sealed class BackdropBlur : TemplatedControl
         if (bounds.Width <= 0 || bounds.Height <= 0) return;
 
         if (BlurRadius > 0)
-            context.Custom(new BackdropOperation(bounds, CornerRadius, BlurRadius, RenderScale, _backdropResources));
+        {
+            (Rect clipBounds, CornerRadius clipCorners) = ResolveBackdropClip(bounds);
+            if (clipBounds.Width > 0 && clipBounds.Height > 0)
+            {
+                context.Custom(new BackdropOperation(
+                    clipBounds,
+                    clipCorners,
+                    BlurRadius,
+                    RenderScale,
+                    FallbackBrush,
+                    _backdropResources));
+            }
+        }
+    }
+
+    /// <summary>
+    /// Computes the clip rectangle and corner radii used for backdrop sampling, honoring
+    /// <see cref="TemplatedControl.BackgroundSizing"/> and <see cref="TemplatedControl.BorderThickness"/>.
+    /// </summary>
+    protected virtual (Rect ClipRect, CornerRadius ClipCorners) ResolveBackdropClip(Rect bounds)
+    {
+        Thickness thickness = BorderThickness;
+        CornerRadius corners = CornerRadius;
+
+        if (thickness == default)
+        {
+            return (bounds, corners);
+        }
+
+        double insetScale = BackgroundSizing switch
+        {
+            BackgroundSizing.OuterBorderEdge => 0.0,
+            BackgroundSizing.CenterBorder => 0.5,
+            _ => 1.0,
+        };
+
+        if (insetScale == 0.0)
+        {
+            return (bounds, corners);
+        }
+
+        var inset = new Thickness(
+            thickness.Left * insetScale,
+            thickness.Top * insetScale,
+            thickness.Right * insetScale,
+            thickness.Bottom * insetScale);
+        Rect clipped = bounds.Deflate(inset);
+        var clippedCorners = new CornerRadius(
+            Math.Max(0, corners.TopLeft - Math.Max(inset.Left, inset.Top)),
+            Math.Max(0, corners.TopRight - Math.Max(inset.Right, inset.Top)),
+            Math.Max(0, corners.BottomRight - Math.Max(inset.Right, inset.Bottom)),
+            Math.Max(0, corners.BottomLeft - Math.Max(inset.Left, inset.Bottom)));
+        return (clipped, clippedCorners);
+    }
+
+    private void EnsureFallbackSurface()
+    {
+        if (_fallbackSurface is not null)
+        {
+            SyncFallbackSurface();
+            return;
+        }
+
+        _fallbackSurface = new Border { IsHitTestVisible = false };
+        LogicalChildren.Add(_fallbackSurface);
+        VisualChildren.Add(_fallbackSurface);
+        SyncFallbackSurface();
+    }
+
+    private void DetachFallbackSurface()
+    {
+        if (_fallbackSurface is null)
+        {
+            return;
+        }
+
+        VisualChildren.Remove(_fallbackSurface);
+        LogicalChildren.Remove(_fallbackSurface);
+        _fallbackSurface = null;
+    }
+
+    private void SyncFallbackSurface()
+    {
+        if (_fallbackSurface is null)
+        {
+            return;
+        }
+
+        _fallbackSurface.Background = Background;
+        _fallbackSurface.BackgroundSizing = BackgroundSizing;
+        _fallbackSurface.BorderBrush = BorderBrush;
+        _fallbackSurface.BorderThickness = BorderThickness;
+        _fallbackSurface.CornerRadius = CornerRadius;
+        _fallbackSurface.BoxShadow = BoxShadow;
+        _fallbackSurface.Padding = Padding;
     }
 
     // Operations keep immutable drawing parameters. Only their render resources are
@@ -129,6 +272,7 @@ public sealed class BackdropBlur : TemplatedControl
                 return resources;
             }
         }
+
         public void ReleaseTransientSurfaces()
         {
             BackdropResources? resources;
@@ -150,15 +294,22 @@ public sealed class BackdropBlur : TemplatedControl
         private readonly CornerRadius _corners;
         private readonly double _radius;
         private readonly double _renderScale;
+        private readonly IBrush? _fallbackBrush;
         private BackdropResources? _resources;
 
-        public BackdropOperation(Rect bounds, CornerRadius corners, double radius, double renderScale,
+        public BackdropOperation(
+            Rect bounds,
+            CornerRadius corners,
+            double radius,
+            double renderScale,
+            IBrush? fallbackBrush,
             BackdropResourcesOwner owner)
         {
             _bounds = bounds;
             _corners = corners;
             _radius = radius;
             _renderScale = renderScale;
+            _fallbackBrush = fallbackBrush;
             _resources = owner.Acquire();
         }
 
@@ -166,11 +317,33 @@ public sealed class BackdropBlur : TemplatedControl
         public bool HitTest(Point point) => _bounds.Contains(point);
         public bool Equals(ICustomDrawOperation? other) => other is BackdropOperation operation
             && ReferenceEquals(operation._resources, _resources)
+            && ReferenceEquals(operation._fallbackBrush, _fallbackBrush)
             && operation._bounds == _bounds && operation._corners == _corners
             && operation._radius == _radius && operation._renderScale == _renderScale;
         public void Dispose() => Interlocked.Exchange(ref _resources, null)?.Release();
-        public void Render(ImmediateDrawingContext context) =>
-            Volatile.Read(ref _resources)?.Render(context, _bounds, _corners, _radius, _renderScale);
+        public void Render(ImmediateDrawingContext context)
+        {
+            if (Volatile.Read(ref _resources)?.Render(context, _bounds, _corners, _radius, _renderScale) == true)
+            {
+                return;
+            }
+
+            if (_fallbackBrush is not null)
+            {
+                IImmutableBrush? immutable = _fallbackBrush as IImmutableBrush
+                    ?? (_fallbackBrush as Brush)?.ToImmutable()
+                    ?? (_fallbackBrush is ISolidColorBrush solid
+                        ? new Avalonia.Media.Immutable.ImmutableSolidColorBrush(solid.Color, solid.Opacity)
+                        : null);
+                if (immutable is not null)
+                {
+                    using (context.PushClip(new RoundedRect(_bounds, _corners)))
+                    {
+                        context.DrawRectangle(immutable, null, _bounds);
+                    }
+                }
+            }
+        }
     }
 
     private sealed class BackdropResources
@@ -245,40 +418,34 @@ public sealed class BackdropBlur : TemplatedControl
             }
         }
 
-        public void Render(ImmediateDrawingContext context, Rect bounds, CornerRadius corners, double radius, double renderScale)
+        public bool Render(ImmediateDrawingContext context, Rect bounds, CornerRadius corners, double radius, double renderScale)
         {
             // Protect resource updates when the same control is also rendered to a
             // bitmap. UI code never mutates the native paints, filters, or surfaces.
             lock (this)
             {
-                if (_references <= 0 || context.TryGetFeature<ISkiaSharpApiLeaseFeature>() is not { } feature) return;
+                if (_references <= 0) return true;
+                if (context.TryGetFeature<ISkiaSharpApiLeaseFeature>() is not { } feature) return false;
                 using var lease = feature.Lease();
-                if (lease.CurrentOpacity <= 0) return;
+                if (lease.CurrentOpacity <= 0) return true;
                 var canvas = lease.SkCanvas;
                 var matrix = canvas.TotalMatrix;
-                var rect = new SKRect(0, 0, (float)bounds.Width, (float)bounds.Height);
+                var rect = new SKRect((float)bounds.Left, (float)bounds.Top, (float)bounds.Right, (float)bounds.Bottom);
                 var deviceRect = matrix.MapRect(rect);
                 if (!float.IsFinite(deviceRect.Left) || !float.IsFinite(deviceRect.Top)
-                    || !float.IsFinite(deviceRect.Right) || !float.IsFinite(deviceRect.Bottom)) return;
+                    || !float.IsFinite(deviceRect.Right) || !float.IsFinite(deviceRect.Bottom)) return true;
                 var sigmaX = (float)radius * MathF.Sqrt(matrix.ScaleX * matrix.ScaleX + matrix.SkewX * matrix.SkewX);
                 var sigmaY = (float)radius * MathF.Sqrt(matrix.SkewY * matrix.SkewY + matrix.ScaleY * matrix.ScaleY);
-                if (!float.IsFinite(sigmaX) || !float.IsFinite(sigmaY) || sigmaX <= 0 || sigmaY <= 0) return;
+                if (!float.IsFinite(sigmaX) || !float.IsFinite(sigmaY) || sigmaX <= 0 || sigmaY <= 0) return true;
                 var visible = canvas.DeviceClipBounds;
                 if (deviceRect.Right <= visible.Left || deviceRect.Left >= visible.Right
-                    || deviceRect.Bottom <= visible.Top || deviceRect.Top >= visible.Bottom) return;
+                    || deviceRect.Bottom <= visible.Top || deviceRect.Top >= visible.Bottom) return true;
                 UpdateClip(bounds, corners, rect);
 
-                // Keep one physical pixel around the rounded device clip: integer
-                // clip bounds can otherwise trim a fractional, fully visible card
-                // and change its downsampling grid as it moves.
                 var captureRect = new SKRect(Math.Max(deviceRect.Left, visible.Left - 1f), Math.Max(deviceRect.Top, visible.Top - 1f),
                     Math.Min(deviceRect.Right, visible.Right + 1f), Math.Min(deviceRect.Bottom, visible.Bottom + 1f));
-                // Output may be clipped by a scrolling viewport. Input still includes
-                // the full halo beyond that clip, bounded only by the source surface.
                 captureRect.Inflate(3 * sigmaX, 3 * sigmaY);
 
-                // Dispose snapshot before writing back to canvas so Skia never triggers
-                // a full-window framebuffer copy-on-write on the target surface.
                 SKImage? snapshot = lease.SkSurface?.Snapshot();
                 try
                 {
@@ -289,20 +456,16 @@ public sealed class BackdropBlur : TemplatedControl
                         snapshot = null;
                         if (renderScale == 1 && _blurSurface is not null) DisposeWorkSurfaces();
                         RenderNativeBackdrop(canvas, deviceRect, sigmaX, sigmaY, lease.CurrentOpacity);
-                        return;
+                        return true;
                     }
 
-                    // Partial dirty-rect redraws (e.g. a foreground Slider updating above the blur)
-                    // only clear the dirty rect on the target surface; outside it, the surface still
-                    // holds the previous frame's blur, tint, and foreground. Maintain an uncontaminated
-                    // backdrop copy and patch only the newly redrawn dirty rect into it.
                     if (!EnsureAndPatchCleanBackdrop(lease.SkSurface!, snapshot, gpu, deviceRect, sigmaX, sigmaY, visible, captureRect, out bool fullCleanVisible, out var renderCapture))
                     {
                         snapshot.Dispose();
                         snapshot = null;
                         if (renderScale == 1 && _blurSurface is not null) DisposeWorkSurfaces();
                         RenderNativeBackdrop(canvas, deviceRect, sigmaX, sigmaY, lease.CurrentOpacity);
-                        return;
+                        return true;
                     }
 
                     if (renderScale == 1)
@@ -313,17 +476,17 @@ public sealed class BackdropBlur : TemplatedControl
                         if (fullCleanVisible)
                         {
                             RenderNativeBackdrop(canvas, deviceRect, sigmaX, sigmaY, lease.CurrentOpacity);
-                            return;
+                            return true;
                         }
 
                         using var cleanImage = _cleanBackdrop!.Snapshot();
                         if (cleanImage is null)
                         {
                             RenderNativeBackdrop(canvas, deviceRect, sigmaX, sigmaY, lease.CurrentOpacity);
-                            return;
+                            return true;
                         }
                         RenderCleanBackdrop(canvas, cleanImage, _cleanRect, sigmaX, sigmaY, lease.CurrentOpacity);
-                        return;
+                        return true;
                     }
 
                     using var downsampledSource = fullCleanVisible ? null : _cleanBackdrop!.Snapshot();
@@ -338,7 +501,7 @@ public sealed class BackdropBlur : TemplatedControl
                             RenderNativeBackdrop(canvas, deviceRect, sigmaX, sigmaY, lease.CurrentOpacity);
                         else if (downsampledSource is not null)
                             RenderCleanBackdrop(canvas, downsampledSource, _cleanRect, sigmaX, sigmaY, lease.CurrentOpacity);
-                        return;
+                        return true;
                     }
                     _compositePaint ??= new SKPaint();
                     _compositePaint.Color = SKColors.White.WithAlpha((byte)Math.Clamp(lease.CurrentOpacity * 255, 0, 255));
@@ -354,6 +517,7 @@ public sealed class BackdropBlur : TemplatedControl
                             canvas.DrawImage(image, sampleRect, destination, LinearSampling, _compositePaint);
                     }
                     finally { canvas.Restore(); }
+                    return true;
                 }
                 finally
                 {
@@ -611,8 +775,6 @@ public sealed class BackdropBlur : TemplatedControl
                 && compatible) return true;
             bool growing = compatible && (info.Width > _workInfo.Width || info.Height > _workInfo.Height);
             DisposeWorkSurfaces();
-            // Fixed sizes keep an exact texture and the simpler whole-image draw.
-            // Once sizes grow, reserve space for small subsequent animation changes.
             var capacity = new SKImageInfo(growing ? (info.Width + 15) / 16 * 16 : info.Width,
                 growing ? (info.Height + 15) / 16 * 16 : info.Height,
                 info.ColorType, info.AlphaType, info.ColorSpace);

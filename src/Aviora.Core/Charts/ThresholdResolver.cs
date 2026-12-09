@@ -12,15 +12,26 @@ public static class ThresholdResolver
     public static ThresholdRule? Resolve(
         double value,
         IEnumerable<ThresholdRule>? thresholds,
+        ThresholdDirection direction) =>
+        Resolve<ThresholdRule>(value, thresholds, direction);
+
+    /// <summary>
+    /// Returns the matching threshold rule, or <see langword="null"/> when no threshold matches.
+    /// Collection order does not affect the result.
+    /// </summary>
+    public static T? Resolve<T>(
+        double value,
+        IEnumerable<T>? thresholds,
         ThresholdDirection direction)
+        where T : class, IThresholdRule
     {
         if (!IsFinite(value) || thresholds == null)
         {
             return null;
         }
 
-        ThresholdRule? match = null;
-        foreach (ThresholdRule? candidate in thresholds)
+        T? match = null;
+        foreach (T? candidate in thresholds)
         {
             if (candidate is null || !IsFinite(candidate.Value))
             {

@@ -1,6 +1,8 @@
 using Avalonia;
 using Avalonia.Animation.Easings;
 using Avalonia.Controls;
+using Avalonia.Controls.Metadata;
+using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Templates;
 using Avalonia.Layout;
 using Avalonia.VisualTree;
@@ -15,8 +17,11 @@ namespace Aviora.Controls;
 /// <see cref="HeroHost"/>. When one departs or becomes hidden and the other appears, the host animates
 /// a visual shuttle smoothly between their bounds.
 /// </remarks>
+[TemplatePart(ContentPresenterPartName, typeof(ContentPresenter))]
+[PseudoClasses(":in-flight")]
 public class Hero : ContentControl
 {
+    internal const string ContentPresenterPartName = "PART_ContentPresenter";
     /// <summary>Defines the <see cref="IsHeroEnabled"/> property.</summary>
     public static readonly StyledProperty<bool> IsHeroEnabledProperty =
         AvaloniaProperty.Register<Hero, bool>(nameof(IsHeroEnabled), true);
@@ -53,6 +58,7 @@ public class Hero : ContentControl
     private bool _isRegisteredAsVisible;
     private object? _registeredTag;
     private int _flightHideCount;
+    private bool _isDirectFlightActive;
     private double _opacityBeforeFlight = 1.0;
     private bool _hitTestBeforeFlight = true;
     private bool _isHiddenByClosingOverlay;
@@ -161,6 +167,7 @@ public class Hero : ContentControl
         }
 
         _flightHideCount++;
+        UpdateInFlightPseudoClass();
     }
 
     internal void EndFlightPlaceholderHide()
@@ -176,9 +183,25 @@ public class Hero : ContentControl
             Opacity = _opacityBeforeFlight;
             IsHitTestVisible = _hitTestBeforeFlight;
         }
+
+        UpdateInFlightPseudoClass();
     }
 
-    internal bool IsDirectFlightActive { get; set; }
+    internal bool IsDirectFlightActive
+    {
+        get => _isDirectFlightActive;
+        set
+        {
+            if (_isDirectFlightActive != value)
+            {
+                _isDirectFlightActive = value;
+                UpdateInFlightPseudoClass();
+            }
+        }
+    }
+
+    private void UpdateInFlightPseudoClass() =>
+        PseudoClasses.Set(":in-flight", _flightHideCount > 0 || _isDirectFlightActive);
 
     internal bool BeginOverlayCloseDeparture()
     {
@@ -228,6 +251,9 @@ public class Hero : ContentControl
     internal void NotifyAncestorVisibilityChanged() => SyncVisibilityState();
 
     /// <inheritdoc />
+    protected override Type StyleKeyOverride => typeof(Hero);
+
+    /// <inheritdoc />
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
@@ -265,6 +291,9 @@ public class Hero : ContentControl
             Opacity = _opacityBeforeFlight;
             IsHitTestVisible = _hitTestBeforeFlight;
         }
+
+        _isDirectFlightActive = false;
+        UpdateInFlightPseudoClass();
 
         base.OnDetachedFromVisualTree(e);
     }

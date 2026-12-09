@@ -3,9 +3,12 @@ using Avalonia.Animation;
 using Avalonia.Animation.Easings;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
+using Avalonia.Controls.Templates;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
+using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Rendering.Composition;
 using Avalonia.Threading;
@@ -136,7 +139,8 @@ public class DialogTests
                 .OfType<Border>()
                 .Single(control => control.Name == "PART_DialogSurface");
 
-            Assert.Equal(Brushes.White, surface.Background);
+            var surfaceBrush = Assert.IsAssignableFrom<ISolidColorBrush>(surface.Background);
+            Assert.Equal(Colors.White, surfaceBrush.Color);
         }
         finally
         {
@@ -728,8 +732,8 @@ public class DialogTests
             Assert.True(surface.IsVisible);
             Assert.Equal(0, overlay.Opacity);
             Assert.Equal(0, surface.Opacity);
-            Assert.Equal(0.96, scale.ScaleX);
-            Assert.Equal(0.96, scale.ScaleY);
+            Assert.Equal(0.94, scale.ScaleX);
+            Assert.Equal(0.94, scale.ScaleY);
             Assert.Null(surface.Transitions);
             Assert.Null(scale.Transitions);
             Assert.Equal(0, openedCount);
@@ -748,7 +752,7 @@ public class DialogTests
             Dispatcher.UIThread.RunJobs();
 
             Assert.InRange(surface.Opacity, 0.01, 0.99);
-            Assert.InRange(scale.ScaleX, 0.961, 0.999);
+            Assert.InRange(scale.ScaleX, 0.941, 0.999);
 
             await Task.Delay(200);
             AvaloniaHeadlessPlatform.ForceRenderTimerTick();
@@ -830,7 +834,7 @@ public class DialogTests
             // When the nested dialog's template is applied during Frame 0, it must remain in its initial hidden state.
             Assert.True(observedOnTemplateApplied);
             Assert.Equal(0, opacityOnTemplateApplied);
-            Assert.Equal(0.96, scaleOnTemplateApplied);
+            Assert.Equal(0.94, scaleOnTemplateApplied);
             Assert.Null(transitionsOnTemplateApplied);
 
             Assert.True(surface.IsVisible);
@@ -1338,6 +1342,242 @@ public class DialogTests
         finally
         {
             window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Custom_OverlayTransition_is_invoked_without_overwriting_user_transform_or_transitions()
+    {
+        var transition = new RecordingOverlayTransition();
+        var userTransform = new RotateTransform(15);
+        var userTransitions = new Transitions
+        {
+            new DoubleTransition { Property = Visual.OpacityProperty, Duration = TimeSpan.FromMilliseconds(50) },
+        };
+        var dialog = new Dialog { OverlayTransition = transition };
+        var window = new Window { Content = dialog };
+
+        try
+        {
+            window.Show();
+            await FlushDispatcherAsync();
+
+            var surface = dialog.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "PART_DialogSurface");
+            var overlay = dialog.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "PART_DialogOverlay");
+            surface.RenderTransform = userTransform;
+            surface.Transitions = userTransitions;
+            overlay.Transitions = userTransitions;
+
+            int openedCount = 0;
+            int closedCount = 0;
+            dialog.Opened += (_, _) => openedCount++;
+            dialog.Closed += (_, _) => closedCount++;
+
+            dialog.IsOpen = true;
+            await FlushDispatcherAsync();
+
+            Assert.Equal(1, transition.PrepareOpenCount);
+            Assert.Equal(1, transition.RunOpenCount);
+            Assert.Equal(1, openedCount);
+            Assert.Same(userTransform, surface.RenderTransform);
+            Assert.Same(userTransitions, surface.Transitions);
+            Assert.Same(userTransitions, overlay.Transitions);
+
+            Assert.True(dialog.TryClose());
+            await FlushDispatcherAsync();
+
+            Assert.Equal(1, transition.RunCloseCount);
+            Assert.Equal(1, closedCount);
+            Assert.Same(userTransform, surface.RenderTransform);
+            Assert.Same(userTransitions, surface.Transitions);
+            Assert.Same(userTransitions, overlay.Transitions);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Dialog_customizable_properties_and_protected_virtual_hooks_work()
+    {
+        var service = new CustomDialogService();
+        var dialog = new CustomDialog
+        {
+            Service = service,
+            IsAnimationEnabled = false,
+            ScaleFrom = 0.85,
+            HorizontalDialogAlignment = HorizontalAlignment.Right,
+            VerticalDialogAlignment = VerticalAlignment.Bottom,
+            CloseOverlayAutomationName = "Dismiss modal",
+        };
+        var window = new Window { Content = dialog };
+
+        try
+        {
+            Assert.Throws<ArgumentException>(() => dialog.ScaleFrom = 0);
+            Assert.Throws<ArgumentException>(() => dialog.ScaleFrom = double.NaN);
+            Assert.Throws<ArgumentException>(() => service.Close("   "));
+
+            window.Show();
+            await FlushDispatcherAsync();
+
+            var surface = dialog.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "PART_DialogSurface");
+            var overlay = dialog.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "PART_DialogOverlay");
+            var scale = Assert.IsType<ScaleTransform>(surface.RenderTransform);
+
+            Assert.Equal(0.85, scale.ScaleX);
+            Assert.Equal(HorizontalAlignment.Right, surface.HorizontalAlignment);
+            Assert.Equal(VerticalAlignment.Bottom, surface.VerticalAlignment);
+            Assert.Equal("Dismiss modal", AutomationProperties.GetName(overlay));
+
+            Task<DialogResult> first = service.ShowAsync(new DialogRequest("Parent"));
+            await FlushDispatcherAsync();
+            Task<DialogResult> nested = service.ShowAsync(new DialogRequest("Child")
+            {
+                PresentationMode = DialogPresentationMode.Stack,
+            });
+            await FlushDispatcherAsync();
+
+            Assert.Equal(1, service.PresentCount);
+            Assert.Equal(1, dialog.OpeningCount);
+            Assert.Equal(1, dialog.OpenedCount);
+            Assert.Equal(1, dialog.NestedCreatedCount);
+
+            Assert.True(service.Close(result: "child-ok"));
+            await FlushDispatcherAsync();
+            Assert.Equal("child-ok", (await nested).GetValue<string>());
+
+            Assert.True(service.Close(result: "parent-ok"));
+            await FlushDispatcherAsync();
+            Assert.Equal("parent-ok", (await first).GetValue<string>());
+            Assert.Equal(1, dialog.ClosingCount);
+            Assert.Equal(1, dialog.ClosedCount);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Dialog_traps_tab_navigation_off_background_content_presenter_and_restores_on_close()
+    {
+        var backgroundButton = new Button { Content = "Background" };
+        var dialog = new Dialog
+        {
+            IsAnimationEnabled = false,
+            Content = backgroundButton,
+            DialogContent = new Button { Content = "Inside" },
+        };
+        var window = new Window { Content = dialog };
+
+        try
+        {
+            window.Show();
+            await FlushDispatcherAsync();
+
+            ContentPresenter contentPresenter = dialog.GetTemplateDescendants()
+                .OfType<ContentPresenter>()
+                .Single(p => p.Name == "PART_ContentPresenter");
+            KeyboardNavigation.SetTabNavigation(contentPresenter, KeyboardNavigationMode.Continue);
+
+            dialog.IsOpen = true;
+            await FlushDispatcherAsync();
+
+            Assert.True(contentPresenter.IsEnabled);
+            Assert.Equal(KeyboardNavigationMode.None, KeyboardNavigation.GetTabNavigation(contentPresenter));
+
+            Assert.True(dialog.TryClose());
+            await FlushDispatcherAsync();
+
+            Assert.True(contentPresenter.IsEnabled);
+            Assert.Equal(KeyboardNavigationMode.Continue, KeyboardNavigation.GetTabNavigation(contentPresenter));
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    private sealed class RecordingOverlayTransition : IOverlayTransition
+    {
+        public int PrepareOpenCount { get; private set; }
+        public int RunOpenCount { get; private set; }
+        public int RunCloseCount { get; private set; }
+        public int CancelCount { get; private set; }
+
+        public TimeSpan GetOpenDuration(Control host) => TimeSpan.Zero;
+        public TimeSpan GetCloseDuration(Control host) => TimeSpan.Zero;
+
+        public void PrepareOpen(Control host, Visual? overlay, Visual? surface) => PrepareOpenCount++;
+
+        public void RunOpen(Control host, Visual? overlay, Visual? surface, Action onCompleted)
+        {
+            RunOpenCount++;
+            onCompleted();
+        }
+
+        public void RunClose(Control host, Visual? overlay, Visual? surface, Action onCompleted)
+        {
+            RunCloseCount++;
+            onCompleted();
+        }
+
+        public void Cancel(Control host, Visual? overlay, Visual? surface) => CancelCount++;
+    }
+
+    private sealed class CustomDialog : Dialog
+    {
+        public int OpeningCount { get; private set; }
+        public int OpenedCount { get; private set; }
+        public int ClosingCount { get; private set; }
+        public int ClosedCount { get; private set; }
+        public int NestedCreatedCount { get; private set; }
+
+        protected override void OnOpening(DialogOpeningEventArgs e)
+        {
+            OpeningCount++;
+            base.OnOpening(e);
+        }
+
+        protected override void OnOpened()
+        {
+            OpenedCount++;
+            base.OnOpened();
+        }
+
+        protected override void OnClosing(DialogClosingEventArgs e)
+        {
+            ClosingCount++;
+            base.OnClosing(e);
+        }
+
+        protected override void OnClosed(DialogClosedEventArgs e)
+        {
+            ClosedCount++;
+            base.OnClosed(e);
+        }
+
+        protected override Dialog CreateNestedDialog(DialogRequest request, object? content)
+        {
+            NestedCreatedCount++;
+            return base.CreateNestedDialog(request, content);
+        }
+    }
+
+    private sealed class CustomDialogService : DialogService
+    {
+        public int PresentCount { get; private set; }
+
+        protected override void PresentOnHost(IDialogHost host, DialogRequest request, object? content)
+        {
+            if (request.PresentationMode != DialogPresentationMode.Stack)
+            {
+                PresentCount++;
+            }
+
+            base.PresentOnHost(host, request, content);
         }
     }
 

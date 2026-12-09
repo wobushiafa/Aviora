@@ -4,7 +4,7 @@ using Aviora.Presentation.Dialogs;
 namespace Aviora.Controls;
 
 /// <summary>Default queued implementation of <see cref="IDialogHostService"/>.</summary>
-public sealed class DialogService : IDialogHostService
+public class DialogService : IDialogHostService
 {
     private readonly object _syncRoot = new();
     private readonly Dictionary<string, HostState> _hosts = new(StringComparer.Ordinal);
@@ -28,10 +28,14 @@ public sealed class DialogService : IDialogHostService
     {
     }
 
+    /// <summary>Gets the application-wide options configured for this service, if any.</summary>
+    protected DialogServiceOptions? Options => _options;
+
     /// <inheritdoc />
-    public Task<DialogResult> ShowAsync(DialogRequest request, CancellationToken cancellationToken = default)
+    public virtual Task<DialogResult> ShowAsync(DialogRequest request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
+        ArgumentException.ThrowIfNullOrWhiteSpace(request.HostId);
 
         if (cancellationToken.IsCancellationRequested)
         {
@@ -39,6 +43,7 @@ public sealed class DialogService : IDialogHostService
         }
 
         request = ApplyOptions(request);
+        ArgumentException.ThrowIfNullOrWhiteSpace(request.HostId);
         var operation = new DialogOperation(this, request, cancellationToken);
         if (request.ContentFactory is null)
         {
@@ -77,7 +82,7 @@ public sealed class DialogService : IDialogHostService
         operation.RegisterCancellation();
         if (nestedHost is not null)
         {
-            Dispatcher.UIThread.Post(() => PresentIfActive(operation, nestedHost));
+            PostToUI(() => PresentIfActive(operation, nestedHost));
         }
         else
         {
@@ -86,7 +91,8 @@ public sealed class DialogService : IDialogHostService
         return operation.Completion.Task;
     }
 
-    private DialogRequest ApplyOptions(DialogRequest request)
+    /// <summary>Applies service-level default options to an incoming dialog request.</summary>
+    protected virtual DialogRequest ApplyOptions(DialogRequest request)
     {
         if (_options is null)
         {
@@ -112,8 +118,10 @@ public sealed class DialogService : IDialogHostService
     }
 
     /// <inheritdoc />
-    public bool Close(string hostId = DialogHost.DefaultId, object? result = null)
+    public virtual bool Close(string hostId = DialogHost.DefaultId, object? result = null)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(hostId);
+
         DialogOperation? operation;
         lock (_syncRoot)
         {
@@ -129,7 +137,7 @@ public sealed class DialogService : IDialogHostService
     }
 
     /// <inheritdoc />
-    public void Attach(IDialogHost host, string hostId)
+    public virtual void Attach(IDialogHost host, string hostId)
     {
         ArgumentNullException.ThrowIfNull(host);
         ArgumentException.ThrowIfNullOrWhiteSpace(hostId);
@@ -149,8 +157,11 @@ public sealed class DialogService : IDialogHostService
     }
 
     /// <inheritdoc />
-    public void Detach(IDialogHost host, string hostId)
+    public virtual void Detach(IDialogHost host, string hostId)
     {
+        ArgumentNullException.ThrowIfNull(host);
+        ArgumentException.ThrowIfNullOrWhiteSpace(hostId);
+
         List<DialogOperation>? detached = null;
         lock (_syncRoot)
         {
@@ -187,8 +198,11 @@ public sealed class DialogService : IDialogHostService
     }
 
     /// <inheritdoc />
-    public void Complete(IDialogHost host, string hostId, object? result, DialogCloseReason reason)
+    public virtual void Complete(IDialogHost host, string hostId, object? result, DialogCloseReason reason)
     {
+        ArgumentNullException.ThrowIfNull(host);
+        ArgumentException.ThrowIfNullOrWhiteSpace(hostId);
+
         DialogOperation? operation;
         DialogOperation? restored = null;
         lock (_syncRoot)
@@ -211,13 +225,24 @@ public sealed class DialogService : IDialogHostService
         operation?.Complete(new DialogResult(result, reason));
         if (restored is not null)
         {
-            Dispatcher.UIThread.Post(() => PresentIfActive(restored, host));
+            PostToUI(() => PresentIfActive(restored, host));
         }
         else
         {
             ScheduleNext(hostId);
         }
     }
+
+    /// <summary>Posts a host interaction callback to the UI thread.</summary>
+    protected virtual void PostToUI(Action action) => Dispatcher.UIThread.Post(action);
+
+    /// <summary>Invokes presentation on the resolved visual host.</summary>
+    protected virtual void PresentOnHost(IDialogHost host, DialogRequest request, object? content) =>
+        host.Present(request, content);
+
+    /// <summary>Invokes close on the resolved visual host.</summary>
+    protected virtual bool CloseOnHost(IDialogHost host, DialogCloseReason reason, object? result) =>
+        host.TryClose(reason, result);
 
     private void Cancel(DialogOperation operation)
     {
@@ -254,11 +279,11 @@ public sealed class DialogService : IDialogHostService
         }
         else if (host is not null)
         {
-            Dispatcher.UIThread.Post(() => CloseActive(operation, host, DialogCloseReason.Canceled, null));
+            PostToUI(() => CloseActive(operation, host, DialogCloseReason.Canceled, null));
         }
     }
 
-    private void ScheduleNext(string hostId) => Dispatcher.UIThread.Post(() => PresentNext(hostId));
+    private void ScheduleNext(string hostId) => PostToUI(() => PresentNext(hostId));
 
     private void PresentNext(string hostId)
     {
@@ -299,7 +324,7 @@ public sealed class DialogService : IDialogHostService
             }
         }
 
-        host.Present(operation.Request, operation.Content);
+        PresentOnHost(host, operation.Request, operation.Content);
     }
 
     private void PresentIfActive(DialogOperation operation, IDialogHost host)
@@ -328,7 +353,7 @@ public sealed class DialogService : IDialogHostService
             }
         }
 
-        host.Present(operation.Request, operation.Content);
+        PresentOnHost(host, operation.Request, operation.Content);
     }
 
     private void FailActiveOperation(DialogOperation operation, IDialogHost host, Exception exception)
@@ -356,7 +381,7 @@ public sealed class DialogService : IDialogHostService
         operation.Fail(exception);
         if (restored is not null)
         {
-            Dispatcher.UIThread.Post(() => PresentIfActive(restored, host));
+            PostToUI(() => PresentIfActive(restored, host));
         }
         else if (cleared)
         {
@@ -404,7 +429,7 @@ public sealed class DialogService : IDialogHostService
             return false;
         }
 
-        Dispatcher.UIThread.Post(() => CloseActive(operation, host, reason, result));
+        PostToUI(() => CloseActive(operation, host, reason, result));
         return true;
     }
 
@@ -424,7 +449,7 @@ public sealed class DialogService : IDialogHostService
             }
         }
 
-        host.TryClose(reason, result);
+        CloseOnHost(host, reason, result);
     }
 
     private HostState GetOrCreateState(string hostId)

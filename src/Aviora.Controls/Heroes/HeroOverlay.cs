@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Animation.Easings;
 using Avalonia.Controls;
 using Avalonia.Controls.Metadata;
+using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Data;
 using Avalonia.Input;
@@ -19,10 +20,13 @@ namespace Aviora.Controls;
 /// Presents modal or fullscreen content over a page with smooth enter/exit transitions
 /// coordinated with <see cref="HeroHost"/>.
 /// </summary>
+[TemplatePart(ContentPresenterPartName, typeof(ContentPresenter))]
 [TemplatePart(BackdropPartName, typeof(Border))]
 [TemplatePart(PresenterPartName, typeof(ContentControl))]
+[PseudoClasses(":open")]
 public class HeroOverlay : ContentControl
 {
+    internal const string ContentPresenterPartName = "PART_ContentPresenter";
     internal const string BackdropPartName = "PART_Backdrop";
     internal const string PresenterPartName = "PART_OverlayPresenter";
 
@@ -63,9 +67,15 @@ public class HeroOverlay : ContentControl
     public static readonly StyledProperty<bool> IsEscapeKeyEnabledProperty =
         AvaloniaProperty.Register<HeroOverlay, bool>(nameof(IsEscapeKeyEnabled), true);
 
+    private ContentPresenter? _contentPresenter;
     private Border? _backdrop;
     private ContentControl? _presenter;
     private DispatcherTimer? _completionTimer;
+    private IInputElement? _previousFocus;
+    private bool _isBackgroundTabNavigationSuppressed;
+    private KeyboardNavigationMode _savedBackgroundTabNavigation;
+    private bool _isPresenterTabNavigationOverridden;
+    private KeyboardNavigationMode _savedPresenterTabNavigation;
     private bool _isAnimating;
     private bool _animatingOpen;
     private bool _frameRequested;
@@ -77,6 +87,12 @@ public class HeroOverlay : ContentControl
     {
         IsOpenProperty.Changed.AddClassHandler<HeroOverlay>((overlay, _) => overlay.OnIsOpenChanged());
     }
+
+    /// <summary>Occurs when the overlay begins opening.</summary>
+    public event EventHandler? Opening;
+
+    /// <summary>Occurs after the overlay has finished closing.</summary>
+    public event EventHandler? Closed;
 
     /// <summary>Gets or sets whether the overlay is currently open.</summary>
     public bool IsOpen
@@ -128,8 +144,18 @@ public class HeroOverlay : ContentControl
     }
 
     /// <inheritdoc />
+    protected override Type StyleKeyOverride => typeof(HeroOverlay);
+
+    /// <summary>Raises the <see cref="Opening"/> event.</summary>
+    protected virtual void OnOpening() => Opening?.Invoke(this, EventArgs.Empty);
+
+    /// <summary>Raises the <see cref="Closed"/> event.</summary>
+    protected virtual void OnClosed() => Closed?.Invoke(this, EventArgs.Empty);
+
+    /// <inheritdoc />
     protected override void OnApplyTemplate(TemplateAppliedEventArgs e)
     {
+        RestoreFocusTrapping();
         if (_backdrop is not null)
         {
             _backdrop.PointerPressed -= OnBackdropPointerPressed;
@@ -137,6 +163,7 @@ public class HeroOverlay : ContentControl
 
         base.OnApplyTemplate(e);
 
+        _contentPresenter = e.NameScope.Find<ContentPresenter>(ContentPresenterPartName);
         _backdrop = e.NameScope.Find<Border>(BackdropPartName);
         _presenter = e.NameScope.Find<ContentControl>(PresenterPartName);
 
@@ -145,7 +172,7 @@ public class HeroOverlay : ContentControl
             _backdrop.PointerPressed += OnBackdropPointerPressed;
         }
 
-        SyncImmediateState(IsOpen);
+        SyncImmediateState(IsOpen, raiseLifecycle: false);
     }
 
     /// <inheritdoc />
@@ -166,6 +193,8 @@ public class HeroOverlay : ContentControl
         _frameRequested = false;
         _isAnimating = false;
         StopCompletionTimer();
+        RestoreFocusTrapping();
+        _previousFocus = null;
         double target = IsOpen ? 1.0 : 0.0;
         _currentProgress = target;
         StopCompositionAnimations(target);
@@ -186,6 +215,18 @@ public class HeroOverlay : ContentControl
     private void OnIsOpenChanged()
     {
         bool open = IsOpen;
+        PseudoClasses.Set(":open", open);
+        if (open)
+        {
+            _previousFocus = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement();
+            ApplyFocusTrapping();
+            OnOpening();
+            if (!IsOpen)
+            {
+                return;
+            }
+        }
+
         bool canAnimate = IsAnimationEnabled &&
             TransitionDuration > TimeSpan.Zero &&
             _backdrop is not null &&
@@ -194,7 +235,7 @@ public class HeroOverlay : ContentControl
 
         if (!canAnimate)
         {
-            SyncImmediateState(open);
+            SyncImmediateState(open, raiseLifecycle: true);
             return;
         }
 
@@ -212,6 +253,7 @@ public class HeroOverlay : ContentControl
             SetCurrentValue(IsVisibleProperty, true);
             SetCurrentValue(IsHitTestVisibleProperty, true);
             NotifyOverlayOpenForHeroes();
+            FocusOverlayContent();
         }
         else
         {
@@ -278,6 +320,9 @@ public class HeroOverlay : ContentControl
             {
                 SetCurrentValue(IsVisibleProperty, false);
                 EndOverlayCloseForHeroes();
+                RestoreFocusTrapping();
+                RestoreFocus();
+                OnClosed();
             }
         };
         _completionTimer = timer;
@@ -295,11 +340,12 @@ public class HeroOverlay : ContentControl
         return Math.Clamp(_fromProgress + ((target - _fromProgress) * easedT), 0.0, 1.0);
     }
 
-    private void SyncImmediateState(bool open)
+    private void SyncImmediateState(bool open, bool raiseLifecycle = false)
     {
         _isAnimating = false;
         _frameRequested = false;
         StopCompletionTimer();
+        PseudoClasses.Set(":open", open);
         _currentProgress = open ? 1.0 : 0.0;
         StopCompositionAnimations(_currentProgress);
         EndOverlayCloseForHeroes();
@@ -308,7 +354,21 @@ public class HeroOverlay : ContentControl
         SetCurrentValue(IsHitTestVisibleProperty, open);
         if (open)
         {
+            ApplyFocusTrapping();
             NotifyOverlayOpenForHeroes();
+            if (raiseLifecycle)
+            {
+                FocusOverlayContent();
+            }
+        }
+        else
+        {
+            RestoreFocusTrapping();
+            if (raiseLifecycle)
+            {
+                RestoreFocus();
+                OnClosed();
+            }
         }
     }
 
@@ -371,6 +431,9 @@ public class HeroOverlay : ContentControl
             {
                 SetCurrentValue(IsVisibleProperty, false);
                 EndOverlayCloseForHeroes();
+                RestoreFocusTrapping();
+                RestoreFocus();
+                OnClosed();
             }
 
             return;
@@ -435,5 +498,72 @@ public class HeroOverlay : ContentControl
         {
             hero.NotifyAncestorVisibilityChanged();
         }
+    }
+
+    private void ApplyFocusTrapping()
+    {
+        if (_contentPresenter is not null && !_isBackgroundTabNavigationSuppressed)
+        {
+            _savedBackgroundTabNavigation = KeyboardNavigation.GetTabNavigation(_contentPresenter);
+            KeyboardNavigation.SetTabNavigation(_contentPresenter, KeyboardNavigationMode.None);
+            _isBackgroundTabNavigationSuppressed = true;
+        }
+
+        if (_presenter is not null && !_isPresenterTabNavigationOverridden)
+        {
+            _savedPresenterTabNavigation = KeyboardNavigation.GetTabNavigation(_presenter);
+            KeyboardNavigation.SetTabNavigation(_presenter, KeyboardNavigationMode.Cycle);
+            _isPresenterTabNavigationOverridden = true;
+        }
+    }
+
+    private void RestoreFocusTrapping()
+    {
+        if (_isBackgroundTabNavigationSuppressed)
+        {
+            _isBackgroundTabNavigationSuppressed = false;
+            if (_contentPresenter is not null)
+            {
+                KeyboardNavigation.SetTabNavigation(_contentPresenter, _savedBackgroundTabNavigation);
+            }
+        }
+
+        if (_isPresenterTabNavigationOverridden)
+        {
+            _isPresenterTabNavigationOverridden = false;
+            if (_presenter is not null)
+            {
+                KeyboardNavigation.SetTabNavigation(_presenter, _savedPresenterTabNavigation);
+            }
+        }
+    }
+
+    private void FocusOverlayContent()
+    {
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!IsOpen)
+            {
+                return;
+            }
+
+            Control? focusTarget = _presenter?
+                .GetVisualDescendants()
+                .OfType<Control>()
+                .FirstOrDefault(control =>
+                    control.Focusable && control.IsEffectivelyEnabled && control.IsEffectivelyVisible);
+            focusTarget?.Focus();
+        }, DispatcherPriority.Input);
+    }
+
+    private void RestoreFocus()
+    {
+        if (!IsOpen &&
+            _previousFocus is Control { Focusable: true, IsEffectivelyEnabled: true, IsEffectivelyVisible: true } previous)
+        {
+            previous.Focus();
+        }
+
+        _previousFocus = null;
     }
 }

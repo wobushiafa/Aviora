@@ -1,18 +1,33 @@
 using System.Collections;
 using System.Collections.Specialized;
 using System.Globalization;
-using Avalonia;
 using Avalonia.Media;
 
 namespace Aviora.Controls;
 
 internal static class ChartDataPipeline
 {
+    private sealed class ValueDataPoint : IChartDataPoint
+    {
+        public ValueDataPoint(object? key, string? label, double value)
+        {
+            Key = key;
+            Label = label;
+            Value = value;
+        }
+
+        public object? Key { get; }
+        public string? Label { get; }
+        public double Value { get; }
+        public IBrush? Brush => null;
+        public IBrush? ColumnBackgroundBrush => null;
+        public string? ToolTip => null;
+    }
+
     internal sealed class SeriesDataPoint : IChartDataPoint
     {
         private readonly IChartDataPoint _inner;
-        private readonly LineChartSeries? _lineSeries;
-        private readonly ColumnChartSeries? _columnSeries;
+        private readonly ChartSeries? _series;
         private readonly IBrush? _lineBrush;
         private readonly IBrush? _areaFillBrush;
         private readonly IBrush? _pointBrush;
@@ -22,24 +37,12 @@ internal static class ChartDataPipeline
             IChartDataPoint inner,
             int seriesIndex,
             int pointIndex,
-            LineChartSeries series)
+            ChartSeries series)
         {
             _inner = inner;
             SeriesIndex = seriesIndex;
             PointIndex = pointIndex;
-            _lineSeries = series;
-        }
-
-        public SeriesDataPoint(
-            IChartDataPoint inner,
-            int seriesIndex,
-            int pointIndex,
-            ColumnChartSeries series)
-        {
-            _inner = inner;
-            SeriesIndex = seriesIndex;
-            PointIndex = pointIndex;
-            _columnSeries = series;
+            _series = series;
         }
 
         public SeriesDataPoint(
@@ -63,16 +66,18 @@ internal static class ChartDataPipeline
         public int SeriesIndex { get; }
         public int PointIndex { get; }
         public IChartDataPoint Source => _inner;
-        public LineChartSeries? LineSeries => _lineSeries;
-        public ColumnChartSeries? ColumnSeries => _columnSeries;
-        public IBrush? LineBrush => _lineSeries != null
-            ? _lineSeries.LineBrush
-            : _columnSeries != null
-                ? _columnSeries.Brush
+        public ChartSeries? Series => _series;
+        public LineChartSeries? LineSeries => _series as LineChartSeries;
+        public ColumnChartSeries? ColumnSeries => _series as ColumnChartSeries;
+        public string? YAxisKey => _series?.YAxisKey;
+        public IBrush? LineBrush => LineSeries != null
+            ? LineSeries.LineBrush ?? LineSeries.Brush
+            : _series != null
+                ? _series.Brush
                 : _lineBrush;
-        public IBrush? AreaFillBrush => _lineSeries != null ? _lineSeries.AreaFillBrush : _areaFillBrush;
-        public IBrush? PointBrush => _lineSeries != null ? _lineSeries.PointBrush : _pointBrush;
-        public IBrush? SelectedBrush => _columnSeries != null ? _columnSeries.SelectedBrush : _selectedBrush;
+        public IBrush? AreaFillBrush => LineSeries != null ? LineSeries.AreaFillBrush : _areaFillBrush;
+        public IBrush? PointBrush => LineSeries != null ? LineSeries.PointBrush : _pointBrush;
+        public IBrush? SelectedBrush => ColumnSeries != null ? ColumnSeries.SelectedBrush : _selectedBrush;
         public object? Key => _inner.Key;
         public string? Label => _inner.Label;
         public double Value => _inner.Value;
@@ -113,15 +118,18 @@ internal static class ChartDataPipeline
         string Title,
         IBrush Brush,
         bool IsVisible,
-        AvaloniaObject? SeriesObject,
-        LineChartSeries? LineSeries = null,
-        ColumnChartSeries? ColumnSeries = null);
+        ChartSeries? Series,
+        string? YAxisKey = null)
+    {
+        public LineChartSeries? LineSeries => Series as LineChartSeries;
+        public ColumnChartSeries? ColumnSeries => Series as ColumnChartSeries;
+    }
 
-    public static List<IChartDataPoint> BuildSeriesItems(IEnumerable<LineChartSeries> series)
+    public static List<IChartDataPoint> BuildSeriesItems(IEnumerable<ChartSeries> series)
     {
         var result = new List<IChartDataPoint>();
         int seriesIndex = 0;
-        foreach (LineChartSeries? definition in series)
+        foreach (ChartSeries? definition in series)
         {
             if (definition == null)
             {
@@ -132,7 +140,7 @@ internal static class ChartDataPipeline
             if (definition.IsVisible)
             {
                 int pointIndex = 0;
-                foreach (IChartDataPoint item in BuildItems(definition.ItemsSource, definition.Values, null, null))
+                foreach (IChartDataPoint item in BuildSeriesPoints(definition))
                 {
                     result.Add(new SeriesDataPoint(
                         item,
@@ -149,36 +157,72 @@ internal static class ChartDataPipeline
         return result;
     }
 
-    public static List<IChartDataPoint> BuildColumnSeriesItems(IEnumerable<ColumnChartSeries> series)
+    public static List<IChartDataPoint> BuildColumnSeriesItems(IEnumerable<ColumnChartSeries> series) =>
+        BuildSeriesItems(series);
+
+    public static List<IChartDataPoint> BuildSeriesPoints(ChartSeries series)
     {
-        var result = new List<IChartDataPoint>();
-        int seriesIndex = 0;
-        foreach (ColumnChartSeries? definition in series)
+        if (series.DataSource != null)
         {
-            if (definition == null)
+            IEnumerable<IChartDataPoint>? provided = series.DataSource.GetDataPoints();
+            if (provided == null)
             {
-                seriesIndex++;
-                continue;
+                return [];
             }
 
-            if (definition.IsVisible)
+            var list = provided is ICollection<IChartDataPoint> col
+                ? new List<IChartDataPoint>(col.Count)
+                : new List<IChartDataPoint>();
+            foreach (IChartDataPoint item in provided)
             {
-                int pointIndex = 0;
-                foreach (IChartDataPoint item in BuildItems(definition.ItemsSource, definition.Values, null, null))
+                if (item != null)
                 {
-                    result.Add(new SeriesDataPoint(
-                        item,
-                        seriesIndex,
-                        pointIndex,
-                        definition));
-                    pointIndex++;
+                    list.Add(item);
                 }
             }
 
-            seriesIndex++;
+            return list;
         }
 
-        return result;
+        if (series.ItemsSource != null)
+        {
+            if (series.ValueSelector != null)
+            {
+                return BuildItems(
+                    itemsSource: null,
+                    dataSource: series.ItemsSource,
+                    valueSelector: series.ValueSelector,
+                    labelSelector: series.LabelSelector,
+                    keySelector: series.KeySelector,
+                    toolTipSelector: series.ToolTipSelector,
+                    brushSelector: series.BrushSelector,
+                    values: null,
+                    labelSource: null,
+                    fallbackLabels: null);
+            }
+
+            var items = series.ItemsSource is ICollection col
+                ? new List<IChartDataPoint>(col.Count)
+                : new List<IChartDataPoint>();
+            int idx = 0;
+            foreach (object? entry in series.ItemsSource)
+            {
+                if (entry is IChartDataPoint dp)
+                {
+                    items.Add(dp);
+                    idx++;
+                }
+                else if (entry is double d)
+                {
+                    items.Add(new ValueDataPoint(idx, (idx + 1).ToString(CultureInfo.InvariantCulture), d));
+                    idx++;
+                }
+            }
+
+            return items;
+        }
+
+        return BuildItems(null, series.Values, null, null);
     }
 
     public static List<IChartDataPoint> BuildItems(
@@ -271,12 +315,7 @@ internal static class ChartDataPipeline
             string label = labelsMapOneToOne && !string.IsNullOrWhiteSpace(labels[index])
                 ? labels[index]
                 : (index + 1).ToString(CultureInfo.InvariantCulture);
-            items.Add(new ChartDataPoint
-            {
-                Key = index,
-                Label = label,
-                Value = materializedValues[index],
-            });
+            items.Add(new ValueDataPoint(index, label, materializedValues[index]));
         }
 
         return items;
@@ -363,9 +402,9 @@ internal static class ChartDataPipeline
         return false;
     }
 
-    public static bool TryApplyIncrementalLineSeries(
+    public static bool TryApplyIncrementalSeries(
         List<IChartDataPoint> currentItems,
-        IEnumerable<LineChartSeries>? series,
+        IEnumerable<ChartSeries>? series,
         object? sender,
         ChartDataObserver.CollectionChangeInfo change)
     {
@@ -375,71 +414,19 @@ internal static class ChartDataPipeline
         }
 
         int targetSeriesIndex = -1;
-        LineChartSeries? targetSeries = null;
+        ChartSeries? targetSeries = null;
         bool isItemsSource = false;
         int index = 0;
 
-        foreach (LineChartSeries? definition in series)
+        foreach (ChartSeries? definition in series)
         {
-            if (definition != null && definition.IsVisible)
+            if (definition != null && definition.IsVisible && definition.DataSource == null)
             {
                 bool matchedItems = definition.ItemsSource != null && ReferenceEquals(sender, definition.ItemsSource);
                 bool matchedValues = definition.ItemsSource == null && definition.Values != null && ReferenceEquals(sender, definition.Values);
                 if (matchedItems || matchedValues)
                 {
-                    if (targetSeries != null)
-                    {
-                        return false;
-                    }
-
-                    targetSeries = definition;
-                    targetSeriesIndex = index;
-                    isItemsSource = matchedItems;
-                }
-            }
-
-            index++;
-        }
-
-        if (targetSeries == null)
-        {
-            return false;
-        }
-
-        return TryApplyIncrementalSeriesSlice(
-            currentItems,
-            targetSeriesIndex,
-            collection.Count,
-            change,
-            isItemsSource,
-            (item, pointIdx) => new SeriesDataPoint(item, targetSeriesIndex, pointIdx, targetSeries));
-    }
-
-    public static bool TryApplyIncrementalColumnSeries(
-        List<IChartDataPoint> currentItems,
-        IEnumerable<ColumnChartSeries>? series,
-        object? sender,
-        ChartDataObserver.CollectionChangeInfo change)
-    {
-        if (series == null || !change.IsIncremental || sender is not ICollection collection)
-        {
-            return false;
-        }
-
-        int targetSeriesIndex = -1;
-        ColumnChartSeries? targetSeries = null;
-        bool isItemsSource = false;
-        int index = 0;
-
-        foreach (ColumnChartSeries? definition in series)
-        {
-            if (definition != null && definition.IsVisible)
-            {
-                bool matchedItems = definition.ItemsSource != null && ReferenceEquals(sender, definition.ItemsSource);
-                bool matchedValues = definition.ItemsSource == null && definition.Values != null && ReferenceEquals(sender, definition.Values);
-                if (matchedItems || matchedValues)
-                {
-                    if (targetSeries != null)
+                    if (targetSeries != null || (matchedItems && definition.ValueSelector != null))
                     {
                         return false;
                     }
@@ -728,12 +715,7 @@ internal static class ChartDataPipeline
                 for (int i = 0; i < newItems.Length; i++)
                 {
                     int idx = currentItems.Count;
-                    currentItems.Add(new ChartDataPoint
-                    {
-                        Key = idx,
-                        Label = (idx + 1).ToString(CultureInfo.InvariantCulture),
-                        Value = (double)newItems[i]!,
-                    });
+                    currentItems.Add(new ValueDataPoint(idx, (idx + 1).ToString(CultureInfo.InvariantCulture), (double)newItems[i]!));
                 }
 
                 return true;
@@ -777,12 +759,7 @@ internal static class ChartDataPipeline
                 for (int i = 0; i < replaceNew.Length; i++)
                 {
                     IChartDataPoint existing = currentItems[startIndex + i];
-                    currentItems[startIndex + i] = new ChartDataPoint
-                    {
-                        Key = existing.Key,
-                        Label = existing.Label,
-                        Value = (double)replaceNew[i]!,
-                    };
+                    currentItems[startIndex + i] = new ValueDataPoint(existing.Key, existing.Label, (double)replaceNew[i]!);
                 }
 
                 return true;
@@ -858,12 +835,7 @@ internal static class ChartDataPipeline
                     int pointIdx = seriesCount + i;
                     IChartDataPoint inner = isItemsSource
                         ? (IChartDataPoint)newItems[i]!
-                        : new ChartDataPoint
-                        {
-                            Key = pointIdx,
-                            Label = (pointIdx + 1).ToString(CultureInfo.InvariantCulture),
-                            Value = (double)newItems[i]!,
-                        };
+                        : new ValueDataPoint(pointIdx, (pointIdx + 1).ToString(CultureInfo.InvariantCulture), (double)newItems[i]!);
                     currentItems.Insert(sliceEnd + i, wrap(inner, pointIdx));
                 }
 
@@ -922,12 +894,7 @@ internal static class ChartDataPipeline
                     int pointIdx = startIndex + i;
                     IChartDataPoint inner = isItemsSource
                         ? (IChartDataPoint)replaceNew[i]!
-                        : new ChartDataPoint
-                        {
-                            Key = pointIdx,
-                            Label = (pointIdx + 1).ToString(CultureInfo.InvariantCulture),
-                            Value = (double)replaceNew[i]!,
-                        };
+                        : new ValueDataPoint(pointIdx, (pointIdx + 1).ToString(CultureInfo.InvariantCulture), (double)replaceNew[i]!);
                     currentItems[sliceStart + pointIdx] = wrap(inner, pointIdx);
                 }
 

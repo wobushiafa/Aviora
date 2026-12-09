@@ -3,8 +3,10 @@ using System.Windows.Input;
 using Avalonia;
 using Avalonia.Animation;
 using Avalonia.Animation.Easings;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Metadata;
+using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
@@ -22,13 +24,20 @@ namespace Aviora.Controls;
 /// <summary>
 /// Hosts primary content and presents secondary content from any edge.
 /// </summary>
+[TemplatePart(RootPartName, typeof(Grid))]
+[TemplatePart(ContentPresenterPartName, typeof(ContentPresenter))]
 [TemplatePart(OverlayPartName, typeof(Border))]
+[TemplatePart(PaneSurfacePartName, typeof(Border))]
 [TemplatePart(PanePartName, typeof(ContentControl))]
+[PseudoClasses(":open", ":closed", ":presented", ":left", ":top", ":right", ":bottom", ":overlay", ":push", ":overlay-visible")]
 public class Drawer : ContentControl, IDrawerHost
 {
     /// <summary>The default identifier used to match service requests to a host.</summary>
     public const string DefaultHostId = DrawerHost.DefaultId;
+    internal const string RootPartName = "PART_Root";
+    internal const string ContentPresenterPartName = "PART_ContentPresenter";
     internal const string OverlayPartName = "PART_Overlay";
+    internal const string PaneSurfacePartName = "PART_PaneSurface";
     internal const string PanePartName = "PART_Pane";
 
     /// <summary>Defines the <see cref="DrawerContent"/> property.</summary>
@@ -145,6 +154,15 @@ public class Drawer : ContentControl, IDrawerHost
     public static readonly StyledProperty<BoxShadows> SurfaceBoxShadowProperty =
         AvaloniaProperty.Register<Drawer, BoxShadows>(nameof(SurfaceBoxShadow));
 
+    /// <summary>Defines the <see cref="CloseOverlayAutomationName"/> property.</summary>
+    public static readonly StyledProperty<string> CloseOverlayAutomationNameProperty =
+        AvaloniaProperty.Register<Drawer, string>(nameof(CloseOverlayAutomationName), "Close drawer");
+
+    /// <summary>Defines the <see cref="OverlayTransition"/> property.</summary>
+    public static readonly StyledProperty<IOverlayTransition?> OverlayTransitionProperty =
+        AvaloniaProperty.Register<Drawer, IOverlayTransition?>(nameof(OverlayTransition));
+
+    private ContentPresenter? _contentPresenter;
     private Border? _overlay;
     private Grid? _root;
     private ContentControl? _pane;
@@ -155,6 +173,11 @@ public class Drawer : ContentControl, IDrawerHost
     private string? _attachedHostId;
     private Border? _paneSurface;
     private TranslateTransform? _paneTransform;
+    private IOverlayTransition? _activeCustomTransition;
+    private bool _isBackgroundTabNavigationSuppressed;
+    private KeyboardNavigationMode _savedBackgroundTabNavigation;
+    private bool _isPaneTabNavigationOverridden;
+    private KeyboardNavigationMode _savedPaneTabNavigation;
     private IDisposable? _openedTimer;
     private IDisposable? _closeTimer;
     private IDisposable? _overlayAnimTimer;
@@ -186,6 +209,7 @@ public class Drawer : ContentControl, IDrawerHost
         PlacementProperty.Changed.AddClassHandler<Drawer>((drawer, _) => drawer.UpdatePaneOffset(drawer._isVisualOpen));
         DisplayModeProperty.Changed.AddClassHandler<Drawer>((drawer, _) => drawer.UpdatePseudoClasses());
         DisplayModeProperty.Changed.AddClassHandler<Drawer>((drawer, _) => drawer.UpdateLayoutTracks());
+        DisplayModeProperty.Changed.AddClassHandler<Drawer>((drawer, _) => drawer.UpdateFocusTrapping());
         PlacementProperty.Changed.AddClassHandler<Drawer>((drawer, _) => drawer.UpdateLayoutTracks());
         IsOverlayVisibleProperty.Changed.AddClassHandler<Drawer>((drawer, _) => drawer.UpdatePseudoClasses());
         IsOverlayVisibleProperty.Changed.AddClassHandler<Drawer>((drawer, _) => drawer.ApplyOverlayState(drawer._isVisualOpen));
@@ -199,6 +223,8 @@ public class Drawer : ContentControl, IDrawerHost
         BoundsProperty.Changed.AddClassHandler<Drawer>((drawer, _) => drawer.UpdatePaneOffset(drawer._isVisualOpen));
         ServiceProperty.Changed.AddClassHandler<Drawer>((drawer, _) => drawer.UpdateServiceRegistration());
         HostIdProperty.Changed.AddClassHandler<Drawer>((drawer, _) => drawer.UpdateServiceRegistration());
+        CloseOverlayAutomationNameProperty.Changed.AddClassHandler<Drawer>((drawer, _) => drawer.ApplyOverlayAutomationName());
+        OverlayTransitionProperty.Changed.AddClassHandler<Drawer>((drawer, args) => drawer.OnOverlayTransitionChanged(args));
     }
 
     /// <summary>Gets or sets the content displayed in the drawer pane.</summary>
@@ -290,6 +316,20 @@ public class Drawer : ContentControl, IDrawerHost
     /// <summary>Gets or sets the shadow of the drawer surface.</summary>
     public BoxShadows SurfaceBoxShadow { get => GetValue(SurfaceBoxShadowProperty); set => SetValue(SurfaceBoxShadowProperty, value); }
 
+    /// <summary>Gets or sets the automation name assigned to the modal backdrop overlay.</summary>
+    public string CloseOverlayAutomationName
+    {
+        get => GetValue(CloseOverlayAutomationNameProperty);
+        set => SetValue(CloseOverlayAutomationNameProperty, value);
+    }
+
+    /// <summary>Gets or sets an optional custom enter/exit transition strategy.</summary>
+    public IOverlayTransition? OverlayTransition
+    {
+        get => GetValue(OverlayTransitionProperty);
+        set => SetValue(OverlayTransitionProperty, value);
+    }
+
     /// <summary>
     /// Gets a command that closes the drawer and uses its parameter as the result.
     /// </summary>
@@ -323,7 +363,7 @@ public class Drawer : ContentControl, IDrawerHost
         }
 
         var args = new DrawerClosingEventArgs(reason, result);
-        Closing?.Invoke(this, args);
+        OnClosing(args);
         if (args.Cancel)
         {
             return false;
@@ -344,9 +384,26 @@ public class Drawer : ContentControl, IDrawerHost
     }
 
     /// <inheritdoc />
+    protected override Type StyleKeyOverride => typeof(Drawer);
+
+    /// <summary>Raises the <see cref="Opening"/> event.</summary>
+    protected virtual void OnOpening(DrawerOpeningEventArgs e) => Opening?.Invoke(this, e);
+
+    /// <summary>Raises the <see cref="Opened"/> event.</summary>
+    protected virtual void OnOpened() => Opened?.Invoke(this, EventArgs.Empty);
+
+    /// <summary>Raises the <see cref="Closing"/> event.</summary>
+    protected virtual void OnClosing(DrawerClosingEventArgs e) => Closing?.Invoke(this, e);
+
+    /// <summary>Raises the <see cref="Closed"/> event.</summary>
+    protected virtual void OnClosed(DrawerClosedEventArgs e) => Closed?.Invoke(this, e);
+
+    /// <inheritdoc />
     protected override void OnApplyTemplate(TemplateAppliedEventArgs e)
     {
+        CancelActiveCustomTransition();
         StopCompositionAnimations();
+        RestoreFocusTrapping();
         if (_overlay is not null)
         {
             _overlay.PointerReleased -= OnOverlayPointerReleased;
@@ -358,10 +415,11 @@ public class Drawer : ContentControl, IDrawerHost
         }
 
         base.OnApplyTemplate(e);
+        _contentPresenter = e.NameScope.Find<ContentPresenter>(ContentPresenterPartName);
         _overlay = e.NameScope.Find<Border>(OverlayPartName);
-        _paneSurface = e.NameScope.Find<Border>("PART_PaneSurface");
+        _paneSurface = e.NameScope.Find<Border>(PaneSurfacePartName);
         _pane = e.NameScope.Find<ContentControl>(PanePartName);
-        _root = e.NameScope.Find<Grid>("PART_Root");
+        _root = e.NameScope.Find<Grid>(RootPartName);
         _isColumnAutoFirst = null;
         _isRowStarFirst = null;
         if (_overlay is not null)
@@ -369,15 +427,25 @@ public class Drawer : ContentControl, IDrawerHost
             _overlay.PointerReleased += OnOverlayPointerReleased;
         }
 
-        _paneTransform = new TranslateTransform();
+        ApplyOverlayAutomationName();
+
         if (_paneSurface is not null)
         {
-            _paneSurface.RenderTransform = _paneTransform;
             _paneSurface.SizeChanged += OnPaneSurfaceSizeChanged;
+        }
+
+        if (OverlayTransition is null)
+        {
+            EnsureBuiltInPaneTransform();
+        }
+        else
+        {
+            _paneTransform = null;
         }
 
         UpdatePseudoClasses();
         UpdateLayoutTracks();
+        UpdateFocusTrapping();
         if (_isOpenTransitionPending)
         {
             ClearTransitions();
@@ -404,7 +472,9 @@ public class Drawer : ContentControl, IDrawerHost
     {
         _transitionVersion++;
         CancelPendingTimers();
+        CancelActiveCustomTransition();
         StopCompositionAnimations();
+        RestoreFocusTrapping();
         _isOpenTransitionPending = false;
         _previousFocus = null;
         _activeRequest = null;
@@ -522,7 +592,7 @@ public class Drawer : ContentControl, IDrawerHost
         if (isOpen)
         {
             _previousFocus = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement();
-            Opening?.Invoke(this, new DrawerOpeningEventArgs(_activeRequest));
+            OnOpening(new DrawerOpeningEventArgs(_activeRequest));
             if (!IsOpen)
             {
                 return;
@@ -533,7 +603,7 @@ public class Drawer : ContentControl, IDrawerHost
         else
         {
             var closing = new DrawerClosingEventArgs(DrawerCloseReason.Programmatic, null);
-            Closing?.Invoke(this, closing);
+            OnClosing(closing);
             if (closing.Cancel)
             {
                 _internalChange = true;
@@ -557,7 +627,16 @@ public class Drawer : ContentControl, IDrawerHost
     {
         _transitionVersion++;
         CancelPendingTimers();
+        CancelActiveCustomTransition();
+        UpdateFocusTrapping();
         var version = _transitionVersion;
+
+        if (OverlayTransition is { } customTransition)
+        {
+            BeginCustomOpen(version, customTransition);
+            return;
+        }
+
         TimeSpan openDuration = GetEffectiveOpenDuration();
 
         if (openDuration <= TimeSpan.Zero)
@@ -573,7 +652,7 @@ public class Drawer : ContentControl, IDrawerHost
             UpdatePaneOffset(open: true);
             ConfigureTransitions();
             FocusDrawerContent();
-            Opened?.Invoke(this, EventArgs.Empty);
+            OnOpened();
             return;
         }
 
@@ -605,6 +684,88 @@ public class Drawer : ContentControl, IDrawerHost
         PresentationFrameScheduler.ScheduleAfterFirstFrame(this, () => StartOpenTransition(version));
     }
 
+    private void BeginCustomOpen(int version, IOverlayTransition transition)
+    {
+        _isPresented = true;
+        UpdatePseudoClasses();
+        UpdateLayoutTracks();
+
+        if (_overlay is not null)
+        {
+            _overlay.IsVisible = true;
+            _overlay.IsHitTestVisible = true;
+            if (!IsOverlayVisible)
+            {
+                _overlay.Opacity = 0;
+            }
+        }
+
+        if (_paneSurface is not null)
+        {
+            _paneSurface.IsVisible = true;
+            _paneSurface.IsHitTestVisible = true;
+        }
+
+        Visual? overlayVisual = IsOverlayVisible ? _overlay : null;
+        transition.PrepareOpen(this, overlayVisual, _paneSurface);
+
+        TimeSpan openDuration = IsAnimationEnabled ? transition.GetOpenDuration(this) : TimeSpan.Zero;
+        if (!IsAnimationEnabled)
+        {
+            _isOpenTransitionPending = false;
+            _isVisualOpen = true;
+            UpdatePseudoClasses();
+            FocusDrawerContent();
+            OnOpened();
+            return;
+        }
+
+        _activeCustomTransition = transition;
+        if (openDuration <= TimeSpan.Zero)
+        {
+            _isOpenTransitionPending = false;
+            _isVisualOpen = true;
+            UpdatePseudoClasses();
+            FocusDrawerContent();
+            transition.RunOpen(this, overlayVisual, _paneSurface, () => OnCustomOpenCompleted(version, transition));
+            return;
+        }
+
+        _isOpenTransitionPending = true;
+        _isVisualOpen = false;
+        PresentationFrameScheduler.ScheduleAfterFirstFrame(this, () =>
+        {
+            if (!IsOpen || version != _transitionVersion)
+            {
+                return;
+            }
+
+            _isOpenTransitionPending = false;
+            _isVisualOpen = true;
+            UpdatePseudoClasses();
+            FocusDrawerContent();
+            transition.RunOpen(this, IsOverlayVisible ? _overlay : null, _paneSurface, () => OnCustomOpenCompleted(version, transition));
+        });
+    }
+
+    private void OnCustomOpenCompleted(int version, IOverlayTransition transition)
+    {
+        if (version != _transitionVersion)
+        {
+            return;
+        }
+
+        if (ReferenceEquals(_activeCustomTransition, transition))
+        {
+            _activeCustomTransition = null;
+        }
+
+        if (IsOpen)
+        {
+            OnOpened();
+        }
+    }
+
     private void StartOpenTransition(int version)
     {
         if (!IsOpen || version != _transitionVersion)
@@ -633,7 +794,7 @@ public class Drawer : ContentControl, IDrawerHost
             if (version == _transitionVersion && IsOpen)
             {
                 CompleteOverlayComposition(version, IsOverlayVisible ? 1.0f : 0.0f);
-                Opened?.Invoke(this, EventArgs.Empty);
+                OnOpened();
             }
 
             return;
@@ -647,7 +808,7 @@ public class Drawer : ContentControl, IDrawerHost
                 if (IsOpen)
                 {
                     CompleteOverlayComposition(version, IsOverlayVisible ? 1.0f : 0.0f);
-                    Opened?.Invoke(this, EventArgs.Empty);
+                    OnOpened();
                 }
             }
         }, duration, DispatcherPriority.Render);
@@ -660,10 +821,40 @@ public class Drawer : ContentControl, IDrawerHost
     {
         _transitionVersion++;
         CancelPendingTimers();
+        CancelActiveCustomTransition();
         var version = _transitionVersion;
         bool wasOpenTransitionPending = _isOpenTransitionPending;
         _isOpenTransitionPending = false;
         _isVisualOpen = false;
+        UpdatePseudoClasses();
+
+        if (OverlayTransition is { } customTransition)
+        {
+            if (_overlay is not null)
+            {
+                _overlay.IsHitTestVisible = false;
+            }
+
+            if (_paneSurface is not null)
+            {
+                _paneSurface.IsHitTestVisible = false;
+            }
+
+            if (wasOpenTransitionPending || !_isPresented || !IsAnimationEnabled)
+            {
+                FinishClose(version, reason, result);
+                return;
+            }
+
+            _activeCustomTransition = customTransition;
+            Visual? overlayVisual = IsOverlayVisible ? _overlay : null;
+            customTransition.RunClose(
+                this,
+                overlayVisual,
+                _paneSurface,
+                () => OnCustomCloseCompleted(version, customTransition, reason, result));
+            return;
+        }
 
         float currentOverlayOpacity = GetCurrentOverlayOpacity();
         Vector3D currentPaneOffset = _isPaneCloseCompositionActive
@@ -671,7 +862,6 @@ public class Drawer : ContentControl, IDrawerHost
             : new Vector3D(_paneTransform?.X ?? 0, _paneTransform?.Y ?? 0, 0);
 
         ConfigureTransitions();
-        UpdatePseudoClasses();
 
         var closeDuration = !wasOpenTransitionPending && _isPresented && _paneSurface is not null && IsAnimationEnabled
             ? Max(PaneAnimationDuration, OverlayAnimationDuration)
@@ -699,6 +889,21 @@ public class Drawer : ContentControl, IDrawerHost
         }, closeDuration, DispatcherPriority.Render);
     }
 
+    private void OnCustomCloseCompleted(int version, IOverlayTransition transition, DrawerCloseReason reason, object? result)
+    {
+        if (version != _transitionVersion)
+        {
+            return;
+        }
+
+        if (ReferenceEquals(_activeCustomTransition, transition))
+        {
+            _activeCustomTransition = null;
+        }
+
+        FinishClose(version, reason, result);
+    }
+
     private void FinishClose(int version, DrawerCloseReason reason, object? result)
     {
         if (version != _transitionVersion)
@@ -706,18 +911,26 @@ public class Drawer : ContentControl, IDrawerHost
             return;
         }
 
+        bool hasCustomTransition = OverlayTransition is not null;
         _overlayAnimTimer?.Dispose();
         _overlayAnimTimer = null;
-        StopCompositionAnimations(finalOverlayOpacity: 0.0f);
+        if (!hasCustomTransition)
+        {
+            StopCompositionAnimations(finalOverlayOpacity: 0.0f);
+        }
 
         _isPresented = false;
         UpdatePseudoClasses();
         UpdateLayoutTracks();
+        UpdateFocusTrapping();
 
         if (_overlay is not null)
         {
             _overlay.IsHitTestVisible = false;
-            OverlayCompositionAnimator.SetOpacityWithoutTransition(_overlay, 0);
+            if (!hasCustomTransition)
+            {
+                OverlayCompositionAnimator.SetOpacityWithoutTransition(_overlay, 0);
+            }
             _overlay.IsVisible = false;
         }
 
@@ -727,7 +940,7 @@ public class Drawer : ContentControl, IDrawerHost
             _paneSurface.IsVisible = false;
         }
 
-        if (_paneTransform is not null)
+        if (!hasCustomTransition && _paneTransform is not null)
         {
             Vector3D closedOffset = GetClosedPaneOffset();
             OverlayCompositionAnimator.SetTranslateWithoutTransition(_paneTransform, closedOffset.X, closedOffset.Y);
@@ -742,7 +955,7 @@ public class Drawer : ContentControl, IDrawerHost
     {
         bool hadActiveRequest = _activeRequest is not null;
         _activeRequest = null;
-        Closed?.Invoke(this, new DrawerClosedEventArgs(reason, result));
+        OnClosed(new DrawerClosedEventArgs(reason, result));
         if (!IsOpen)
         {
             RestoreHostOptions();
@@ -841,7 +1054,7 @@ public class Drawer : ContentControl, IDrawerHost
 
     private void UpdatePaneOffset(bool open = false)
     {
-        if (_paneTransform is null || (!open && _isPaneCloseCompositionActive))
+        if (OverlayTransition is not null || _paneTransform is null || (!open && _isPaneCloseCompositionActive))
         {
             return;
         }
@@ -1082,6 +1295,11 @@ public class Drawer : ContentControl, IDrawerHost
 
     private void OnAnimationConfigurationChanged()
     {
+        if (OverlayTransition is not null)
+        {
+            return;
+        }
+
         if (_isOpenTransitionPending && IsOpen && GetEffectiveOpenDuration() <= TimeSpan.Zero)
         {
             _transitionVersion++;
@@ -1097,7 +1315,7 @@ public class Drawer : ContentControl, IDrawerHost
             UpdatePaneOffset(open: true);
             ConfigureTransitions();
             FocusDrawerContent();
-            Opened?.Invoke(this, EventArgs.Empty);
+            OnOpened();
             return;
         }
 
@@ -1106,7 +1324,7 @@ public class Drawer : ContentControl, IDrawerHost
 
     private void ConfigureTransitions()
     {
-        if (_isOpenTransitionPending || _paneTransform is null || _overlay is null)
+        if (OverlayTransition is not null || _isOpenTransitionPending || _paneTransform is null || _overlay is null)
         {
             return;
         }
@@ -1141,6 +1359,11 @@ public class Drawer : ContentControl, IDrawerHost
 
     private void ClearTransitions()
     {
+        if (OverlayTransition is not null)
+        {
+            return;
+        }
+
         if (_paneTransform is not null)
         {
             _paneTransform.Transitions = null;
@@ -1166,7 +1389,10 @@ public class Drawer : ContentControl, IDrawerHost
             }
 
             _overlay.IsHitTestVisible = open;
-            _overlay.Opacity = targetOpacity;
+            if (OverlayTransition is null || !IsOverlayVisible)
+            {
+                _overlay.Opacity = targetOpacity;
+            }
             _overlay.IsVisible = _isPresented;
         }
 
@@ -1174,6 +1400,97 @@ public class Drawer : ContentControl, IDrawerHost
         {
             _paneSurface.IsHitTestVisible = open;
             _paneSurface.IsVisible = _isPresented;
+        }
+    }
+
+    private void EnsureBuiltInPaneTransform()
+    {
+        if (_paneSurface is null)
+        {
+            return;
+        }
+
+        _paneTransform ??= new TranslateTransform();
+        _paneSurface.RenderTransform = _paneTransform;
+    }
+
+    private void ApplyOverlayAutomationName()
+    {
+        if (_overlay is not null)
+        {
+            AutomationProperties.SetName(_overlay, CloseOverlayAutomationName);
+        }
+    }
+
+    private void OnOverlayTransitionChanged(AvaloniaPropertyChangedEventArgs args)
+    {
+        CancelActiveCustomTransition();
+        if (args.GetNewValue<IOverlayTransition?>() is null)
+        {
+            EnsureBuiltInPaneTransform();
+            UpdatePaneOffset(_isVisualOpen);
+            ConfigureTransitions();
+        }
+        else
+        {
+            StopCompositionAnimations();
+            _paneTransform = null;
+        }
+    }
+
+    private void CancelActiveCustomTransition()
+    {
+        if (_activeCustomTransition is not null)
+        {
+            IOverlayTransition active = _activeCustomTransition;
+            _activeCustomTransition = null;
+            active.Cancel(this, IsOverlayVisible ? _overlay : null, _paneSurface);
+        }
+    }
+
+    private void UpdateFocusTrapping()
+    {
+        bool shouldTrap = IsOpen && DisplayMode == DrawerDisplayMode.Overlay;
+        if (shouldTrap)
+        {
+            if (_contentPresenter is not null && !_isBackgroundTabNavigationSuppressed)
+            {
+                _savedBackgroundTabNavigation = KeyboardNavigation.GetTabNavigation(_contentPresenter);
+                KeyboardNavigation.SetTabNavigation(_contentPresenter, KeyboardNavigationMode.None);
+                _isBackgroundTabNavigationSuppressed = true;
+            }
+
+            if (_paneSurface is not null && !_isPaneTabNavigationOverridden)
+            {
+                _savedPaneTabNavigation = KeyboardNavigation.GetTabNavigation(_paneSurface);
+                KeyboardNavigation.SetTabNavigation(_paneSurface, KeyboardNavigationMode.Cycle);
+                _isPaneTabNavigationOverridden = true;
+            }
+        }
+        else
+        {
+            RestoreFocusTrapping();
+        }
+    }
+
+    private void RestoreFocusTrapping()
+    {
+        if (_isBackgroundTabNavigationSuppressed)
+        {
+            _isBackgroundTabNavigationSuppressed = false;
+            if (_contentPresenter is not null)
+            {
+                KeyboardNavigation.SetTabNavigation(_contentPresenter, _savedBackgroundTabNavigation);
+            }
+        }
+
+        if (_isPaneTabNavigationOverridden)
+        {
+            _isPaneTabNavigationOverridden = false;
+            if (_paneSurface is not null)
+            {
+                KeyboardNavigation.SetTabNavigation(_paneSurface, _savedPaneTabNavigation);
+            }
         }
     }
 

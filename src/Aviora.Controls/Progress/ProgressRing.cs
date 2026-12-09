@@ -1,17 +1,28 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Metadata;
+using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Templates;
 using Avalonia.Layout;
+using Avalonia.LogicalTree;
 using Avalonia.Media;
+using Avalonia.Metadata;
 using Avalonia.VisualTree;
 
 namespace Aviora.Controls;
 
 /// <summary>
-/// Displays determinate progress as a circular arc or an animated ring for indeterminate progress.
+/// Displays determinate progress as a circular arc or an animated ring for indeterminate progress,
+/// with customizable stroke styling, sweep direction, pseudo-classes, and an optional center content slot.
 /// </summary>
+[TemplatePart(ContentPresenterPartName, typeof(ContentPresenter))]
+[PseudoClasses(":indeterminate", ":determinate", ":completed")]
 public class ProgressRing : RangeBase
 {
+    /// <summary>The name of the optional center content presenter template part.</summary>
+    public const string ContentPresenterPartName = "PART_ContentPresenter";
+
     /// <summary>Defines the <see cref="IndicatorBrush"/> property.</summary>
     public static readonly StyledProperty<IBrush?> IndicatorBrushProperty =
         AvaloniaProperty.Register<ProgressRing, IBrush?>(nameof(IndicatorBrush), AvioraControlPalette.Accent);
@@ -26,6 +37,21 @@ public class ProgressRing : RangeBase
             nameof(StrokeThickness),
             4,
             validate: value => double.IsFinite(value) && value > 0);
+
+    /// <summary>Defines the <see cref="TrackThickness"/> property.</summary>
+    public static readonly StyledProperty<double> TrackThicknessProperty =
+        AvaloniaProperty.Register<ProgressRing, double>(
+            nameof(TrackThickness),
+            double.NaN,
+            validate: value => double.IsNaN(value) || (double.IsFinite(value) && value > 0));
+
+    /// <summary>Defines the <see cref="LineCap"/> property.</summary>
+    public static readonly StyledProperty<PenLineCap> LineCapProperty =
+        AvaloniaProperty.Register<ProgressRing, PenLineCap>(nameof(LineCap), PenLineCap.Round);
+
+    /// <summary>Defines the <see cref="SweepDirection"/> property.</summary>
+    public static readonly StyledProperty<SweepDirection> SweepDirectionProperty =
+        AvaloniaProperty.Register<ProgressRing, SweepDirection>(nameof(SweepDirection), SweepDirection.Clockwise);
 
     /// <summary>Defines the <see cref="StartAngle"/> property.</summary>
     public static readonly StyledProperty<double> StartAngleProperty =
@@ -45,6 +71,22 @@ public class ProgressRing : RangeBase
             TimeSpan.FromMilliseconds(900),
             validate: value => value > TimeSpan.Zero);
 
+    /// <summary>Defines the <see cref="Content"/> property.</summary>
+    public static readonly StyledProperty<object?> ContentProperty =
+        AvaloniaProperty.Register<ProgressRing, object?>(nameof(Content));
+
+    /// <summary>Defines the <see cref="ContentTemplate"/> property.</summary>
+    public static readonly StyledProperty<IDataTemplate?> ContentTemplateProperty =
+        AvaloniaProperty.Register<ProgressRing, IDataTemplate?>(nameof(ContentTemplate));
+
+    /// <summary>Defines the <see cref="HorizontalContentAlignment"/> property.</summary>
+    public static readonly StyledProperty<HorizontalAlignment> HorizontalContentAlignmentProperty =
+        AvaloniaProperty.Register<ProgressRing, HorizontalAlignment>(nameof(HorizontalContentAlignment), HorizontalAlignment.Center);
+
+    /// <summary>Defines the <see cref="VerticalContentAlignment"/> property.</summary>
+    public static readonly StyledProperty<VerticalAlignment> VerticalContentAlignmentProperty =
+        AvaloniaProperty.Register<ProgressRing, VerticalAlignment>(nameof(VerticalContentAlignment), VerticalAlignment.Center);
+
     private bool _animationFrameRequested;
     private int _animationGeneration;
     private double _animationPhase;
@@ -60,11 +102,13 @@ public class ProgressRing : RangeBase
 
     private readonly Dictionary<int, StreamGeometry> _indeterminateArcCache = [];
     private double _cachedIndeterminateRadius;
+    private SweepDirection _cachedIndeterminateSweepDirection = SweepDirection.Clockwise;
     private StreamGeometry? _cachedDeterminateArc;
     private Point _cachedDeterminateCenter;
     private double _cachedDeterminateRadius;
     private double _cachedDeterminateStartAngle;
     private double _cachedDeterminateSweep;
+    private SweepDirection _cachedDeterminateDirection;
 
     static ProgressRing()
     {
@@ -75,15 +119,32 @@ public class ProgressRing : RangeBase
             IndicatorBrushProperty,
             TrackBrushProperty,
             StrokeThicknessProperty,
+            TrackThicknessProperty,
+            LineCapProperty,
+            SweepDirectionProperty,
             StartAngleProperty,
             IsIndeterminateProperty,
             AnimationDurationProperty);
-        IsIndeterminateProperty.Changed.AddClassHandler<ProgressRing>((progress, _) => progress.OnAnimationStateChanged());
+        IsIndeterminateProperty.Changed.AddClassHandler<ProgressRing>((progress, _) =>
+        {
+            progress.UpdatePseudoClasses();
+            progress.OnAnimationStateChanged();
+        });
+        ValueProperty.Changed.AddClassHandler<ProgressRing>((progress, _) => progress.UpdatePseudoClasses());
+        MinimumProperty.Changed.AddClassHandler<ProgressRing>((progress, _) => progress.UpdatePseudoClasses());
+        MaximumProperty.Changed.AddClassHandler<ProgressRing>((progress, _) => progress.UpdatePseudoClasses());
         IsVisibleProperty.Changed.AddClassHandler<ProgressRing>((progress, _) => progress.RequestAnimationFrame());
         OpacityProperty.Changed.AddClassHandler<ProgressRing>((progress, _) => progress.RequestAnimationFrame());
         BoundsProperty.Changed.AddClassHandler<ProgressRing>((progress, _) => progress.RequestAnimationFrame());
         IndicatorBrushProperty.Changed.AddClassHandler<ProgressRing>((progress, _) => progress.RequestAnimationFrame());
         AnimationDurationProperty.Changed.AddClassHandler<ProgressRing>((progress, _) => progress.RequestAnimationFrame());
+        ContentProperty.Changed.AddClassHandler<ProgressRing>((progress, args) => progress.OnContentChanged(args));
+    }
+
+    /// <summary>Initializes a new <see cref="ProgressRing"/>.</summary>
+    public ProgressRing()
+    {
+        UpdatePseudoClasses();
     }
 
     /// <summary>Gets or sets the brush used to draw the progress arc.</summary>
@@ -100,11 +161,32 @@ public class ProgressRing : RangeBase
         set => SetValue(TrackBrushProperty, value);
     }
 
-    /// <summary>Gets or sets the thickness of the track and progress arc.</summary>
+    /// <summary>Gets or sets the stroke thickness of the progress arc (and track when <see cref="TrackThickness"/> is NaN).</summary>
     public double StrokeThickness
     {
         get => GetValue(StrokeThicknessProperty);
         set => SetValue(StrokeThicknessProperty, value);
+    }
+
+    /// <summary>Gets or sets the track stroke thickness, or <see cref="double.NaN"/> to match <see cref="StrokeThickness"/>.</summary>
+    public double TrackThickness
+    {
+        get => GetValue(TrackThicknessProperty);
+        set => SetValue(TrackThicknessProperty, value);
+    }
+
+    /// <summary>Gets or sets the line cap style used at the ends of the progress arc.</summary>
+    public PenLineCap LineCap
+    {
+        get => GetValue(LineCapProperty);
+        set => SetValue(LineCapProperty, value);
+    }
+
+    /// <summary>Gets or sets the sweep direction of the progress arc.</summary>
+    public SweepDirection SweepDirection
+    {
+        get => GetValue(SweepDirectionProperty);
+        set => SetValue(SweepDirectionProperty, value);
     }
 
     /// <summary>
@@ -131,13 +213,45 @@ public class ProgressRing : RangeBase
         set => SetValue(AnimationDurationProperty, value);
     }
 
+    /// <summary>Gets or sets the optional content rendered in the center of the ring.</summary>
+    [Content]
+    public object? Content
+    {
+        get => GetValue(ContentProperty);
+        set => SetValue(ContentProperty, value);
+    }
+
+    /// <summary>Gets or sets the data template used to render <see cref="Content"/>.</summary>
+    public IDataTemplate? ContentTemplate
+    {
+        get => GetValue(ContentTemplateProperty);
+        set => SetValue(ContentTemplateProperty, value);
+    }
+
+    /// <summary>Gets or sets the horizontal alignment of <see cref="Content"/>.</summary>
+    public HorizontalAlignment HorizontalContentAlignment
+    {
+        get => GetValue(HorizontalContentAlignmentProperty);
+        set => SetValue(HorizontalContentAlignmentProperty, value);
+    }
+
+    /// <summary>Gets or sets the vertical alignment of <see cref="Content"/>.</summary>
+    public VerticalAlignment VerticalContentAlignment
+    {
+        get => GetValue(VerticalContentAlignmentProperty);
+        set => SetValue(VerticalContentAlignmentProperty, value);
+    }
+
     /// <inheritdoc />
     protected override Size MeasureOverride(Size availableSize)
     {
         const double defaultSize = 48;
+        Size baseSize = base.MeasureOverride(availableSize);
+        double desiredWidth = Math.Max(defaultSize, baseSize.Width);
+        double desiredHeight = Math.Max(defaultSize, baseSize.Height);
         return new Size(
-            double.IsInfinity(availableSize.Width) ? defaultSize : Math.Min(defaultSize, availableSize.Width),
-            double.IsInfinity(availableSize.Height) ? defaultSize : Math.Min(defaultSize, availableSize.Height));
+            double.IsInfinity(availableSize.Width) ? desiredWidth : Math.Min(desiredWidth, Math.Max(0, availableSize.Width)),
+            double.IsInfinity(availableSize.Height) ? desiredHeight : Math.Min(desiredHeight, Math.Max(0, availableSize.Height)));
     }
 
     /// <inheritdoc />
@@ -145,19 +259,35 @@ public class ProgressRing : RangeBase
     {
         base.Render(context);
 
-        double thickness = Math.Min(StrokeThickness, Math.Max(1, Math.Min(Bounds.Width, Bounds.Height) / 4));
-        double radius = Math.Max(0, (Math.Min(Bounds.Width, Bounds.Height) - thickness) / 2);
+        double minDimension = Math.Min(Bounds.Width, Bounds.Height);
+        double maxAllowedThickness = Math.Max(1, minDimension / 4);
+        double indicatorThickness = Math.Min(StrokeThickness, maxAllowedThickness);
+        double rawTrackThickness = double.IsFinite(TrackThickness) && TrackThickness > 0 ? TrackThickness : StrokeThickness;
+        double trackThickness = Math.Min(rawTrackThickness, maxAllowedThickness);
+        double maxStroke = Math.Max(indicatorThickness, trackThickness);
+        double radius = Math.Max(0, (minDimension - maxStroke) / 2);
         if (radius <= 0)
         {
             return;
         }
 
         Point center = new(Bounds.Width / 2, Bounds.Height / 2);
+        DrawTrack(context, center, radius, trackThickness);
+        DrawIndicator(context, center, radius, indicatorThickness);
+    }
+
+    /// <summary>Draws the background circular track.</summary>
+    protected virtual void DrawTrack(DrawingContext context, Point center, double radius, double trackThickness)
+    {
         if (TrackBrush is not null)
         {
-            context.DrawEllipse(null, GetTrackPen(TrackBrush, thickness), center, radius, radius);
+            context.DrawEllipse(null, GetTrackPen(TrackBrush, trackThickness), center, radius, radius);
         }
+    }
 
+    /// <summary>Draws either the indeterminate spinning arc or the determinate progress arc.</summary>
+    protected virtual void DrawIndicator(DrawingContext context, Point center, double radius, double thickness)
+    {
         if (IndicatorBrush is null)
         {
             return;
@@ -171,11 +301,14 @@ public class ProgressRing : RangeBase
             }
 
             (double start, double sweep) = RingDrawing.CalculateIndeterminateArc(GetAnimationProgress());
-            StreamGeometry geometry = GetCachedIndeterminateArc(radius, sweep);
-            double rotation = (start + StartAngle + 90) * Math.PI / 180.0;
+            StreamGeometry geometry = GetCachedIndeterminateArc(radius, sweep, SweepDirection);
+            double signedStart = SweepDirection == SweepDirection.Clockwise
+                ? start + StartAngle + 90
+                : -(start + 90) + StartAngle;
+            double rotation = signedStart * Math.PI / 180.0;
             using (context.PushTransform(Matrix.CreateRotation(rotation) * Matrix.CreateTranslation(center.X, center.Y)))
             {
-                context.DrawGeometry(null, GetIndicatorPen(IndicatorBrush, thickness, PenLineCap.Round), geometry);
+                context.DrawGeometry(null, GetIndicatorPen(IndicatorBrush, thickness, LineCap), geometry);
             }
 
             return;
@@ -189,7 +322,7 @@ public class ProgressRing : RangeBase
         }
         else if (progress > 0)
         {
-            DrawDeterminateArc(context, center, radius, thickness, StartAngle, progress * 360);
+            DrawDeterminateArc(context, center, radius, thickness, StartAngle, progress * 360, SweepDirection);
         }
     }
 
@@ -213,40 +346,99 @@ public class ProgressRing : RangeBase
         base.OnDetachedFromVisualTree(e);
     }
 
-    private StreamGeometry GetCachedIndeterminateArc(double radius, double sweep)
+    private void UpdatePseudoClasses()
     {
-        if (_cachedIndeterminateRadius != radius)
+        bool indeterminate = IsIndeterminate;
+        double range = Maximum - Minimum;
+        bool completed = !indeterminate && range > 0 && Value >= Maximum;
+        PseudoClasses.Set(":indeterminate", indeterminate);
+        PseudoClasses.Set(":determinate", !indeterminate);
+        PseudoClasses.Set(":completed", completed);
+    }
+
+    private void OnContentChanged(AvaloniaPropertyChangedEventArgs args)
+    {
+        if (args.OldValue is ILogical oldChild)
+        {
+            LogicalChildren.Remove(oldChild);
+        }
+
+        if (args.NewValue is ILogical newChild)
+        {
+            LogicalChildren.Add(newChild);
+        }
+    }
+
+    private StreamGeometry GetCachedIndeterminateArc(double radius, double sweep, SweepDirection direction)
+    {
+        if (_cachedIndeterminateRadius != radius || _cachedIndeterminateSweepDirection != direction)
         {
             _cachedIndeterminateRadius = radius;
+            _cachedIndeterminateSweepDirection = direction;
             _indeterminateArcCache.Clear();
         }
 
         int sweepKey = Math.Clamp((int)Math.Round(sweep * 2), 1, 719);
         if (!_indeterminateArcCache.TryGetValue(sweepKey, out StreamGeometry? geometry))
         {
-            geometry = RingDrawing.CreateArcStreamGeometry(default, radius, 0, sweepKey * 0.5);
+            geometry = CreateDirectedArcStreamGeometry(default, radius, 0, sweepKey * 0.5, direction);
             _indeterminateArcCache[sweepKey] = geometry;
         }
 
         return geometry;
     }
 
-    private void DrawDeterminateArc(DrawingContext context, Point center, double radius, double thickness, double start, double sweep)
+    private void DrawDeterminateArc(
+        DrawingContext context,
+        Point center,
+        double radius,
+        double thickness,
+        double start,
+        double sweep,
+        SweepDirection direction)
     {
         if (_cachedDeterminateArc is null ||
             _cachedDeterminateCenter != center ||
             _cachedDeterminateRadius != radius ||
             _cachedDeterminateStartAngle != start ||
-            _cachedDeterminateSweep != sweep)
+            _cachedDeterminateSweep != sweep ||
+            _cachedDeterminateDirection != direction)
         {
             _cachedDeterminateCenter = center;
             _cachedDeterminateRadius = radius;
             _cachedDeterminateStartAngle = start;
             _cachedDeterminateSweep = sweep;
-            _cachedDeterminateArc = RingDrawing.CreateArcStreamGeometry(center, radius, start, sweep);
+            _cachedDeterminateDirection = direction;
+            _cachedDeterminateArc = CreateDirectedArcStreamGeometry(center, radius, start, sweep, direction);
         }
 
-        context.DrawGeometry(null, GetIndicatorPen(IndicatorBrush, thickness, PenLineCap.Round), _cachedDeterminateArc);
+        context.DrawGeometry(null, GetIndicatorPen(IndicatorBrush, thickness, LineCap), _cachedDeterminateArc);
+    }
+
+    private static StreamGeometry CreateDirectedArcStreamGeometry(
+        Point center,
+        double radius,
+        double startAngle,
+        double sweep,
+        SweepDirection direction)
+    {
+        if (direction == SweepDirection.Clockwise)
+        {
+            return RingDrawing.CreateArcStreamGeometry(center, radius, startAngle, sweep);
+        }
+
+        double startRad = startAngle * Math.PI / 180.0;
+        double endRad = (startAngle - sweep) * Math.PI / 180.0;
+        Point startPoint = new(center.X + (Math.Cos(startRad) * radius), center.Y + (Math.Sin(startRad) * radius));
+        Point endPoint = new(center.X + (Math.Cos(endRad) * radius), center.Y + (Math.Sin(endRad) * radius));
+        StreamGeometry geometry = new();
+        using (StreamGeometryContext gc = geometry.Open())
+        {
+            gc.BeginFigure(startPoint, false);
+            gc.ArcTo(endPoint, new Size(radius, radius), 0, sweep > 180, SweepDirection.CounterClockwise);
+        }
+
+        return geometry;
     }
 
     private Pen GetTrackPen(IBrush? brush, double thickness)

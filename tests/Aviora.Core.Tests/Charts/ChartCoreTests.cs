@@ -258,4 +258,71 @@ public class ChartCoreTests
             Assert.Equal(tickStep, scale.Ticks[i - 1] - scale.Ticks[i], precision: 8);
         }
     }
+
+    [Fact]
+    public void ChartPoint_raises_PropertyChanged_on_mutations()
+    {
+        var point = new ChartPoint { Key = "k1", Label = "A", Value = 10, ToolTip = "Initial" };
+        var changed = new List<string?>();
+        point.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+        point.Value = 10; // identical value must not raise
+        Assert.Empty(changed);
+
+        point.Value = 25;
+        point.Label = "B";
+        point.Key = "k2";
+        point.ToolTip = "Updated";
+
+        Assert.Equal([nameof(ChartPoint.Value), nameof(ChartPoint.Label), nameof(ChartPoint.Key), nameof(ChartPoint.ToolTip)], changed);
+    }
+
+    [Fact]
+    public void Logarithmic_axis_calculator_builds_decade_scales_and_ignores_non_positive_values()
+    {
+        ChartAxisScale autoScale = ChartAxisCalculator.CalculateLogarithmic(
+            [-5, 0, double.NaN, 3.2, 420],
+            autoRange: true,
+            minimum: 0,
+            maximum: 100,
+            desiredTickCount: 5);
+
+        Assert.Equal(1.0, autoScale.Minimum);
+        Assert.Equal(1000.0, autoScale.Maximum);
+        Assert.Equal([1000.0, 100.0, 10.0, 1.0], autoScale.Ticks);
+
+        ChartAxisScale emptyScale = ChartAxisCalculator.CalculateLogarithmic(
+            [-10, 0],
+            autoRange: true,
+            minimum: 0,
+            maximum: 100,
+            desiredTickCount: 5);
+        Assert.True(emptyScale.Minimum > 0);
+        Assert.True(emptyScale.Maximum > emptyScale.Minimum);
+
+        ChartAxisScale fixedScale = ChartAxisCalculator.CalculateLogarithmic(
+            [],
+            autoRange: false,
+            minimum: -5,
+            maximum: 100,
+            desiredTickCount: 3);
+        Assert.True(fixedScale.Minimum > 0);
+        Assert.Equal(100.0, fixedScale.Maximum);
+    }
+
+    [Fact]
+    public void Threshold_resolver_supports_custom_IThresholdRule_implementations()
+    {
+        CustomRule[] rules =
+        [
+            new(30, "Low"),
+            new(70, "High"),
+        ];
+
+        CustomRule? match = ThresholdResolver.Resolve(75, rules, ThresholdDirection.HigherIsMoreSevere);
+        Assert.NotNull(match);
+        Assert.Equal("High", match.Label);
+    }
+
+    private sealed record CustomRule(double Value, string? Label) : IThresholdRule;
 }

@@ -21,6 +21,19 @@ internal static class ChartAxisCalculator
             paddingRatio,
             includeZero);
 
+    public static CoreCharts.ChartAxisScale CalculateLogarithmic(
+        IEnumerable<double> values,
+        bool autoRange,
+        double minimum,
+        double maximum,
+        int desiredTickCount) =>
+        CoreCharts.ChartAxisCalculator.CalculateLogarithmic(
+            values,
+            autoRange,
+            minimum,
+            maximum,
+            desiredTickCount);
+
     public static IReadOnlyList<int> SelectLabelIndices(
         IReadOnlyList<double> leftEdges,
         IReadOnlyList<double> rightEdges,

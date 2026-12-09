@@ -10,4 +10,11 @@ public interface ILoadingHost
 }
 
 /// <summary>Identifies one active loading presentation.</summary>
-public sealed record LoadingPresentation(Guid Id, LoadingRequest Request);
+public sealed record LoadingPresentation(Guid Id, LoadingRequest Request, object? Content)
+{
+    /// <summary>Initializes a presentation using the request's direct content.</summary>
+    public LoadingPresentation(Guid Id, LoadingRequest Request)
+        : this(Id, Request, Request?.Content)
+    {
+    }
+}

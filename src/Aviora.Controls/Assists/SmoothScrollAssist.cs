@@ -42,21 +42,24 @@ public static class SmoothScrollAssist
         AvaloniaProperty.RegisterAttached<Control, SmoothScrollPreset>(
             "Preset",
             typeof(SmoothScrollAssist),
-            defaultValue: SmoothScrollPreset.Default);
+            defaultValue: SmoothScrollPreset.Default,
+            inherits: true);
 
     /// <summary>Defines the <c>CurveMode</c> attached property.</summary>
     public static readonly AttachedProperty<SmoothScrollCurveMode> CurveModeProperty =
         AvaloniaProperty.RegisterAttached<Control, SmoothScrollCurveMode>(
             "CurveMode",
             typeof(SmoothScrollAssist),
-            defaultValue: SmoothScrollCurveMode.Exponential);
+            defaultValue: SmoothScrollCurveMode.Exponential,
+            inherits: true);
 
     /// <summary>Defines the <c>Orientation</c> attached property.</summary>
     public static readonly AttachedProperty<SmoothScrollOrientation> OrientationProperty =
         AvaloniaProperty.RegisterAttached<Control, SmoothScrollOrientation>(
             "Orientation",
             typeof(SmoothScrollAssist),
-            defaultValue: SmoothScrollOrientation.Both);
+            defaultValue: SmoothScrollOrientation.Both,
+            inherits: true);
 
     /// <summary>Defines the <c>StepSize</c> attached property, in DIPs per unit wheel notch.</summary>
     public static readonly AttachedProperty<double> StepSizeProperty =
@@ -64,6 +67,7 @@ public static class SmoothScrollAssist
             "StepSize",
             typeof(SmoothScrollAssist),
             defaultValue: DefaultStepSize,
+            inherits: true,
             validate: static v => double.IsFinite(v) && v > 0);
 
     /// <summary>Defines the <c>InitialStepFactor</c> attached property, in the range [0, 1].</summary>
@@ -72,6 +76,7 @@ public static class SmoothScrollAssist
             "InitialStepFactor",
             typeof(SmoothScrollAssist),
             defaultValue: DefaultInitialStepFactor,
+            inherits: true,
             validate: static v => double.IsFinite(v) && v >= 0.0 && v <= 1.0);
 
     /// <summary>Defines the <c>DecayRate</c> attached property for exponential damping.</summary>
@@ -80,6 +85,7 @@ public static class SmoothScrollAssist
             "DecayRate",
             typeof(SmoothScrollAssist),
             defaultValue: DefaultDecayRate,
+            inherits: true,
             validate: static v => double.IsFinite(v) && v > 0);
 
     /// <summary>Defines the <c>MinSpeed</c> attached property, in DIPs per second.</summary>
@@ -88,6 +94,7 @@ public static class SmoothScrollAssist
             "MinSpeed",
             typeof(SmoothScrollAssist),
             defaultValue: DefaultMinSpeed,
+            inherits: true,
             validate: static v => double.IsFinite(v) && v >= 0.0);
 
     /// <summary>Defines the <c>Duration</c> attached property for <see cref="SmoothScrollCurveMode.Easing"/> mode.</summary>
@@ -96,6 +103,7 @@ public static class SmoothScrollAssist
             "Duration",
             typeof(SmoothScrollAssist),
             defaultValue: DefaultDuration,
+            inherits: true,
             validate: static v => v >= TimeSpan.Zero);
 
     /// <summary>Defines the <c>Easing</c> attached property for <see cref="SmoothScrollCurveMode.Easing"/> mode.</summary>
@@ -103,7 +111,8 @@ public static class SmoothScrollAssist
         AvaloniaProperty.RegisterAttached<Control, Easing?>(
             "Easing",
             typeof(SmoothScrollAssist),
-            defaultValue: null);
+            defaultValue: null,
+            inherits: true);
 
     /// <summary>Defines the <c>SettleThreshold</c> attached property, in DIPs.</summary>
     public static readonly AttachedProperty<double> SettleThresholdProperty =
@@ -111,6 +120,7 @@ public static class SmoothScrollAssist
             "SettleThreshold",
             typeof(SmoothScrollAssist),
             defaultValue: DefaultSettleThreshold,
+            inherits: true,
             validate: static v => double.IsFinite(v) && v > 0);
 
     /// <summary>Defines the <c>MaxQueueDistance</c> attached property, in DIPs.</summary>
@@ -119,6 +129,7 @@ public static class SmoothScrollAssist
             "MaxQueueDistance",
             typeof(SmoothScrollAssist),
             defaultValue: double.PositiveInfinity,
+            inherits: true,
             validate: static v => (double.IsFinite(v) && v > 0) || double.IsPositiveInfinity(v));
 
     /// <summary>Defines the <c>TrackpadThreshold</c> attached property for direct pass-through of fine wheel deltas.</summary>
@@ -127,6 +138,7 @@ public static class SmoothScrollAssist
             "TrackpadThreshold",
             typeof(SmoothScrollAssist),
             defaultValue: DefaultTrackpadThreshold,
+            inherits: true,
             validate: static v => double.IsFinite(v) && v >= 0.0);
 
     /// <summary>Defines the <c>IsShiftWheelHorizontalEnabled</c> attached property.</summary>
@@ -134,21 +146,24 @@ public static class SmoothScrollAssist
         AvaloniaProperty.RegisterAttached<Control, bool>(
             "IsShiftWheelHorizontalEnabled",
             typeof(SmoothScrollAssist),
-            defaultValue: true);
+            defaultValue: true,
+            inherits: true);
 
     /// <summary>Defines the <c>AutoHorizontalWhenVerticalDisabled</c> attached property.</summary>
     public static readonly AttachedProperty<bool> AutoHorizontalWhenVerticalDisabledProperty =
         AvaloniaProperty.RegisterAttached<Control, bool>(
             "AutoHorizontalWhenVerticalDisabled",
             typeof(SmoothScrollAssist),
-            defaultValue: false);
+            defaultValue: false,
+            inherits: true);
 
     /// <summary>Defines the <c>RespectNestedScrollViewers</c> attached property.</summary>
     public static readonly AttachedProperty<bool> RespectNestedScrollViewersProperty =
         AvaloniaProperty.RegisterAttached<Control, bool>(
             "RespectNestedScrollViewers",
             typeof(SmoothScrollAssist),
-            defaultValue: true);
+            defaultValue: true,
+            inherits: true);
 
     private static readonly AttachedProperty<Controller?> ControllerProperty =
         AvaloniaProperty.RegisterAttached<ScrollViewer, Controller?>(
@@ -416,7 +431,33 @@ public static class SmoothScrollAssist
             return scroller.GetValue(property);
         }
 
+        if (HasInheritedValue(delegatingHost ?? scroller, property))
+        {
+            return (delegatingHost ?? scroller).GetValue(property);
+        }
+
         return fallback;
+    }
+
+    private static bool HasInheritedValue(Control control, AvaloniaProperty property)
+    {
+        for (Avalonia.LogicalTree.ILogical? current = control.Parent; current is not null; current = current.LogicalParent)
+        {
+            if (current is AvaloniaObject obj && obj.IsSet(property))
+            {
+                return true;
+            }
+        }
+
+        for (Visual? current = control.GetVisualParent(); current is not null; current = current.GetVisualParent())
+        {
+            if (current.IsSet(property))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private readonly record struct PresetDefaults(

@@ -15,7 +15,7 @@ internal static class AvioraControlPalette
     internal static readonly IBrush TextMuted = Brush("#64748B");
     internal static readonly IBrush Warning = Brush("#D97706");
     internal static readonly IBrush Danger = Brush("#DC2626");
-    internal static readonly IBrush Highlight = Brush("#B3FFFFFF");
+    internal static readonly IBrush Highlight = Brush("#CCFFFFFF");
 
     private static ImmutableSolidColorBrush Brush(string color) =>
         new(Color.Parse(color));

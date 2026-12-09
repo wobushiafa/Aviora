@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 using Avalonia;
+using Avalonia.Collections;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
@@ -108,10 +109,10 @@ public class ChartCustomizationAndPerfTests
     [AvaloniaFact]
     public void ColumnChart_supports_grouped_stacked_and_stacked100_with_rounded_bars_and_labels()
     {
-        ColumnChartSeries[] series =
+        AvaloniaList<ChartSeries> series =
         [
-            new() { Title = "A", Values = [30, 50], Brush = Brushes.SteelBlue },
-            new() { Title = "B", Values = [40, 50], Brush = Brushes.Coral },
+            new ColumnChartSeries { Title = "A", Values = [30, 50], Brush = Brushes.SteelBlue },
+            new ColumnChartSeries { Title = "B", Values = [40, 50], Brush = Brushes.Coral },
         ];
 
         var chart = new ColumnChart
@@ -164,9 +165,9 @@ public class ChartCustomizationAndPerfTests
     [AvaloniaFact]
     public void Interactive_legend_click_toggles_series_visibility_and_step_modes_render()
     {
-        LineChartSeries[] series =
+        AvaloniaList<ChartSeries> series =
         [
-            new()
+            new LineChartSeries
             {
                 Title = "Actual",
                 Values = [20, 60, 40, 80],
@@ -174,7 +175,7 @@ public class ChartCustomizationAndPerfTests
                 InterpolationMode = LineInterpolationMode.StepAfter,
                 PointShape = ChartPointShape.Diamond,
             },
-            new()
+            new LineChartSeries
             {
                 Title = "Target",
                 Values = [30, 50, 70, 60],
@@ -228,10 +229,10 @@ public class ChartCustomizationAndPerfTests
     [AvaloniaFact]
     public void SharedCategory_tooltip_and_zoom_pan_and_reset_work()
     {
-        LineChartSeries[] series =
+        AvaloniaList<ChartSeries> series =
         [
-            new() { Title = "Alpha", Values = [10, 20, 30, 40, 50, 60, 70, 80], LineBrush = Brushes.Blue },
-            new() { Title = "Beta", Values = [15, 25, 35, 45, 55, 65, 75, 85], LineBrush = Brushes.Green },
+            new LineChartSeries { Title = "Alpha", Values = [10, 20, 30, 40, 50, 60, 70, 80], LineBrush = Brushes.Blue },
+            new LineChartSeries { Title = "Beta", Values = [15, 25, 35, 45, 55, 65, 75, 85], LineBrush = Brushes.Green },
         ];
 
         var chart = new LineChart
@@ -455,7 +456,8 @@ public class ChartCustomizationAndPerfTests
             window.Show();
             Assert.Equal(2, chart.GetObservedCounts().Items);
 
-            RunOnBackgroundThread(() => thresholds.Add(new ChartThreshold { Value = 80, Brush = Brushes.Orange }));
+            var addedThreshold = new ChartThreshold { Value = 80, Brush = Brushes.Orange };
+            RunOnBackgroundThread(() => thresholds.Add(addedThreshold));
             Dispatcher.UIThread.RunJobs();
             Assert.Equal(2, chart.GetObservedCounts().Items);
 
@@ -485,9 +487,9 @@ public class ChartCustomizationAndPerfTests
     [AvaloniaFact]
     public void Series_collection_changes_do_not_subscribe_series_objects_as_data_items()
     {
-        var series = new ObservableCollection<LineChartSeries>
+        var series = new AvaloniaList<ChartSeries>
         {
-            new() { Title = "S1", Values = [10, 20] },
+            new LineChartSeries { Title = "S1", Values = [10, 20] },
         };
         var chart = new LineChart
         {
@@ -563,10 +565,10 @@ public class ChartCustomizationAndPerfTests
     [AvaloniaFact]
     public void Stacked100_AutoRange_scales_to_100_percent_and_stacked_hittest_and_crosshair_snap_accurately()
     {
-        ColumnChartSeries[] series =
+        AvaloniaList<ChartSeries> series =
         [
-            new() { Title = "A", Values = [20, 10], Brush = Brushes.SteelBlue },
-            new() { Title = "B", Values = [30, 20], Brush = Brushes.Coral },
+            new ColumnChartSeries { Title = "A", Values = [20, 10], Brush = Brushes.SteelBlue },
+            new ColumnChartSeries { Title = "B", Values = [30, 20], Brush = Brushes.Coral },
         ];
 
         var chart = new ColumnChart
@@ -846,10 +848,10 @@ public class ChartCustomizationAndPerfTests
             valuesB[i] = i == 333 ? 220.0 : 12 + (i % 10);
         }
 
-        ColumnChartSeries[] series =
+        AvaloniaList<ChartSeries> series =
         [
-            new() { Title = "Series A", Values = valuesA, Brush = Brushes.SteelBlue },
-            new() { Title = "Series B", Values = valuesB, Brush = Brushes.Coral },
+            new ColumnChartSeries { Title = "Series A", Values = valuesA, Brush = Brushes.SteelBlue },
+            new ColumnChartSeries { Title = "Series B", Values = valuesB, Brush = Brushes.Coral },
         ];
 
         var chart = new ColumnChart
@@ -905,11 +907,11 @@ public class ChartCustomizationAndPerfTests
         Assert.Equal(2, chart.ColumnDownsampleComputeCount);
 
         // Verify exact O(S) precomputed stacked interval hit-testing with negative + positive values.
-        ColumnChartSeries[] stackedHitSeries =
+        AvaloniaList<ChartSeries> stackedHitSeries =
         [
-            new() { Title = "Pos1", Values = [30, 20], Brush = Brushes.SteelBlue },
-            new() { Title = "Pos2", Values = [40, 10], Brush = Brushes.Coral },
-            new() { Title = "Neg1", Values = [-25, -35], Brush = Brushes.MediumPurple },
+            new ColumnChartSeries { Title = "Pos1", Values = [30, 20], Brush = Brushes.SteelBlue },
+            new ColumnChartSeries { Title = "Pos2", Values = [40, 10], Brush = Brushes.Coral },
+            new ColumnChartSeries { Title = "Neg1", Values = [-25, -35], Brush = Brushes.MediumPurple },
         ];
 
         var hitChart = new ColumnChart
@@ -984,9 +986,9 @@ public class ChartCustomizationAndPerfTests
     [AvaloniaFact]
     public void LineChart_caches_multi_series_pens_preserves_pens_on_zoom_and_uses_skia_fast_path()
     {
-        LineChartSeries[] multiSeries =
+        AvaloniaList<ChartSeries> multiSeries =
         [
-            new()
+            new LineChartSeries
             {
                 Title = "S1",
                 Values = [20, 40, 30, 60, 50, 70],
@@ -995,7 +997,7 @@ public class ChartCustomizationAndPerfTests
                 PointStrokeThickness = 2,
                 InterpolationMode = LineInterpolationMode.MonotoneSmooth,
             },
-            new()
+            new LineChartSeries
             {
                 Title = "S2",
                 Values = [30, 25, 55, 45, 75, 65],
@@ -1004,7 +1006,7 @@ public class ChartCustomizationAndPerfTests
                 PointStrokeThickness = 2,
                 InterpolationMode = LineInterpolationMode.MonotoneSmooth,
             },
-            new()
+            new LineChartSeries
             {
                 Title = "S3",
                 Values = [15, 50, 35, 80, 40, 60],
@@ -1232,11 +1234,11 @@ public class ChartCustomizationAndPerfTests
     [AvaloniaFact]
     public void SharedCategory_tooltip_uses_category_index_lookup_accurately_across_multi_series()
     {
-        ColumnChartSeries[] series =
+        AvaloniaList<ChartSeries> series =
         [
-            new() { Title = "Revenue", Values = [100, 200, 300], Brush = Brushes.SteelBlue },
-            new() { Title = "Hidden", Values = [999, 999, 999], Brush = Brushes.Gray, IsVisible = false },
-            new() { Title = "Cost", Values = [40, 80], Brush = Brushes.Coral },
+            new ColumnChartSeries { Title = "Revenue", Values = [100, 200, 300], Brush = Brushes.SteelBlue },
+            new ColumnChartSeries { Title = "Hidden", Values = [999, 999, 999], Brush = Brushes.Gray, IsVisible = false },
+            new ColumnChartSeries { Title = "Cost", Values = [40, 80], Brush = Brushes.Coral },
         ];
 
         var chart = new ColumnChart

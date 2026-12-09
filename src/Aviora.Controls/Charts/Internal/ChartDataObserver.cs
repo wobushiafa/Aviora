@@ -22,24 +22,28 @@ internal sealed class ChartDataObserver : IDisposable
     private readonly Action<object?, CollectionChangeInfo> _collectionChanged;
     private readonly Action _itemChanged;
     private readonly Action<AvaloniaObject, AvaloniaProperty>? _seriesPropertyChanged;
+    private readonly Action<IChartDataSource>? _dataSourceChanged;
     private readonly List<INotifyCollectionChanged> _collections = [];
     private Dictionary<INotifyPropertyChanged, int> _itemRefCounts = new(ReferenceEqualityComparer.Instance);
     private Dictionary<INotifyPropertyChanged, int> _scratchItemRefCounts = new(ReferenceEqualityComparer.Instance);
     private readonly List<AvaloniaObject> _avaloniaObjects = [];
+    private readonly List<IChartDataSource> _dataSources = [];
 
     public ChartDataObserver(Action<object?> collectionChanged, Action itemChanged)
-        : this((sender, _) => collectionChanged(sender), itemChanged, null)
+        : this((sender, _) => collectionChanged(sender), itemChanged, null, null)
     {
     }
 
     public ChartDataObserver(
         Action<object?, CollectionChangeInfo> collectionChanged,
         Action itemChanged,
-        Action<AvaloniaObject, AvaloniaProperty>? seriesPropertyChanged)
+        Action<AvaloniaObject, AvaloniaProperty>? seriesPropertyChanged,
+        Action<IChartDataSource>? dataSourceChanged = null)
     {
         _collectionChanged = collectionChanged;
         _itemChanged = itemChanged;
         _seriesPropertyChanged = seriesPropertyChanged;
+        _dataSourceChanged = dataSourceChanged;
     }
 
     internal int ObservedCollectionCount => _collections.Count;
@@ -48,11 +52,16 @@ internal sealed class ChartDataObserver : IDisposable
 
     internal int ObservedAvaloniaObjectCount => _avaloniaObjects.Count;
 
+    internal int ObservedDataSourceCount => _dataSources.Count;
+
     public bool IsObservingCollection(object? sender) =>
         sender is INotifyCollectionChanged notify && _collections.Contains(notify);
 
     public bool IsObservingAvaloniaObject(AvaloniaObject item) =>
         _avaloniaObjects.Contains(item);
+
+    public bool IsObservingDataSource(IChartDataSource source) =>
+        _dataSources.Contains(source);
 
     public void ObserveCollections(params object?[] sources)
     {
@@ -81,6 +90,21 @@ internal sealed class ChartDataObserver : IDisposable
 
             item.PropertyChanged += OnAvaloniaObjectPropertyChanged;
             _avaloniaObjects.Add(item);
+        }
+    }
+
+    public void ObserveDataSources(IEnumerable<IChartDataSource?> dataSources)
+    {
+        ClearDataSources();
+        foreach (IChartDataSource? source in dataSources)
+        {
+            if (source == null || _dataSources.Contains(source))
+            {
+                continue;
+            }
+
+            source.DataChanged += OnDataSourceChanged;
+            _dataSources.Add(source);
         }
     }
 
@@ -128,6 +152,7 @@ internal sealed class ChartDataObserver : IDisposable
         ClearCollections();
         ClearItems();
         ClearAvaloniaObjects();
+        ClearDataSources();
     }
 
     private void OnCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
@@ -232,6 +257,14 @@ internal sealed class ChartDataObserver : IDisposable
         }
     }
 
+    private void OnDataSourceChanged(object? sender, EventArgs e)
+    {
+        if (sender is IChartDataSource source)
+        {
+            _dataSourceChanged?.Invoke(source);
+        }
+    }
+
     private void ClearCollections()
     {
         foreach (INotifyCollectionChanged notify in _collections)
@@ -261,5 +294,15 @@ internal sealed class ChartDataObserver : IDisposable
         }
 
         _avaloniaObjects.Clear();
+    }
+
+    private void ClearDataSources()
+    {
+        foreach (IChartDataSource source in _dataSources)
+        {
+            source.DataChanged -= OnDataSourceChanged;
+        }
+
+        _dataSources.Clear();
     }
 }

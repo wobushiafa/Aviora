@@ -5,6 +5,8 @@ namespace Aviora.Presentation.Toasts;
 /// <summary>Describes a framework-independent toast notification request.</summary>
 public sealed class ToastRequest
 {
+    private ToastSeverity? _severity;
+
     /// <summary>Initializes a request with content or a ViewModel.</summary>
     public ToastRequest(object? content)
     {
@@ -35,7 +37,13 @@ public sealed class ToastRequest
     public string? Title { get; init; }
 
     /// <summary>Gets the semantic severity used by the default visual.</summary>
-    public ToastSeverity Severity { get; init; }
+    public ToastSeverity Severity
+    {
+        get => _severity ?? ToastSeverity.Information;
+        init => _severity = value;
+    }
+
+    internal bool HasExplicitSeverity => _severity.HasValue;
 
     /// <summary>Gets an optional host placement override.</summary>
     public ToastPlacement? Placement { get; init; }

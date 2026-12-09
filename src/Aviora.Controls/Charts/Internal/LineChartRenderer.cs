@@ -92,9 +92,9 @@ internal sealed class LineChartRenderer : CartesianChartRenderer<LineChart>
             }
         }
 
-        if (!hasSeries && chart.Series != null)
+        if (!hasSeries && chart.Series.Count > 0)
         {
-            foreach (LineChartSeries? series in chart.Series)
+            foreach (ChartSeries? series in chart.Series)
             {
                 if (series == null)
                 {
@@ -238,21 +238,22 @@ internal sealed class LineChartRenderer : CartesianChartRenderer<LineChart>
             return;
         }
 
+        LineChartSeries? seriesDef = (item as ChartDataPipeline.SeriesDataPoint)?.LineSeries;
+        ResolvedYAxis axis = state.ResolveYAxis(seriesDef?.YAxisKey);
         var pos = new Point(
-            GetItemCenterX(state.Layout, pointIndex),
-            MapY(Math.Clamp(val, state.Scale.Minimum, state.Scale.Maximum), state));
+            GetItemCenterX(state.Layout, pointIndex, state.IsXAxisInverted),
+            axis.MapY(axis.ClampValue(val), state.Layout.Plot));
         if (!state.Layout.Plot.Contains(pos) &&
             (pos.X < state.Layout.Plot.Left - 1 || pos.X > state.Layout.Plot.Right + 1))
         {
             return;
         }
 
-        LineChartSeries? seriesDef = (item as ChartDataPipeline.SeriesDataPoint)?.LineSeries;
         double basePointRadius = NormalizeNonNegative(seriesDef?.PointRadius ?? chart.PointRadius);
         ChartPointShape pointShape = seriesDef?.PointShape ?? chart.PointShape;
         IBrush? pointStrokeBrush = seriesDef?.PointStrokeBrush ?? chart.PointStrokeBrush;
         double pointStrokeThickness = NormalizeNonNegative(seriesDef?.PointStrokeThickness ?? chart.PointStrokeThickness);
-        IBrush lineBrush = seriesDef?.LineBrush ?? chart.LineBrush;
+        IBrush lineBrush = seriesDef?.LineBrush ?? seriesDef?.Brush ?? chart.LineBrush;
         IBrush? pointBrush = seriesDef?.PointBrush ?? chart.PointBrush;
 
         bool isSelected = chart.SelectedIndex == hoveredItemIndex || ReferenceEquals(chart.SelectedItem, item);
@@ -290,10 +291,16 @@ internal sealed class LineChartRenderer : CartesianChartRenderer<LineChart>
         IReadOnlyList<double> animatedValues)
     {
         LineSeriesSegments[] series = GetSegments(chart, state, animatedValues);
-        double baseline = MapY(Math.Clamp(0, state.Scale.Minimum, state.Scale.Maximum), state);
+        ResolvedYAxis primaryAxis = state.ResolveYAxis(null);
+        double primaryBaselineVal = primaryAxis.ScaleMode == ChartAxisScaleMode.Logarithmic
+            ? primaryAxis.Scale.Minimum
+            : primaryAxis.ClampValue(0);
+        double baseline = primaryAxis.MapY(primaryBaselineVal, state.Layout.Plot);
 
         int totalSegmentPoints = CountSegmentPoints(series);
-        if (totalSegmentPoints >= SkiaFastPathPointThreshold && CanUseSkiaFastPath(series))
+        if (state.YAxes.Count <= 1 &&
+            totalSegmentPoints >= SkiaFastPathPointThreshold &&
+            CanUseSkiaFastPath(series))
         {
             bool batchMarkersInSkia = CanBatchMarkersInSkia(chart, state, series);
             SkiaLineBatchSnapshot snapshot = GetOrCreateSkiaSnapshot(
@@ -472,12 +479,13 @@ internal sealed class LineChartRenderer : CartesianChartRenderer<LineChart>
             }
 
             lastPointIndexBySeries[seriesIndex] = pointIndex;
+            ResolvedYAxis hitAxis = state.ResolveYAxis((item as ChartDataPipeline.SeriesDataPoint)?.YAxisKey);
             (pointsBySeries[seriesIndex] ??= []).Add(new HitPoint(
                 index,
                 pointIndex,
                 new Point(
-                    GetItemCenterX(state.Layout, pointIndex),
-                    MapY(Math.Clamp(item.Value, state.Scale.Minimum, state.Scale.Maximum), state))));
+                    GetItemCenterX(state.Layout, pointIndex, state.IsXAxisInverted),
+                    hitAxis.MapY(hitAxis.ClampValue(item.Value), state.Layout.Plot))));
         }
 
         var result = new HitSeries[seriesCount];
@@ -562,8 +570,13 @@ internal sealed class LineChartRenderer : CartesianChartRenderer<LineChart>
         for (int seriesIndex = 0; seriesIndex < seriesCount; seriesIndex++)
         {
             LineChartSeries? seriesDef = ResolveSeriesDefinition(state.SeriesMeta, seriesIndex);
+            ResolvedYAxis seriesAxis = state.ResolveYAxis(seriesDef?.YAxisKey);
+            double seriesBaselineVal = seriesAxis.ScaleMode == ChartAxisScaleMode.Logarithmic
+                ? seriesAxis.Scale.Minimum
+                : seriesAxis.ClampValue(0);
+            double seriesBaseline = seriesAxis.MapY(seriesBaselineVal, state.Layout.Plot);
 
-            IBrush lineBrush = seriesDef?.LineBrush ?? chart.LineBrush;
+            IBrush lineBrush = seriesDef?.LineBrush ?? seriesDef?.Brush ?? chart.LineBrush;
             IBrush? areaBrush = seriesDef?.AreaFillBrush ?? chart.AreaFillBrush;
             double lineThickness = NormalizeNonNegative(seriesDef?.LineThickness ?? chart.LineThickness);
             IReadOnlyList<double>? dashArray = seriesDef?.StrokeDashArray ?? chart.LineDashArray;
@@ -645,12 +658,12 @@ internal sealed class LineChartRenderer : CartesianChartRenderer<LineChart>
                         segments.Add(current);
                     }
 
-                    double clamped = Math.Clamp(entry.Value, state.Scale.Minimum, state.Scale.Maximum);
+                    double clamped = seriesAxis.ClampValue(entry.Value);
                     current.Add(new LinePoint(
                         entry.ItemIndex,
                         entry.PointIndex,
                         entry.Value,
-                        new Point(GetItemCenterX(state.Layout, entry.PointIndex), MapY(clamped, state))));
+                        new Point(GetItemCenterX(state.Layout, entry.PointIndex, state.IsXAxisInverted), seriesAxis.MapY(clamped, state.Layout.Plot))));
                 }
             }
 
@@ -667,7 +680,8 @@ internal sealed class LineChartRenderer : CartesianChartRenderer<LineChart>
                 pointStrokeBrush,
                 pointStrokeThickness,
                 segments,
-                _scratchHasItems[seriesIndex]);
+                _scratchHasItems[seriesIndex],
+                seriesBaseline);
         }
 
         if (!isAnimating)
@@ -714,7 +728,7 @@ internal sealed class LineChartRenderer : CartesianChartRenderer<LineChart>
 
                 if (current.AreaFillBrush != null && segment.Count > 0)
                 {
-                    areas.Add(BuildGeometry(segment, current.InterpolationMode, tension, isArea: true, baseline));
+                    areas.Add(BuildGeometry(segment, current.InterpolationMode, tension, isArea: true, current.Baseline));
                 }
             }
 
@@ -1712,7 +1726,8 @@ internal sealed class LineChartRenderer : CartesianChartRenderer<LineChart>
         IBrush? PointStrokeBrush,
         double PointStrokeThickness,
         List<List<LinePoint>> Segments,
-        bool HasItems);
+        bool HasItems,
+        double Baseline);
 
     private sealed record LineSeriesGeometry(StreamGeometry[] Lines, StreamGeometry[] Areas, Pen? LinePen);
 }

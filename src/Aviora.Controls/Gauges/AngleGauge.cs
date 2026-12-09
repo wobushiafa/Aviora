@@ -8,12 +8,10 @@ namespace Aviora.Controls;
 #pragma warning disable CS1591
 
 /// <summary>
-/// Displays an angle-like value on a semicircular gauge.
+/// Displays an angle-like value on an arc gauge with customizable angles, range zones, and content slot.
 /// </summary>
 public class AngleGauge : GaugeBase
 {
-    private const double SweepAngle = 180;
-
     private Pen? _cachedThinTickPen;
     private IBrush? _cachedThinTickBrush;
     private Pen? _cachedThickTickPen;
@@ -27,6 +25,8 @@ public class AngleGauge : GaugeBase
     private double _cachedCenterX;
     private double _cachedCenterY;
     private double _cachedRadius;
+    private double _cachedStartAngle;
+    private double _cachedSweepAngle;
     private int _cachedTickCount = -1;
     private bool _cachedShowTicks;
 
@@ -37,6 +37,8 @@ public class AngleGauge : GaugeBase
     static AngleGauge()
     {
         MaximumProperty.OverrideDefaultValue<AngleGauge>(180.0);
+        StartAngleProperty.OverrideDefaultValue<AngleGauge>(0.0);
+        SweepAngleProperty.OverrideDefaultValue<AngleGauge>(180.0);
         TickCountProperty.OverrideDefaultValue<AngleGauge>(6);
         NeedleBrushProperty.OverrideDefaultValue<AngleGauge>(AvioraControlPalette.Danger);
     }
@@ -66,6 +68,7 @@ public class AngleGauge : GaugeBase
     {
         const double defaultWidth = 240;
         const double defaultHeight = 150;
+        base.MeasureOverride(availableSize);
         return new Size(
             double.IsInfinity(availableSize.Width) ? defaultWidth : Math.Min(defaultWidth, Math.Max(0, availableSize.Width)),
             double.IsInfinity(availableSize.Height) ? defaultHeight : Math.Min(defaultHeight, Math.Max(0, availableSize.Height)));
@@ -92,8 +95,17 @@ public class AngleGauge : GaugeBase
         }
 
         int tickCount = Math.Clamp(TickCount, 0, 100);
-        EnsureScaleGeometryCache(centerX, centerY, radius, ShowTicks, tickCount);
+        EnsureScaleGeometryCache(centerX, centerY, radius, StartAngle, SweepAngle, ShowTicks, tickCount);
 
+        DrawZones(context, centerX, centerY, Math.Max(1, radius - 6), 6);
+        DrawScale(context, centerX, centerY, radius);
+        DrawActiveArc(context, centerX, centerY, Math.Max(1, radius - 12));
+        DrawNeedle(context, centerX, centerY, radius);
+        DrawPivot(context, centerX, centerY, radius);
+    }
+
+    protected virtual void DrawScale(DrawingContext context, double centerX, double centerY, double radius)
+    {
         Pen thinPen = GetThinTickPen(TickBrush);
         Pen thickPen = GetThickTickPen(TickBrush);
         if (_cachedOuterArc is not null)
@@ -114,34 +126,49 @@ public class AngleGauge : GaugeBase
         if (ShowTickLabels)
         {
             EnsureLabelCache();
+            Point startPt = PointOnCircle(centerX, centerY, radius, StartAngle);
+            Point endPt = PointOnCircle(centerX, centerY, radius, StartAngle + SweepAngle);
             if (_cachedMinLabel is not null)
             {
-                context.DrawText(_cachedMinLabel, new Point(centerX - radius, centerY + 3));
+                context.DrawText(_cachedMinLabel, new Point(startPt.X, startPt.Y + 3));
             }
 
             if (_cachedMaxLabel is not null)
             {
-                context.DrawText(_cachedMaxLabel, new Point((centerX + radius) - _cachedMaxLabel.Width, centerY + 3));
+                context.DrawText(_cachedMaxLabel, new Point(endPt.X - _cachedMaxLabel.Width, endPt.Y + 3));
             }
         }
+    }
 
+    protected virtual void DrawNeedle(DrawingContext context, double centerX, double centerY, double radius)
+    {
         double normalizedValue = NormalizeValue(Value, Minimum, Maximum);
-        double angleRadians = normalizedValue * SweepAngle * Math.PI / 180.0;
+        double angleRadians = (StartAngle + (normalizedValue * SweepAngle)) * Math.PI / 180.0;
         double needleLength = Math.Max(0, radius - 12);
         using (context.PushTransform(Matrix.CreateRotation(angleRadians) * Matrix.CreateTranslation(centerX, centerY)))
         {
             context.DrawLine(GetNeedlePen(NeedleBrush), default, new Point(-needleLength, 0));
         }
-
-        context.DrawEllipse(PivotBrush, null, new Point(centerX, centerY), 7.5, 7.5);
     }
 
-    private void EnsureScaleGeometryCache(double centerX, double centerY, double radius, bool showTicks, int tickCount)
+    protected virtual void DrawPivot(DrawingContext context, double centerX, double centerY, double radius) =>
+        context.DrawEllipse(PivotBrush, null, new Point(centerX, centerY), 7.5, 7.5);
+
+    private void EnsureScaleGeometryCache(
+        double centerX,
+        double centerY,
+        double radius,
+        double startAngle,
+        double sweepAngle,
+        bool showTicks,
+        int tickCount)
     {
         if (_cachedOuterArc is not null &&
             _cachedCenterX == centerX &&
             _cachedCenterY == centerY &&
             _cachedRadius == radius &&
+            _cachedStartAngle == startAngle &&
+            _cachedSweepAngle == sweepAngle &&
             _cachedShowTicks == showTicks &&
             _cachedTickCount == tickCount)
         {
@@ -151,11 +178,13 @@ public class AngleGauge : GaugeBase
         _cachedCenterX = centerX;
         _cachedCenterY = centerY;
         _cachedRadius = radius;
+        _cachedStartAngle = startAngle;
+        _cachedSweepAngle = sweepAngle;
         _cachedShowTicks = showTicks;
         _cachedTickCount = tickCount;
 
-        _cachedOuterArc = CreateSemicircleArc(centerX, centerY, radius);
-        _cachedInnerArc = radius > 12 ? CreateSemicircleArc(centerX, centerY, radius - 12) : null;
+        _cachedOuterArc = radius > 0 ? CreateArcGeometry(centerX, centerY, radius, startAngle, sweepAngle) : null;
+        _cachedInnerArc = radius > 12 ? CreateArcGeometry(centerX, centerY, radius - 12, startAngle, sweepAngle) : null;
 
         if (showTicks && tickCount > 0)
         {
@@ -164,7 +193,7 @@ public class AngleGauge : GaugeBase
             {
                 for (int index = 0; index <= tickCount; index++)
                 {
-                    double angle = SweepAngle * index / tickCount;
+                    double angle = startAngle + (sweepAngle * index / tickCount);
                     gc.BeginFigure(PointOnCircle(centerX, centerY, radius, angle), false);
                     gc.LineTo(PointOnCircle(centerX, centerY, radius + 6, angle));
                     gc.EndFigure(false);
@@ -177,29 +206,6 @@ public class AngleGauge : GaugeBase
         {
             _cachedTicksGeometry = null;
         }
-    }
-
-    private static StreamGeometry? CreateSemicircleArc(double centerX, double centerY, double radius)
-    {
-        if (radius <= 0)
-        {
-            return null;
-        }
-
-        var geometry = new StreamGeometry();
-        using (StreamGeometryContext gc = geometry.Open())
-        {
-            gc.BeginFigure(PointOnCircle(centerX, centerY, radius, 0), false);
-            gc.ArcTo(
-                PointOnCircle(centerX, centerY, radius, SweepAngle),
-                new Size(radius, radius),
-                0,
-                false,
-                SweepDirection.Clockwise);
-            gc.EndFigure(false);
-        }
-
-        return geometry;
     }
 
     private void EnsureLabelCache()

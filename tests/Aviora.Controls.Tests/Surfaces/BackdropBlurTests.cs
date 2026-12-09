@@ -438,6 +438,49 @@ public class BackdropBlurTests
         finally { window.Close(); }
     }
 
+    private sealed class CustomBackdropBlur : BackdropBlur
+    {
+        public (Rect ClipRect, CornerRadius ClipCorners) InspectClip(Rect bounds) => ResolveBackdropClip(bounds);
+    }
+
+    [AvaloniaFact]
+    public void BackdropBlur_inherits_ContentControl_hosts_content_and_respects_background_sizing_clip()
+    {
+        var child = new TextBlock { Text = "Frosted" };
+        var blur = new CustomBackdropBlur
+        {
+            BlurRadius = 10,
+            Width = 100,
+            Height = 80,
+            BorderThickness = new Thickness(4),
+            CornerRadius = new CornerRadius(12),
+            BackgroundSizing = BackgroundSizing.InnerBorderEdge,
+            BoxShadow = BoxShadows.Parse("0 4 12 0 #33000000"),
+            FallbackBrush = Brushes.DimGray,
+            Content = child,
+        };
+
+        Assert.IsAssignableFrom<ContentControl>(blur);
+        var (innerRect, innerCorners) = blur.InspectClip(new Rect(0, 0, 100, 80));
+        Assert.Equal(new Rect(4, 4, 92, 72), innerRect);
+        Assert.Equal(new CornerRadius(8), innerCorners);
+
+        blur.BackgroundSizing = BackgroundSizing.OuterBorderEdge;
+        var (outerRect, outerCorners) = blur.InspectClip(new Rect(0, 0, 100, 80));
+        Assert.Equal(new Rect(0, 0, 100, 80), outerRect);
+        Assert.Equal(new CornerRadius(12), outerCorners);
+
+        var window = new Window { Width = Size, Height = Size, Content = CreateScene(blur) };
+        try
+        {
+            window.Show();
+            byte[] pixels = Capture(window);
+            Assert.NotEmpty(pixels);
+            Assert.Same(child, blur.Content);
+        }
+        finally { window.Close(); }
+    }
+
     private static Slider CreateTestSlider() => new()
     {
         Minimum = 0,

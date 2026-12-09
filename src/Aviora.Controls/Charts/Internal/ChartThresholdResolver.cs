@@ -19,10 +19,10 @@ internal static class ChartThresholdResolver
         CoreCharts.ThresholdDirection coreDirection = direction == ThresholdDirection.HigherIsMoreSevere
             ? CoreCharts.ThresholdDirection.HigherIsMoreSevere
             : CoreCharts.ThresholdDirection.LowerIsMoreSevere;
-        ChartThreshold? match = CoreCharts.ThresholdResolver.Resolve(
+        ChartThreshold? match = CoreCharts.ThresholdResolver.Resolve<ChartThreshold>(
             value,
             thresholds,
-            coreDirection) as ChartThreshold;
+            coreDirection);
 
         return match?.Brush ?? defaultBrush;
     }

@@ -1,6 +1,10 @@
 using System.Text;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Primitives.PopupPositioning;
+using Avalonia.Controls.Templates;
+using Avalonia.Media;
 using Avalonia.Threading;
 
 namespace Aviora.Controls;
@@ -15,8 +19,34 @@ internal sealed class ChartToolTipPresenter
         {
             _presenter = presenter;
             IsHitTestVisible = false;
-            VisualChildren.Add(visual);
-            LogicalChildren.Add(visual);
+            AttachVisual(visual);
+        }
+
+        public void AttachVisual(Border visual)
+        {
+            if (!VisualChildren.Contains(visual))
+            {
+                VisualChildren.Add(visual);
+            }
+
+            if (!LogicalChildren.Contains(visual))
+            {
+                LogicalChildren.Add(visual);
+            }
+        }
+
+        public void DetachVisual(Border visual)
+        {
+            VisualChildren.Remove(visual);
+            LogicalChildren.Remove(visual);
+        }
+
+        public void AttachPopup(Popup popup)
+        {
+            if (!LogicalChildren.Contains(popup))
+            {
+                LogicalChildren.Add(popup);
+            }
         }
 
         protected override Size MeasureOverride(Size availableSize)
@@ -37,12 +67,14 @@ internal sealed class ChartToolTipPresenter
     private readonly ChartToolTipState _state = new();
     private readonly StringBuilder _sharedCategoryBuilder = new();
     private readonly ToolTipHostControl _host;
+    private Popup? _popup;
+    private bool _usingPopup;
     private DispatcherTimer? _hideTimer;
     private bool _reevaluatePointerOnHide;
     private int _displayedIndex = -1;
     private IChartDataPoint? _displayedItem;
     private object? _displayedContent;
-    private object? _displayedTemplate;
+    private IDataTemplate? _displayedTemplate;
     private bool _styleNeedsMeasure;
 
     public ChartToolTipPresenter(CartesianChart owner)
@@ -62,12 +94,16 @@ internal sealed class ChartToolTipPresenter
 
     public Border Visual { get; }
 
+    public Popup? Popup => _popup;
+
     public static bool IsProperty(AvaloniaProperty property) =>
         property == CartesianChart.IsToolTipEnabledProperty ||
         property == CartesianChart.ToolTipBackgroundProperty ||
         property == CartesianChart.ToolTipTextBrushProperty ||
         property == CartesianChart.ToolTipFontSizeProperty ||
         property == CartesianChart.ToolTipTemplateProperty ||
+        property == CartesianChart.SharedToolTipTemplateProperty ||
+        property == CartesianChart.UsePopupToolTipProperty ||
         property == CartesianChart.ToolTipPaddingProperty ||
         property == CartesianChart.ToolTipCornerRadiusProperty ||
         property == CartesianChart.ToolTipBorderBrushProperty ||
@@ -109,6 +145,7 @@ internal sealed class ChartToolTipPresenter
 
     public void ApplyStyle()
     {
+        SyncHostingMode();
         Visual.Background = _owner.ToolTipBackground;
         Visual.BorderBrush = _owner.ToolTipBorderBrush;
         Visual.BorderThickness = _owner.ToolTipBorderThickness;
@@ -122,6 +159,8 @@ internal sealed class ChartToolTipPresenter
 
     public void Refresh(IReadOnlyList<IChartDataPoint> items)
     {
+        SyncHostingMode();
+
         int index = _state.HoveredIndex;
         if (!_owner.IsToolTipEnabled || index < 0 || index >= items.Count)
         {
@@ -139,23 +178,40 @@ internal sealed class ChartToolTipPresenter
 
         IChartDataPoint item = items[index];
         object content;
-        object? template;
-        if (_owner.ToolTipTemplate != null)
+        IDataTemplate? template;
+
+        if (_owner.ToolTipMode == ChartToolTipMode.SharedCategory)
+        {
+            IDataTemplate? sharedTemplate = _owner.SharedToolTipTemplate ?? _owner.ToolTipTemplate;
+            if (sharedTemplate != null)
+            {
+                ChartSharedToolTipContext sharedContext = BuildSharedCategoryContext(items, index, item);
+                if (sharedContext.Items.Count == 0)
+                {
+                    Hide();
+                    return;
+                }
+
+                content = sharedContext;
+                template = sharedTemplate;
+            }
+            else
+            {
+                string text = BuildSharedCategoryContent(items, index, item);
+                if (string.IsNullOrWhiteSpace(text))
+                {
+                    Hide();
+                    return;
+                }
+
+                content = text;
+                template = null;
+            }
+        }
+        else if (_owner.ToolTipTemplate != null)
         {
             content = item;
             template = _owner.ToolTipTemplate;
-        }
-        else if (_owner.ToolTipMode == ChartToolTipMode.SharedCategory)
-        {
-            string text = BuildSharedCategoryContent(items, index, item);
-            if (string.IsNullOrWhiteSpace(text))
-            {
-                Hide();
-                return;
-            }
-
-            content = text;
-            template = null;
         }
         else
         {
@@ -179,7 +235,7 @@ internal sealed class ChartToolTipPresenter
         bool needsMeasure = contentChanged || !Visual.IsVisible || _styleNeedsMeasure;
         if (contentChanged)
         {
-            _content.ContentTemplate = _owner.ToolTipTemplate;
+            _content.ContentTemplate = template;
             _content.Content = content;
             _displayedIndex = index;
             _displayedItem = item;
@@ -188,10 +244,101 @@ internal sealed class ChartToolTipPresenter
         }
 
         Visual.IsVisible = true;
-        if (needsMeasure)
+        if (_usingPopup)
+        {
+            UpdatePopupPlacement();
+        }
+        else if (needsMeasure)
         {
             MeasureAndArrange();
         }
+    }
+
+    private ChartSharedToolTipContext BuildSharedCategoryContext(
+        IReadOnlyList<IChartDataPoint> items,
+        int hoveredIndex,
+        IChartDataPoint hoveredItem)
+    {
+        if (hoveredItem is not ChartDataPipeline.SeriesDataPoint seriesPoint)
+        {
+            string? singleLabel = _owner.ResolveCategoryLabel(hoveredIndex, hoveredItem.Label);
+            string formatted = _owner.ToolTipFormatter?.Invoke(hoveredItem) ?? ChartValueFormatter.Format(hoveredItem.Value);
+            IBrush brush = hoveredItem.Brush ?? AvioraControlPalette.Accent;
+            var singleItem = new ChartSharedToolTipItem(
+                seriesIndex: 0,
+                seriesTitle: singleLabel ?? "Value",
+                brush: brush,
+                value: hoveredItem.Value,
+                formattedValue: formatted,
+                dataPoint: hoveredItem);
+            return new ChartSharedToolTipContext(hoveredIndex, singleLabel, [singleItem]);
+        }
+
+        int targetCategory = seriesPoint.PointIndex;
+        ChartRenderState? renderState = _owner.TryGetCurrentRenderState(items);
+        IReadOnlyList<ChartDataPipeline.ChartSeriesMeta> metas = renderState != null
+            ? renderState.SeriesMeta
+            : _owner.GetSeriesMetadata();
+
+        string? categoryLabel;
+        if (renderState != null)
+        {
+            IReadOnlyList<string> explicitLabels = renderState.ExplicitXAxisLabels;
+            categoryLabel = targetCategory >= 0 && targetCategory < explicitLabels.Count &&
+                            !string.IsNullOrWhiteSpace(explicitLabels[targetCategory])
+                ? explicitLabels[targetCategory]
+                : hoveredItem.Label;
+        }
+        else
+        {
+            categoryLabel = _owner.ResolveCategoryLabel(targetCategory, hoveredItem.Label);
+        }
+
+        var contextItems = new List<ChartSharedToolTipItem>();
+        if (renderState != null)
+        {
+            ReadOnlySpan<int> categoryItemIndices = renderState.GetCategoryItemIndices(targetCategory);
+            for (int i = 0; i < categoryItemIndices.Length; i++)
+            {
+                if (items[categoryItemIndices[i]] is not ChartDataPipeline.SeriesDataPoint entry)
+                {
+                    continue;
+                }
+
+                contextItems.Add(CreateSharedToolTipItem(entry, metas));
+            }
+        }
+        else
+        {
+            for (int index = 0; index < items.Count; index++)
+            {
+                if (items[index] is not ChartDataPipeline.SeriesDataPoint entry || entry.PointIndex != targetCategory)
+                {
+                    continue;
+                }
+
+                contextItems.Add(CreateSharedToolTipItem(entry, metas));
+            }
+        }
+
+        return new ChartSharedToolTipContext(targetCategory, categoryLabel, contextItems);
+    }
+
+    private ChartSharedToolTipItem CreateSharedToolTipItem(
+        ChartDataPipeline.SeriesDataPoint entry,
+        IReadOnlyList<ChartDataPipeline.ChartSeriesMeta> metas)
+    {
+        (string seriesTitle, IBrush seriesBrush, ChartSeries? series) = ResolveSeriesInfo(entry.SeriesIndex, metas);
+        string valueText = _owner.ToolTipFormatter?.Invoke(entry) ??
+                           ChartValueFormatter.Format(entry.Value);
+        return new ChartSharedToolTipItem(
+            entry.SeriesIndex,
+            seriesTitle,
+            entry.Brush ?? seriesBrush,
+            entry.Value,
+            valueText,
+            entry,
+            series ?? entry.Series);
     }
 
     private string BuildSharedCategoryContent(
@@ -269,7 +416,7 @@ internal sealed class ChartToolTipPresenter
         IReadOnlyList<ChartDataPipeline.ChartSeriesMeta> metas,
         ref bool hasLine)
     {
-        string seriesTitle = ResolveSeriesTitle(entry.SeriesIndex, metas);
+        (string seriesTitle, _, _) = ResolveSeriesInfo(entry.SeriesIndex, metas);
         string valueText = _owner.ToolTipFormatter?.Invoke(entry) ??
                            ChartValueFormatter.Format(entry.Value);
         if (hasLine)
@@ -281,22 +428,26 @@ internal sealed class ChartToolTipPresenter
         hasLine = true;
     }
 
-    private static string ResolveSeriesTitle(int seriesIndex, IReadOnlyList<ChartDataPipeline.ChartSeriesMeta> metas)
+    private static (string Title, IBrush Brush, ChartSeries? Series) ResolveSeriesInfo(
+        int seriesIndex,
+        IReadOnlyList<ChartDataPipeline.ChartSeriesMeta> metas)
     {
         if (seriesIndex >= 0 && seriesIndex < metas.Count && metas[seriesIndex].SeriesIndex == seriesIndex)
         {
-            return metas[seriesIndex].Title;
+            ChartDataPipeline.ChartSeriesMeta m = metas[seriesIndex];
+            return (m.Title, m.Brush, m.Series);
         }
 
         for (int i = 0; i < metas.Count; i++)
         {
             if (metas[i].SeriesIndex == seriesIndex)
             {
-                return metas[i].Title;
+                ChartDataPipeline.ChartSeriesMeta m = metas[i];
+                return (m.Title, m.Brush, m.Series);
             }
         }
 
-        return $"Series {seriesIndex + 1}";
+        return ($"Series {seriesIndex + 1}", AvioraControlPalette.Accent, null);
     }
 
     public void Hide()
@@ -329,6 +480,80 @@ internal sealed class ChartToolTipPresenter
         _hideTimer.Start();
     }
 
+    private void SyncHostingMode()
+    {
+        bool wantPopup = _owner.UsePopupToolTip;
+        if (wantPopup == _usingPopup)
+        {
+            return;
+        }
+
+        _usingPopup = wantPopup;
+        if (wantPopup)
+        {
+            _host.DetachVisual(Visual);
+            _popup ??= CreatePopup();
+            _popup.Child = Visual;
+            _host.AttachPopup(_popup);
+            _host.InvalidateArrange();
+        }
+        else
+        {
+            if (_popup != null)
+            {
+                _popup.IsOpen = false;
+                _popup.Child = null;
+            }
+
+            _host.AttachVisual(Visual);
+            _host.InvalidateArrange();
+        }
+    }
+
+    private Popup CreatePopup() =>
+        new()
+        {
+            PlacementTarget = _owner,
+            Placement = PlacementMode.AnchorAndGravity,
+            PlacementAnchor = PopupAnchor.TopLeft,
+            PlacementGravity = PopupGravity.BottomRight,
+            IsLightDismissEnabled = false,
+            Topmost = false,
+        };
+
+    private void UpdatePopupPlacement()
+    {
+        if (_popup == null)
+        {
+            return;
+        }
+
+        Visual.InvalidateMeasure();
+        Visual.Measure(Size.Infinity);
+        _styleNeedsMeasure = false;
+
+        double horizontalOffset = NormalizeFinite(_owner.ToolTipHorizontalOffset);
+        double verticalOffset = NormalizeFinite(_owner.ToolTipVerticalOffset);
+        _popup.HorizontalOffset = _state.AnchorPosition.X + horizontalOffset;
+        _popup.VerticalOffset = _state.AnchorPosition.Y - Visual.DesiredSize.Height - verticalOffset;
+        if (TopLevel.GetTopLevel(_owner) != null)
+        {
+            try
+            {
+                _popup.IsOpen = true;
+            }
+            catch (InvalidOperationException)
+            {
+                // Headless or template-less top-levels without IPopupImpl or OverlayLayer:
+                // gracefully fall back to in-bounds hosting instead of crashing.
+                _popup.Child = null;
+                _usingPopup = false;
+                _host.AttachVisual(Visual);
+                MeasureAndArrange();
+            }
+        }
+    }
+
     private void HideTimerTick(object? sender, EventArgs e)
     {
         bool reevaluatePointer = _reevaluatePointerOnHide;
@@ -351,6 +576,11 @@ internal sealed class ChartToolTipPresenter
 
     private void HideNow()
     {
+        if (_popup != null && _popup.IsOpen)
+        {
+            _popup.IsOpen = false;
+        }
+
         if (!Visual.IsVisible)
         {
             return;
@@ -372,10 +602,21 @@ internal sealed class ChartToolTipPresenter
 
     public void Arrange(Size finalSize) => _host.Arrange(new Rect(finalSize));
 
-    private void MeasureVisual(Size availableSize) => Visual.Measure(availableSize);
+    private void MeasureVisual(Size availableSize)
+    {
+        if (!_usingPopup)
+        {
+            Visual.Measure(availableSize);
+        }
+    }
 
     private void ArrangeVisual(Size finalSize)
     {
+        if (_usingPopup)
+        {
+            return;
+        }
+
         if (!Visual.IsVisible)
         {
             Visual.Arrange(default);

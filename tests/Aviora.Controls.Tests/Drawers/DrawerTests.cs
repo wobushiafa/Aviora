@@ -1,7 +1,10 @@
 using Avalonia;
 using Avalonia.Animation;
 using Avalonia.Animation.Easings;
+using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
+using Avalonia.Controls.Templates;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
@@ -112,7 +115,8 @@ public class DrawerTests
                 .OfType<Border>()
                 .Single(control => control.Name == "PART_PaneSurface");
 
-            Assert.Equal(Brushes.White, pane.Background);
+            var paneBrush = Assert.IsAssignableFrom<ISolidColorBrush>(pane.Background);
+            Assert.Equal(Colors.White, paneBrush.Color);
         }
         finally
         {
@@ -1130,6 +1134,230 @@ public class DrawerTests
         finally
         {
             window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Custom_OverlayTransition_on_Drawer_preserves_user_transform_and_transitions()
+    {
+        var transition = new RecordingDrawerTransition();
+        var userTransform = new ScaleTransform(0.9, 0.9);
+        var userTransitions = new Transitions
+        {
+            new DoubleTransition { Property = Visual.OpacityProperty, Duration = TimeSpan.FromMilliseconds(50) },
+        };
+        var drawer = new Drawer { OverlayTransition = transition };
+        var window = new Window { Content = drawer };
+
+        try
+        {
+            window.Show();
+            await FlushDispatcherAsync();
+
+            var paneSurface = drawer.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "PART_PaneSurface");
+            var overlay = drawer.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "PART_Overlay");
+            paneSurface.RenderTransform = userTransform;
+            paneSurface.Transitions = userTransitions;
+            overlay.Transitions = userTransitions;
+
+            drawer.IsOpen = true;
+            await FlushDispatcherAsync();
+
+            Assert.Equal(1, transition.PrepareOpenCount);
+            Assert.Equal(1, transition.RunOpenCount);
+            Assert.Same(userTransform, paneSurface.RenderTransform);
+            Assert.Same(userTransitions, paneSurface.Transitions);
+            Assert.Same(userTransitions, overlay.Transitions);
+
+            Assert.True(drawer.TryClose());
+            await FlushDispatcherAsync();
+
+            Assert.Equal(1, transition.RunCloseCount);
+            Assert.Same(userTransform, paneSurface.RenderTransform);
+            Assert.Same(userTransitions, paneSurface.Transitions);
+            Assert.Same(userTransitions, overlay.Transitions);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task DrawerService_options_subclassing_hooks_and_automation_name_work()
+    {
+        var options = new DrawerServiceOptions
+        {
+            DefaultPlacement = DrawerPlacement.Left,
+            DefaultDisplayMode = DrawerDisplayMode.Push,
+            DefaultLightDismiss = false,
+            DefaultEscapeKey = false,
+            DefaultAnimationEnabled = false,
+        };
+        var service = new CustomDrawerService(options);
+        var drawer = new CustomDrawer
+        {
+            Service = service,
+            CloseOverlayAutomationName = "Dismiss navigation drawer",
+        };
+        var window = new Window { Content = drawer };
+
+        try
+        {
+            Assert.Throws<ArgumentException>(() => service.Close("  "));
+            window.Show();
+            await FlushDispatcherAsync();
+
+            var overlay = drawer.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "PART_Overlay");
+            Assert.Equal("Dismiss navigation drawer", AutomationProperties.GetName(overlay));
+
+            Task<DrawerResult> task = service.ShowAsync(new DrawerRequest("Navigation"));
+            await FlushDispatcherAsync();
+
+            Assert.Equal(1, service.PresentCount);
+            Assert.Equal(DrawerPlacement.Left, drawer.Placement);
+            Assert.Equal(DrawerDisplayMode.Push, drawer.DisplayMode);
+            Assert.False(drawer.IsLightDismissEnabled);
+            Assert.False(drawer.IsEscapeKeyEnabled);
+            Assert.False(drawer.IsAnimationEnabled);
+            Assert.Equal(1, drawer.OpeningCount);
+            Assert.Equal(1, drawer.OpenedCount);
+
+            Assert.True(service.Close(result: "ok"));
+            await FlushDispatcherAsync();
+
+            Assert.Equal("ok", (await task).GetValue<string>());
+            Assert.Equal(1, drawer.ClosingCount);
+            Assert.Equal(1, drawer.ClosedCount);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Drawer_traps_focus_in_Overlay_mode_only_and_restores_on_close_or_Push_mode()
+    {
+        var drawer = new Drawer
+        {
+            IsAnimationEnabled = false,
+            DisplayMode = DrawerDisplayMode.Overlay,
+            Content = new Button { Content = "Background" },
+            DrawerContent = new Button { Content = "Pane Button" },
+        };
+        var window = new Window { Content = drawer };
+
+        try
+        {
+            window.Show();
+            await FlushDispatcherAsync();
+
+            ContentPresenter contentPresenter = drawer.GetTemplateDescendants()
+                .OfType<ContentPresenter>()
+                .Single(p => p.Name == "PART_ContentPresenter");
+            Border paneSurface = drawer.GetTemplateDescendants()
+                .OfType<Border>()
+                .Single(b => b.Name == "PART_PaneSurface");
+
+            KeyboardNavigation.SetTabNavigation(contentPresenter, KeyboardNavigationMode.Continue);
+
+            drawer.IsOpen = true;
+            await FlushDispatcherAsync();
+
+            Assert.True(contentPresenter.IsEnabled);
+            Assert.Equal(KeyboardNavigationMode.None, KeyboardNavigation.GetTabNavigation(contentPresenter));
+            Assert.Equal(KeyboardNavigationMode.Cycle, KeyboardNavigation.GetTabNavigation(paneSurface));
+
+            // Switching to Push mode releases focus trap so underlying content remains reachable.
+            drawer.DisplayMode = DrawerDisplayMode.Push;
+            await FlushDispatcherAsync();
+
+            Assert.Equal(KeyboardNavigationMode.Continue, KeyboardNavigation.GetTabNavigation(contentPresenter));
+
+            // Switching back to Overlay re-engages trap, and closing restores cleanly.
+            drawer.DisplayMode = DrawerDisplayMode.Overlay;
+            await FlushDispatcherAsync();
+            Assert.Equal(KeyboardNavigationMode.None, KeyboardNavigation.GetTabNavigation(contentPresenter));
+
+            Assert.True(drawer.TryClose());
+            await FlushDispatcherAsync();
+            Assert.Equal(KeyboardNavigationMode.Continue, KeyboardNavigation.GetTabNavigation(contentPresenter));
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    private sealed class RecordingDrawerTransition : IOverlayTransition
+    {
+        public int PrepareOpenCount { get; private set; }
+        public int RunOpenCount { get; private set; }
+        public int RunCloseCount { get; private set; }
+
+        public TimeSpan GetOpenDuration(Control host) => TimeSpan.Zero;
+        public TimeSpan GetCloseDuration(Control host) => TimeSpan.Zero;
+
+        public void PrepareOpen(Control host, Visual? overlay, Visual? surface) => PrepareOpenCount++;
+
+        public void RunOpen(Control host, Visual? overlay, Visual? surface, Action onCompleted)
+        {
+            RunOpenCount++;
+            onCompleted();
+        }
+
+        public void RunClose(Control host, Visual? overlay, Visual? surface, Action onCompleted)
+        {
+            RunCloseCount++;
+            onCompleted();
+        }
+
+        public void Cancel(Control host, Visual? overlay, Visual? surface)
+        {
+        }
+    }
+
+    private sealed class CustomDrawer : Drawer
+    {
+        public int OpeningCount { get; private set; }
+        public int OpenedCount { get; private set; }
+        public int ClosingCount { get; private set; }
+        public int ClosedCount { get; private set; }
+
+        protected override void OnOpening(DrawerOpeningEventArgs e)
+        {
+            OpeningCount++;
+            base.OnOpening(e);
+        }
+
+        protected override void OnOpened()
+        {
+            OpenedCount++;
+            base.OnOpened();
+        }
+
+        protected override void OnClosing(DrawerClosingEventArgs e)
+        {
+            ClosingCount++;
+            base.OnClosing(e);
+        }
+
+        protected override void OnClosed(DrawerClosedEventArgs e)
+        {
+            ClosedCount++;
+            base.OnClosed(e);
+        }
+    }
+
+    private sealed class CustomDrawerService(DrawerServiceOptions? options) : DrawerService(options)
+    {
+        public int PresentCount { get; private set; }
+
+        protected override void PresentOnHost(IDrawerHost host, DrawerRequest request, object? content)
+        {
+            PresentCount++;
+            base.PresentOnHost(host, request, content);
         }
     }
 

@@ -4,17 +4,37 @@ using Aviora.Presentation.Toasts;
 namespace Aviora.Controls;
 
 /// <summary>Default thread-safe implementation of global toast notifications.</summary>
-public sealed class ToastService : IToastHostService
+public class ToastService : IToastHostService
 {
     private readonly object _syncRoot = new();
     private readonly Dictionary<string, HostState> _hosts = new(StringComparer.Ordinal);
+    private readonly ToastServiceOptions? _options;
+
+    /// <summary>Initializes a toast service that uses each host's configured defaults.</summary>
+    public ToastService()
+        : this(null)
+    {
+    }
+
+    /// <summary>Initializes a toast service with optional application-wide presentation defaults.</summary>
+    public ToastService(ToastServiceOptions? options)
+    {
+        _options = options;
+    }
+
+    /// <summary>Gets the application-wide options configured for this service, if any.</summary>
+    protected ToastServiceOptions? Options => _options;
 
     /// <inheritdoc />
-    public IToastSession Show(ToastRequest request, CancellationToken cancellationToken = default)
+    public virtual IToastSession Show(ToastRequest request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentException.ThrowIfNullOrWhiteSpace(request.HostId);
         cancellationToken.ThrowIfCancellationRequested();
+        ValidateDuration(request.Duration);
+
+        request = ApplyOptions(request);
+        ArgumentException.ThrowIfNullOrWhiteSpace(request.HostId);
         ValidateDuration(request.Duration);
 
         var operation = new ToastOperation(this, request, cancellationToken);
@@ -27,9 +47,37 @@ public sealed class ToastService : IToastHostService
             operation.SetResolvedContent(request.ContentFactory(operation));
         }
 
+        List<ToastOperation>? evicted = null;
         lock (_syncRoot)
         {
-            GetOrCreateState(request.HostId).Operations.Add(operation);
+            HostState state = GetOrCreateState(request.HostId);
+            if (_options is { MaxQueueSize: > 0 } options)
+            {
+                int activeCount = state.Operations.Count(candidate => !candidate.IsDismissed);
+                int excess = activeCount - options.MaxQueueSize + 1;
+                if (excess > 0)
+                {
+                    evicted = new List<ToastOperation>(excess);
+                    for (int i = 0; i < state.Operations.Count && evicted.Count < excess; i++)
+                    {
+                        ToastOperation candidate = state.Operations[i];
+                        if (!candidate.IsDismissed)
+                        {
+                            evicted.Add(candidate);
+                        }
+                    }
+                }
+            }
+
+            state.Operations.Add(operation);
+        }
+
+        if (evicted is not null)
+        {
+            foreach (ToastOperation item in evicted)
+            {
+                Dismiss(item, ToastDismissReason.Cleared);
+            }
         }
 
         operation.RegisterCancellation();
@@ -37,8 +85,34 @@ public sealed class ToastService : IToastHostService
         return operation;
     }
 
+    /// <summary>Applies service-level default options to an incoming toast request.</summary>
+    protected virtual ToastRequest ApplyOptions(ToastRequest request)
+    {
+        if (_options is null)
+        {
+            return request;
+        }
+
+        return new ToastRequest(request.Content)
+        {
+            ContentFactory = request.ContentFactory,
+            HostId = request.HostId,
+            Title = request.Title,
+            Severity = request.HasExplicitSeverity ? request.Severity : _options.DefaultSeverity,
+            Placement = request.Placement ?? _options.DefaultPlacement,
+            Duration = request.Duration ?? _options.DefaultDuration,
+            IsDismissible = request.IsDismissible ?? _options.DefaultDismissible,
+            IsClickDismissEnabled = request.IsClickDismissEnabled ?? _options.DefaultClickDismissEnabled,
+            ActionText = request.ActionText,
+            ActionCommand = request.ActionCommand,
+            ActionCommandParameter = request.ActionCommandParameter,
+            DismissOnAction = request.DismissOnAction,
+            Tag = request.Tag,
+        };
+    }
+
     /// <inheritdoc />
-    public int Clear(string hostId = ToastHosts.DefaultId)
+    public virtual int Clear(string hostId = ToastHosts.DefaultId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(hostId);
         ToastOperation[] operations;
@@ -58,7 +132,7 @@ public sealed class ToastService : IToastHostService
     }
 
     /// <inheritdoc />
-    public void Attach(IToastHost host, string hostId)
+    public virtual void Attach(IToastHost host, string hostId)
     {
         ArgumentNullException.ThrowIfNull(host);
         ArgumentException.ThrowIfNullOrWhiteSpace(hostId);
@@ -82,8 +156,11 @@ public sealed class ToastService : IToastHostService
     }
 
     /// <inheritdoc />
-    public void Detach(IToastHost host, string hostId)
+    public virtual void Detach(IToastHost host, string hostId)
     {
+        ArgumentNullException.ThrowIfNull(host);
+        ArgumentException.ThrowIfNullOrWhiteSpace(hostId);
+
         ToastOperation[] operations;
         lock (_syncRoot)
         {
@@ -105,8 +182,11 @@ public sealed class ToastService : IToastHostService
     }
 
     /// <inheritdoc />
-    public bool RequestDismiss(IToastHost host, string hostId, Guid id, ToastDismissReason reason)
+    public virtual bool RequestDismiss(IToastHost host, string hostId, Guid id, ToastDismissReason reason)
     {
+        ArgumentNullException.ThrowIfNull(host);
+        ArgumentException.ThrowIfNullOrWhiteSpace(hostId);
+
         lock (_syncRoot)
         {
             if (!_hosts.TryGetValue(hostId, out HostState? state) ||
@@ -117,12 +197,15 @@ public sealed class ToastService : IToastHostService
             }
         }
 
-        return host.Dismiss(id, reason);
+        return DismissOnHost(host, id, reason);
     }
 
     /// <inheritdoc />
-    public void Complete(IToastHost host, string hostId, Guid id, ToastDismissReason reason)
+    public virtual void Complete(IToastHost host, string hostId, Guid id, ToastDismissReason reason)
     {
+        ArgumentNullException.ThrowIfNull(host);
+        ArgumentException.ThrowIfNullOrWhiteSpace(hostId);
+
         ToastOperation? operation;
         lock (_syncRoot)
         {
@@ -141,6 +224,17 @@ public sealed class ToastService : IToastHostService
         operation?.Complete(reason);
     }
 
+    /// <summary>Posts a host interaction callback to the UI thread.</summary>
+    protected virtual void PostToUI(Action action) => Dispatcher.UIThread.Post(action);
+
+    /// <summary>Invokes presentation on the resolved visual host.</summary>
+    protected virtual void PresentOnHost(IToastHost host, ToastPresentation presentation) =>
+        host.Present(presentation);
+
+    /// <summary>Invokes dismissal on the resolved visual host.</summary>
+    protected virtual bool DismissOnHost(IToastHost host, Guid id, ToastDismissReason reason) =>
+        host.Dismiss(id, reason);
+
     private static void ValidateDuration(TimeSpan? duration)
     {
         if (duration is { } value && value != Timeout.InfiniteTimeSpan && value <= TimeSpan.Zero)
@@ -150,7 +244,7 @@ public sealed class ToastService : IToastHostService
     }
 
     private void SchedulePresent(ToastOperation operation) =>
-        Dispatcher.UIThread.Post(() => Present(operation));
+        PostToUI(() => Present(operation));
 
     private void Present(ToastOperation operation)
     {
@@ -185,7 +279,7 @@ public sealed class ToastService : IToastHostService
             }
         }
 
-        host.Present(new ToastPresentation(operation.Id, operation.Request, operation.Content, operation));
+        PresentOnHost(host, new ToastPresentation(operation.Id, operation.Request, operation.Content, operation));
     }
 
     private void FailOperation(ToastOperation operation, Exception exception)
@@ -237,11 +331,11 @@ public sealed class ToastService : IToastHostService
         }
         else
         {
-            Dispatcher.UIThread.Post(() =>
+            PostToUI(() =>
             {
-                if (!host!.Dismiss(operation.Id, reason))
+                if (!DismissOnHost(host!, operation.Id, reason))
                 {
-                    Complete(host, operation.Request.HostId, operation.Id, reason);
+                    Complete(host!, operation.Request.HostId, operation.Id, reason);
                 }
             });
         }

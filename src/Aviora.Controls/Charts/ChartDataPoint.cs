@@ -14,7 +14,7 @@ public interface IChartDataPoint : IChartPoint
     /// <summary>Gets the category label shown on the horizontal axis.</summary>
     new string? Label { get; }
 
-    /// <summary>Gets the numeric value represented by the column.</summary>
+    /// <summary>Gets the numeric value represented by the data point.</summary>
     new double Value { get; }
 
     /// <summary>Gets an optional per-point brush.</summary>
@@ -28,25 +28,42 @@ public interface IChartDataPoint : IChartPoint
 }
 
 /// <summary>
-/// Default immutable data point implementation for chart bindings.
+/// Default observable data point implementation for chart bindings.
+/// Mutating properties raises <see cref="System.ComponentModel.INotifyPropertyChanged.PropertyChanged"/>
+/// so attached charts automatically refresh.
 /// </summary>
-public sealed class ChartDataPoint : ChartPoint, IChartDataPoint
+public class ChartDataPoint : ChartPoint, IChartDataPoint
 {
-    /// <inheritdoc />
-    public override object? Key { get; init; }
+    private IBrush? _brush;
+    private IBrush? _columnBackgroundBrush;
+    private bool _isSelected;
+    private object? _tag;
 
     /// <inheritdoc />
-    public override string? Label { get; init; }
+    public virtual IBrush? Brush
+    {
+        get => _brush;
+        set => SetField(ref _brush, value);
+    }
 
     /// <inheritdoc />
-    public override double Value { get; init; }
+    public virtual IBrush? ColumnBackgroundBrush
+    {
+        get => _columnBackgroundBrush;
+        set => SetField(ref _columnBackgroundBrush, value);
+    }
 
-    /// <inheritdoc />
-    public IBrush? Brush { get; init; }
+    /// <summary>Gets or sets whether this data point is marked as selected.</summary>
+    public virtual bool IsSelected
+    {
+        get => _isSelected;
+        set => SetField(ref _isSelected, value);
+    }
 
-    /// <inheritdoc />
-    public IBrush? ColumnBackgroundBrush { get; init; }
-
-    /// <inheritdoc />
-    public override string? ToolTip { get; init; }
+    /// <summary>Gets or sets arbitrary application metadata associated with this data point.</summary>
+    public virtual object? Tag
+    {
+        get => _tag;
+        set => SetField(ref _tag, value);
+    }
 }

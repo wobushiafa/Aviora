@@ -3,13 +3,17 @@ using System.Collections.Specialized;
 using System.Windows.Input;
 using Avalonia;
 using Avalonia.Animation.Easings;
+using Avalonia.Collections;
 using Avalonia.Controls;
-using Avalonia.Controls.Documents;
+using Avalonia.Controls.Metadata;
+using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Data;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using Avalonia.Threading;
 using Aviora.Core.Charts;
 
@@ -18,20 +22,44 @@ namespace Aviora.Controls;
 #pragma warning disable CS1591
 
 /// <summary>
-/// Provides the shared data, axes, animation, selection, legend, crosshair, zoom/pan, and tooltip model
-/// for Cartesian charts.
+/// Provides a composable Cartesian chart supporting homogeneous or heterogeneous (combo) <see cref="ChartSeries"/>,
+/// multi-axis scaling, bindable thresholds, interactive legends, crosshairs, box/wheel zoom, panning, and tooltips.
 /// </summary>
-public abstract class CartesianChart : Control
+[TemplatePart(PartPlotHost, typeof(Panel))]
+[TemplatePart(PartLegendHost, typeof(Control))]
+[TemplatePart(PartEmptyHost, typeof(Control))]
+[TemplatePart(PartToolTipHost, typeof(Control))]
+[PseudoClasses(PseudoClassEmpty, PseudoClassZoomed, PseudoClassPanning, PseudoClassBoxZooming)]
+public class CartesianChart : TemplatedControl
 {
+    public const string PartPlotHost = "PART_PlotHost";
+    public const string PartLegendHost = "PART_LegendHost";
+    public const string PartEmptyHost = "PART_EmptyHost";
+    public const string PartToolTipHost = "PART_ToolTipHost";
+
+    private const string PseudoClassEmpty = ":empty";
+    private const string PseudoClassZoomed = ":zoomed";
+    private const string PseudoClassPanning = ":panning";
+    private const string PseudoClassBoxZooming = ":box-zooming";
+
     private static readonly double[] DefaultGridDashArray = [4.0, 4.0];
     private static readonly double[] DefaultCrosshairDashArray = [3.0, 3.0];
+    private static readonly IBrush DefaultBoxZoomFillBrush = new ImmutableSolidColorBrush(Color.FromArgb(40, 37, 99, 235));
 
-    public static readonly StyledProperty<FontFamily> FontFamilyProperty =
-        TextElement.FontFamilyProperty.AddOwner<CartesianChart>();
-    public static readonly StyledProperty<FontStyle> FontStyleProperty =
-        TextElement.FontStyleProperty.AddOwner<CartesianChart>();
-    public static readonly StyledProperty<FontWeight> FontWeightProperty =
-        TextElement.FontWeightProperty.AddOwner<CartesianChart>();
+    public static readonly DirectProperty<CartesianChart, AvaloniaList<ChartSeries>> SeriesProperty =
+        AvaloniaProperty.RegisterDirect<CartesianChart, AvaloniaList<ChartSeries>>(
+            nameof(Series),
+            owner => owner.Series,
+            (owner, value) => owner.Series = value);
+
+    public static readonly StyledProperty<ChartAxis?> XAxisProperty =
+        AvaloniaProperty.Register<CartesianChart, ChartAxis?>(nameof(XAxis));
+
+    public static readonly DirectProperty<CartesianChart, AvaloniaList<ChartAxis>> YAxesProperty =
+        AvaloniaProperty.RegisterDirect<CartesianChart, AvaloniaList<ChartAxis>>(
+            nameof(YAxes),
+            owner => owner.YAxes,
+            (owner, value) => owner.YAxes = value);
 
     public static readonly StyledProperty<IEnumerable<double>?> ValuesProperty =
         AvaloniaProperty.Register<CartesianChart, IEnumerable<double>?>(nameof(Values));
@@ -168,6 +196,8 @@ public abstract class CartesianChart : Control
         AvaloniaProperty.Register<CartesianChart, IBrush>(nameof(EmptyTextBrush), AvioraControlPalette.TextMuted);
     public static readonly StyledProperty<double> EmptyTextFontSizeProperty =
         AvaloniaProperty.Register<CartesianChart, double>(nameof(EmptyTextFontSize), 12.0);
+    public static readonly StyledProperty<IDataTemplate?> EmptyContentTemplateProperty =
+        AvaloniaProperty.Register<CartesianChart, IDataTemplate?>(nameof(EmptyContentTemplate));
 
     public static readonly StyledProperty<int> SelectedIndexProperty =
         AvaloniaProperty.Register<CartesianChart, int>(nameof(SelectedIndex), -1, defaultBindingMode: BindingMode.TwoWay);
@@ -190,6 +220,10 @@ public abstract class CartesianChart : Control
         AvaloniaProperty.Register<CartesianChart, double>(nameof(ToolTipFontSize), 11.0);
     public static readonly StyledProperty<IDataTemplate?> ToolTipTemplateProperty =
         AvaloniaProperty.Register<CartesianChart, IDataTemplate?>(nameof(ToolTipTemplate));
+    public static readonly StyledProperty<IDataTemplate?> SharedToolTipTemplateProperty =
+        AvaloniaProperty.Register<CartesianChart, IDataTemplate?>(nameof(SharedToolTipTemplate));
+    public static readonly StyledProperty<bool> UsePopupToolTipProperty =
+        AvaloniaProperty.Register<CartesianChart, bool>(nameof(UsePopupToolTip), false);
     public static readonly StyledProperty<Thickness> ToolTipPaddingProperty =
         AvaloniaProperty.Register<CartesianChart, Thickness>(nameof(ToolTipPadding), new Thickness(7));
     public static readonly StyledProperty<CornerRadius> ToolTipCornerRadiusProperty =
@@ -233,11 +267,19 @@ public abstract class CartesianChart : Control
         AvaloniaProperty.Register<CartesianChart, double>(nameof(LegendFontSize), 11.0);
     public static readonly StyledProperty<IBrush> LegendTextBrushProperty =
         AvaloniaProperty.Register<CartesianChart, IBrush>(nameof(LegendTextBrush), AvioraControlPalette.Text);
+    public static readonly StyledProperty<IDataTemplate?> LegendItemTemplateProperty =
+        AvaloniaProperty.Register<CartesianChart, IDataTemplate?>(nameof(LegendItemTemplate));
 
     public static readonly StyledProperty<bool> IsZoomEnabledProperty =
         AvaloniaProperty.Register<CartesianChart, bool>(nameof(IsZoomEnabled));
     public static readonly StyledProperty<bool> IsPanEnabledProperty =
         AvaloniaProperty.Register<CartesianChart, bool>(nameof(IsPanEnabled));
+    public static readonly StyledProperty<bool> IsBoxZoomEnabledProperty =
+        AvaloniaProperty.Register<CartesianChart, bool>(nameof(IsBoxZoomEnabled));
+    public static readonly StyledProperty<IBrush> BoxZoomFillBrushProperty =
+        AvaloniaProperty.Register<CartesianChart, IBrush>(nameof(BoxZoomFillBrush), DefaultBoxZoomFillBrush);
+    public static readonly StyledProperty<IBrush> BoxZoomBorderBrushProperty =
+        AvaloniaProperty.Register<CartesianChart, IBrush>(nameof(BoxZoomBorderBrush), AvioraControlPalette.Accent);
     public static readonly StyledProperty<int> MinVisiblePointsProperty =
         AvaloniaProperty.Register<CartesianChart, int>(nameof(MinVisiblePoints), 3);
     public static readonly StyledProperty<double> ZoomStartRatioProperty =
@@ -252,11 +294,39 @@ public abstract class CartesianChart : Control
     public static readonly StyledProperty<Action<DrawingContext, ChartPlotContext>?> PlotOverlayRendererProperty =
         AvaloniaProperty.Register<CartesianChart, Action<DrawingContext, ChartPlotContext>?>(nameof(PlotOverlayRenderer));
 
+    private sealed class ChartPlotSurface : Control
+    {
+        private readonly CartesianChart _owner;
+
+        public ChartPlotSurface(CartesianChart owner)
+        {
+            _owner = owner;
+            IsHitTestVisible = false;
+        }
+
+        public override void Render(DrawingContext context)
+        {
+            _owner.RenderChartSurface(context);
+        }
+    }
+
+    private readonly CompositeChartRenderer _compositeRenderer = new();
     private readonly ChartAnimationController _animation = new();
     private readonly ChartDataObserver _dataObserver;
     private readonly ChartInteractionOverlay _interactionOverlay;
     private readonly ChartToolTipPresenter _toolTip;
     private readonly ChartUpdateScheduler _updateScheduler;
+    private readonly WrapPanel _legendHost;
+    private readonly ContentControl _emptyHost;
+    private readonly HashSet<StyledElement> _ownedLogicalChildren = new(ReferenceEqualityComparer.Instance);
+    private readonly List<ChartSeries> _parentedSeries = [];
+    private readonly List<ChartAxis> _parentedYAxes = [];
+    private readonly List<ChartThreshold> _parentedThresholds = [];
+    private ChartAxis? _parentedXAxis;
+    private AvaloniaList<ChartSeries> _series = [];
+    private AvaloniaList<ChartAxis> _yAxes = [];
+    private ChartPlotSurface? _plotSurface;
+    private Panel? _templatePlotHost;
     private List<IChartDataPoint> _items = [];
     private TimeSpan? _animationStartTime;
     private bool _animationFrameRequested;
@@ -264,6 +334,7 @@ public abstract class CartesianChart : Control
     private bool _hasDetached;
     private bool _isSynchronizingSelection;
     private bool _suppressNextObserverSync;
+    private bool _isUpdatingZoomRange;
     private Point _pointerPosition;
     private bool _isPointerInPlot;
     private int _hoveredItemIndex = -1;
@@ -275,26 +346,57 @@ public abstract class CartesianChart : Control
     private Point _panStartPoint;
     private double _panStartZoomStart;
     private double _panStartZoomEnd;
+    private bool _isBoxZooming;
+    private bool _boxZoomDragged;
+    private Point _boxZoomStartPoint;
+    private Point _boxZoomCurrentPoint;
+    private double _lastTemplatedLegendTopHeight;
+    private double _lastTemplatedLegendBottomHeight;
+    private bool _templatedLegendDirty = true;
 
-    protected CartesianChart()
+    public CartesianChart()
     {
         _dataObserver = new ChartDataObserver(
             OnObservedCollectionChanged,
             OnObservedItemChanged,
-            OnObservedSeriesPropertyChanged);
+            OnObservedSeriesPropertyChanged,
+            OnObservedDataSourceChanged);
         _updateScheduler = new ChartUpdateScheduler(ApplyTargetItems, () => _isAttached);
         _interactionOverlay = new ChartInteractionOverlay(this);
         _toolTip = new ChartToolTipPresenter(this);
+        _legendHost = new WrapPanel
+        {
+            Orientation = Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            IsVisible = false,
+        };
+        _emptyHost = new ContentControl
+        {
+            IsHitTestVisible = false,
+            IsVisible = false,
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+            VerticalContentAlignment = VerticalAlignment.Center,
+        };
+
+        VisualChildren.Add(_legendHost);
+        LogicalChildren.Add(_legendHost);
+        VisualChildren.Add(_emptyHost);
+        LogicalChildren.Add(_emptyHost);
         VisualChildren.Add(_interactionOverlay);
         VisualChildren.Add(_toolTip.Host);
         LogicalChildren.Add(_toolTip.Host);
+
+        _series.CollectionChanged += OnSeriesCollectionChanged;
+        _yAxes.CollectionChanged += OnYAxesCollectionChanged;
         Focusable = true;
+        UpdateEmptyPseudoClass();
     }
 
     static CartesianChart()
     {
         AffectsRender<CartesianChart>(
-            BoundsProperty, FontFamilyProperty, FontStyleProperty, FontWeightProperty,
+            BoundsProperty, BackgroundProperty, FontFamilyProperty, FontStyleProperty, FontWeightProperty,
+            SeriesProperty, XAxisProperty, YAxesProperty,
             ValuesProperty, ItemsSourceProperty, DataSourceProperty, ValueSelectorProperty,
             LabelSelectorProperty, KeySelectorProperty, ToolTipSelectorProperty, BrushSelectorProperty,
             MinValueProperty, MaxValueProperty, AutoRangeProperty, AutoRangeIncludeZeroProperty,
@@ -312,16 +414,61 @@ public abstract class CartesianChart : Control
             YAxisWidthProperty, YAxisFontSizeProperty, YAxisTextBrushProperty,
             DownsampleModeProperty, DownsampleThresholdProperty, MaxDisplayPointsProperty,
             ShowEmptyTextProperty, EmptyTextProperty, EmptyTextBrushProperty, EmptyTextFontSizeProperty,
+            EmptyContentTemplateProperty,
             SelectedIndexProperty, SelectedItemProperty, YAxisLabelFormatterProperty,
             ShowLegendProperty, LegendPlacementProperty, LegendFontSizeProperty, LegendTextBrushProperty,
+            LegendItemTemplateProperty,
             MinVisiblePointsProperty, ZoomStartRatioProperty, ZoomEndRatioProperty,
             PlotBackgroundRendererProperty, PlotOverlayRendererProperty);
     }
 
     #region Properties
-    public FontFamily FontFamily { get => GetValue(FontFamilyProperty); set => SetValue(FontFamilyProperty, value); }
-    public FontStyle FontStyle { get => GetValue(FontStyleProperty); set => SetValue(FontStyleProperty, value); }
-    public FontWeight FontWeight { get => GetValue(FontWeightProperty); set => SetValue(FontWeightProperty, value); }
+    public AvaloniaList<ChartSeries> Series
+    {
+        get => _series;
+        set
+        {
+            AvaloniaList<ChartSeries> next = value ?? [];
+            if (ReferenceEquals(_series, next))
+            {
+                return;
+            }
+
+            _series.CollectionChanged -= OnSeriesCollectionChanged;
+            SetAndRaise(SeriesProperty, ref _series, next);
+            _series.CollectionChanged += OnSeriesCollectionChanged;
+            _templatedLegendDirty = true;
+            SyncSeriesLogicalChildren();
+            SubscribeToCollections();
+            HandleNewData(immediate: true);
+        }
+    }
+
+    public ChartAxis? XAxis
+    {
+        get => GetValue(XAxisProperty);
+        set => SetValue(XAxisProperty, value);
+    }
+
+    public AvaloniaList<ChartAxis> YAxes
+    {
+        get => _yAxes;
+        set
+        {
+            AvaloniaList<ChartAxis> next = value ?? [];
+            if (ReferenceEquals(_yAxes, next))
+            {
+                return;
+            }
+
+            _yAxes.CollectionChanged -= OnYAxesCollectionChanged;
+            SetAndRaise(YAxesProperty, ref _yAxes, next);
+            _yAxes.CollectionChanged += OnYAxesCollectionChanged;
+            SyncYAxesLogicalChildren();
+            SubscribeToCollections();
+            InvalidateChart(ChartInvalidationFlags.All);
+        }
+    }
 
     public IEnumerable<double>? Values { get => GetValue(ValuesProperty); set => SetValue(ValuesProperty, value); }
     public IEnumerable<IChartDataPoint>? ItemsSource { get => GetValue(ItemsSourceProperty); set => SetValue(ItemsSourceProperty, value); }
@@ -395,6 +542,7 @@ public abstract class CartesianChart : Control
     public string EmptyText { get => GetValue(EmptyTextProperty); set => SetValue(EmptyTextProperty, value); }
     public IBrush EmptyTextBrush { get => GetValue(EmptyTextBrushProperty); set => SetValue(EmptyTextBrushProperty, value); }
     public double EmptyTextFontSize { get => GetValue(EmptyTextFontSizeProperty); set => SetValue(EmptyTextFontSizeProperty, value); }
+    public IDataTemplate? EmptyContentTemplate { get => GetValue(EmptyContentTemplateProperty); set => SetValue(EmptyContentTemplateProperty, value); }
 
     public int SelectedIndex { get => GetValue(SelectedIndexProperty); set => SetValue(SelectedIndexProperty, value); }
     public IChartDataPoint? SelectedItem { get => GetValue(SelectedItemProperty); set => SetValue(SelectedItemProperty, value); }
@@ -406,6 +554,8 @@ public abstract class CartesianChart : Control
     public IBrush ToolTipTextBrush { get => GetValue(ToolTipTextBrushProperty); set => SetValue(ToolTipTextBrushProperty, value); }
     public double ToolTipFontSize { get => GetValue(ToolTipFontSizeProperty); set => SetValue(ToolTipFontSizeProperty, value); }
     public IDataTemplate? ToolTipTemplate { get => GetValue(ToolTipTemplateProperty); set => SetValue(ToolTipTemplateProperty, value); }
+    public IDataTemplate? SharedToolTipTemplate { get => GetValue(SharedToolTipTemplateProperty); set => SetValue(SharedToolTipTemplateProperty, value); }
+    public bool UsePopupToolTip { get => GetValue(UsePopupToolTipProperty); set => SetValue(UsePopupToolTipProperty, value); }
     public Thickness ToolTipPadding { get => GetValue(ToolTipPaddingProperty); set => SetValue(ToolTipPaddingProperty, value); }
     public CornerRadius ToolTipCornerRadius { get => GetValue(ToolTipCornerRadiusProperty); set => SetValue(ToolTipCornerRadiusProperty, value); }
     public IBrush? ToolTipBorderBrush { get => GetValue(ToolTipBorderBrushProperty); set => SetValue(ToolTipBorderBrushProperty, value); }
@@ -428,9 +578,13 @@ public abstract class CartesianChart : Control
     public bool IsLegendInteractive { get => GetValue(IsLegendInteractiveProperty); set => SetValue(IsLegendInteractiveProperty, value); }
     public double LegendFontSize { get => GetValue(LegendFontSizeProperty); set => SetValue(LegendFontSizeProperty, value); }
     public IBrush LegendTextBrush { get => GetValue(LegendTextBrushProperty); set => SetValue(LegendTextBrushProperty, value); }
+    public IDataTemplate? LegendItemTemplate { get => GetValue(LegendItemTemplateProperty); set => SetValue(LegendItemTemplateProperty, value); }
 
     public bool IsZoomEnabled { get => GetValue(IsZoomEnabledProperty); set => SetValue(IsZoomEnabledProperty, value); }
     public bool IsPanEnabled { get => GetValue(IsPanEnabledProperty); set => SetValue(IsPanEnabledProperty, value); }
+    public bool IsBoxZoomEnabled { get => GetValue(IsBoxZoomEnabledProperty); set => SetValue(IsBoxZoomEnabledProperty, value); }
+    public IBrush BoxZoomFillBrush { get => GetValue(BoxZoomFillBrushProperty); set => SetValue(BoxZoomFillBrushProperty, value); }
+    public IBrush BoxZoomBorderBrush { get => GetValue(BoxZoomBorderBrushProperty); set => SetValue(BoxZoomBorderBrushProperty, value); }
     public int MinVisiblePoints { get => GetValue(MinVisiblePointsProperty); set => SetValue(MinVisiblePointsProperty, value); }
     public double ZoomStartRatio { get => GetValue(ZoomStartRatioProperty); set => SetValue(ZoomStartRatioProperty, value); }
     public double ZoomEndRatio { get => GetValue(ZoomEndRatioProperty); set => SetValue(ZoomEndRatioProperty, value); }
@@ -447,14 +601,25 @@ public abstract class CartesianChart : Control
 
     internal bool IsAnimationRunning => _animation.IsAnimating;
 
+    internal Size RenderSurfaceSize =>
+        _plotSurface != null && _plotSurface.Bounds.Width > 0 && _plotSurface.Bounds.Height > 0
+            ? _plotSurface.Bounds.Size
+            : Bounds.Size;
+
     internal (int Collections, int Items, int AvaloniaObjects) GetObservedCounts() =>
         (_dataObserver.ObservedCollectionCount, _dataObserver.ObservedItemCount, _dataObserver.ObservedAvaloniaObjectCount);
 
     internal Border ToolTipPresenter => _toolTip.Visual;
 
+    internal Popup? ToolTipPopup => _toolTip.Popup;
+
     internal Control ToolTipHost => _toolTip.Host;
 
     internal Control InteractionOverlay => _interactionOverlay;
+
+    internal Panel LegendHost => _legendHost;
+
+    internal ContentControl EmptyHost => _emptyHost;
 
     internal int StaticRenderCount { get; private set; }
 
@@ -470,79 +635,288 @@ public abstract class CartesianChart : Control
 
     internal int HoveredCategoryIndex => _hoveredCategoryIndex;
 
-    /// <summary>Resets zoom range back to show the full dataset.</summary>
-    public void ResetZoom()
+    internal Rect? BoxZoomSelectionRect
     {
-        if (ZoomStartRatio == 0.0 && ZoomEndRatio == 1.0)
+        get
+        {
+            if (!_isBoxZooming || !_boxZoomDragged)
+            {
+                return null;
+            }
+
+            Rect plot = GetCurrentPlotBounds();
+            if (plot.Width <= 0 || plot.Height <= 0)
+            {
+                return null;
+            }
+
+            double left = Math.Clamp(Math.Min(_boxZoomStartPoint.X, _boxZoomCurrentPoint.X), plot.Left, plot.Right);
+            double right = Math.Clamp(Math.Max(_boxZoomStartPoint.X, _boxZoomCurrentPoint.X), plot.Left, plot.Right);
+            return new Rect(left, plot.Top, Math.Max(0, right - left), plot.Height);
+        }
+    }
+
+    /// <summary>
+    /// Atomically updates the visible horizontal zoom window to [<paramref name="minX"/>, <paramref name="maxX"/>]
+    /// (normalized to <c>[0, 1]</c>), validating bounds and triggering a single layout and render invalidation.
+    /// </summary>
+    public void SetZoomRange(double minX, double maxX)
+    {
+        double start = double.IsFinite(minX) ? Math.Clamp(minX, 0.0, 1.0) : 0.0;
+        double end = double.IsFinite(maxX) ? Math.Clamp(maxX, 0.0, 1.0) : 1.0;
+        if (start > end)
+        {
+            (start, end) = (end, start);
+        }
+
+        int categoryCount = GetCurrentCategoryCount();
+        int minVisible = Math.Max(1, MinVisiblePoints);
+        if (categoryCount > minVisible)
+        {
+            double minSpan = Math.Min(1.0, (double)minVisible / categoryCount);
+            if (end - start < minSpan)
+            {
+                double center = (start + end) * 0.5;
+                start = Math.Clamp(center - (minSpan * 0.5), 0.0, Math.Max(0.0, 1.0 - minSpan));
+                end = Math.Min(1.0, start + minSpan);
+            }
+        }
+        else if (end <= start)
+        {
+            if (start >= 1.0)
+            {
+                start = 0.0;
+                end = 1.0;
+            }
+            else
+            {
+                end = Math.Min(1.0, start + 1e-6);
+            }
+        }
+
+        bool startChanged = Math.Abs(ZoomStartRatio - start) > 1e-12;
+        bool endChanged = Math.Abs(ZoomEndRatio - end) > 1e-12;
+        if (!startChanged && !endChanged)
         {
             return;
         }
 
-        SetCurrentValue(ZoomStartRatioProperty, 0.0);
-        SetCurrentValue(ZoomEndRatioProperty, 1.0);
+        _isUpdatingZoomRange = true;
+        try
+        {
+            SetCurrentValue(ZoomStartRatioProperty, start);
+            SetCurrentValue(ZoomEndRatioProperty, end);
+        }
+        finally
+        {
+            _isUpdatingZoomRange = false;
+        }
+
+        UpdateZoomedPseudoClass();
+        InvalidateChart(ChartInvalidationFlags.LayoutAndScale | ChartInvalidationFlags.SeriesGeometry);
     }
 
+    /// <summary>Resets the zoom range back to show the full dataset.</summary>
+    public void ResetZoom() => SetZoomRange(0.0, 1.0);
+
+    /// <summary>Applies a <see cref="ChartZoomOptions"/> configuration to this chart.</summary>
+    public void ApplyZoomOptions(ChartZoomOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        IsZoomEnabled = options.IsZoomEnabled;
+        IsPanEnabled = options.IsPanEnabled;
+        IsBoxZoomEnabled = options.IsBoxZoomEnabled;
+        MinVisiblePoints = Math.Max(1, options.MinVisiblePoints);
+    }
+
+    /// <summary>Returns the current <see cref="ChartPlotContext"/> reflecting plot bounds and resolved axis scales.</summary>
+    public virtual ChartPlotContext GetPlotContext() =>
+        _compositeRenderer.CreatePlotContext(this, _items);
+
+    internal IReadOnlyList<ChartSeries> GetActiveSeriesSnapshot() => _series;
+
+    protected virtual IBrush GetDefaultSeriesBrush(ChartSeries series) => AvioraControlPalette.Accent;
+
     protected virtual List<IChartDataPoint> BuildChartItems() =>
-        ChartDataPipeline.BuildItems(
-            ItemsSource,
-            DataSource,
-            ValueSelector,
-            LabelSelector,
-            KeySelector,
-            ToolTipSelector,
-            BrushSelector,
-            Values,
-            XAxisLabelsSource,
-            XAxisLabels);
+        _series.Count > 0
+            ? ChartDataPipeline.BuildSeriesItems(_series)
+            : ChartDataPipeline.BuildItems(
+                ItemsSource,
+                DataSource,
+                ValueSelector,
+                LabelSelector,
+                KeySelector,
+                ToolTipSelector,
+                BrushSelector,
+                Values,
+                XAxisLabelsSource,
+                XAxisLabels);
 
-    protected virtual IEnumerable<object?> GetAdditionalObservedCollections() => [];
+    protected virtual IEnumerable<object?> GetAdditionalObservedCollections()
+    {
+        foreach (ChartSeries? series in _series)
+        {
+            if (series == null || series.DataSource != null)
+            {
+                continue;
+            }
 
-    protected virtual IEnumerable<AvaloniaObject?> GetAdditionalObservedObjects() => [];
+            yield return series.ItemsSource ?? (object?)series.Values;
+        }
+    }
 
-    protected virtual bool IsItemCollection(object? collection) =>
-        ReferenceEquals(collection, ItemsSource) ||
-        ReferenceEquals(collection, DataSource) ||
-        ReferenceEquals(collection, Values);
+    protected virtual IEnumerable<AvaloniaObject?> GetAdditionalObservedObjects()
+    {
+        foreach (ChartSeries? series in _series)
+        {
+            if (series != null)
+            {
+                yield return series;
+            }
+        }
+
+        if (XAxis != null)
+        {
+            yield return XAxis;
+        }
+
+        foreach (ChartAxis? axis in _yAxes)
+        {
+            if (axis != null)
+            {
+                yield return axis;
+            }
+        }
+
+        if (Thresholds != null)
+        {
+            foreach (ChartThreshold? threshold in Thresholds)
+            {
+                if (threshold != null)
+                {
+                    yield return threshold;
+                }
+            }
+        }
+    }
+
+    protected virtual IEnumerable<IChartDataSource?> GetAdditionalObservedDataSources()
+    {
+        foreach (ChartSeries? series in _series)
+        {
+            if (series?.DataSource != null)
+            {
+                yield return series.DataSource;
+            }
+        }
+    }
+
+    protected virtual bool IsItemCollection(object? collection)
+    {
+        if (ReferenceEquals(collection, ItemsSource) ||
+            ReferenceEquals(collection, DataSource) ||
+            ReferenceEquals(collection, Values))
+        {
+            return true;
+        }
+
+        foreach (ChartSeries? series in _series)
+        {
+            if (series != null &&
+                series.DataSource == null &&
+                (ReferenceEquals(collection, series.ItemsSource) ||
+                 (series.ItemsSource == null && ReferenceEquals(collection, series.Values))))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     internal virtual bool TryApplyIncrementalDataChange(
         List<IChartDataPoint> currentItems,
         object? sender,
         ChartDataObserver.CollectionChangeInfo change) =>
-        ChartDataPipeline.TryApplyIncrementalSingleSeries(
-            currentItems,
-            sender,
-            change,
-            ItemsSource,
-            DataSource,
-            ValueSelector,
-            LabelSelector,
-            KeySelector,
-            ToolTipSelector,
-            BrushSelector,
-            Values,
-            XAxisLabelsSource,
-            XAxisLabels);
+        _series.Count > 0
+            ? ChartDataPipeline.TryApplyIncrementalSeries(currentItems, _series, sender, change)
+            : ChartDataPipeline.TryApplyIncrementalSingleSeries(
+                currentItems,
+                sender,
+                change,
+                ItemsSource,
+                DataSource,
+                ValueSelector,
+                LabelSelector,
+                KeySelector,
+                ToolTipSelector,
+                BrushSelector,
+                Values,
+                XAxisLabelsSource,
+                XAxisLabels);
 
-    internal virtual IReadOnlyList<ChartDataPipeline.ChartSeriesMeta> GetSeriesMetadata() => [];
+    internal virtual IReadOnlyList<ChartDataPipeline.ChartSeriesMeta> GetSeriesMetadata()
+    {
+        if (_series.Count == 0)
+        {
+            return [];
+        }
 
-    internal virtual ChartRenderState? TryGetCurrentRenderState(IReadOnlyList<IChartDataPoint> items) => null;
+        var result = new List<ChartDataPipeline.ChartSeriesMeta>(_series.Count);
+        for (int index = 0; index < _series.Count; index++)
+        {
+            ChartSeries? series = _series[index];
+            if (series == null)
+            {
+                continue;
+            }
 
-    internal virtual bool HasHoverVisuals() => CrosshairMode != ChartCrosshairMode.None;
+            IBrush brush = series.LegendBrush
+                           ?? (series is LineChartSeries ls ? ls.PointBrush : null)
+                           ?? GetDefaultSeriesBrush(series);
+            result.Add(new ChartDataPipeline.ChartSeriesMeta(
+                index,
+                string.IsNullOrWhiteSpace(series.Title) ? $"Series {index + 1}" : series.Title!,
+                brush,
+                series.IsVisible,
+                series,
+                series.YAxisKey));
+        }
+
+        return result;
+    }
+
+    internal virtual ChartRenderState? TryGetCurrentRenderState(IReadOnlyList<IChartDataPoint> items) =>
+        ReferenceEquals(items, ChartItems) ? _compositeRenderer.GetOrEnsureState(this, items) : null;
+
+    internal virtual bool HasHoverVisuals() => CrosshairMode != ChartCrosshairMode.None || (_isBoxZooming && _boxZoomDragged);
 
     internal virtual bool HasHoverItemVisuals() => false;
 
     internal virtual bool HasHoverCategoryVisuals() => false;
 
-    internal virtual Point? GetCurrentCrosshairSnapPoint(int hoveredItemIndex) => null;
+    internal virtual Point? GetCurrentCrosshairSnapPoint(int hoveredItemIndex) =>
+        _compositeRenderer.GetCrosshairSnapPoint(this, ChartItems, AnimatedValues, hoveredItemIndex);
 
     internal virtual bool IsInteractionOverlayProperty(AvaloniaProperty property) =>
         property == CrosshairModeProperty ||
         property == CrosshairBrushProperty ||
         property == CrosshairThicknessProperty ||
         property == CrosshairDashArrayProperty ||
-        property == SnapCrosshairToDataPointProperty;
+        property == SnapCrosshairToDataPointProperty ||
+        property == BoxZoomFillBrushProperty ||
+        property == BoxZoomBorderBrushProperty;
 
-    internal virtual bool IsSeriesDataAffectingProperty(AvaloniaProperty property) => false;
+    internal virtual bool IsSeriesDataAffectingProperty(AvaloniaProperty property) =>
+        property == ChartSeries.ItemsSourceProperty ||
+        property == ChartSeries.ValuesProperty ||
+        property == ChartSeries.DataSourceProperty ||
+        property == ChartSeries.ValueSelectorProperty ||
+        property == ChartSeries.LabelSelectorProperty ||
+        property == ChartSeries.KeySelectorProperty ||
+        property == ChartSeries.ToolTipSelectorProperty ||
+        property == ChartSeries.BrushSelectorProperty ||
+        property == ChartSeries.IsVisibleProperty;
 
     internal virtual string? ResolveCategoryLabel(int categoryIndex, string? fallback)
     {
@@ -555,9 +929,91 @@ public abstract class CartesianChart : Control
         return fallback;
     }
 
+    internal (double TopHeight, double BottomHeight) MeasureTemplatedLegend(
+        IReadOnlyList<ChartDataPipeline.ChartSeriesMeta> seriesMeta)
+    {
+        if (!ShowLegend || LegendItemTemplate == null || seriesMeta.Count == 0)
+        {
+            return (0, 0);
+        }
+
+        return (_lastTemplatedLegendTopHeight, _lastTemplatedLegendBottomHeight);
+    }
+
+    protected override void OnApplyTemplate(TemplateAppliedEventArgs e)
+    {
+        base.OnApplyTemplate(e);
+        DetachPlotSurface();
+
+        if (Template != null)
+        {
+            _plotSurface ??= new ChartPlotSurface(this);
+            Panel? plotHost = e.NameScope.Find<Panel>(PartPlotHost);
+            if (plotHost != null)
+            {
+                _templatePlotHost = plotHost;
+                plotHost.Children.Add(_plotSurface);
+            }
+            else
+            {
+                VisualChildren.Add(_plotSurface);
+            }
+        }
+
+        EnsureOverlayVisualOrder();
+        InvalidateChart(ChartInvalidationFlags.All);
+    }
+
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
+
+        if (change.Property == TemplateProperty && Template == null)
+        {
+            DetachPlotSurface();
+        }
+
+        if (change.Property == XAxisProperty)
+        {
+            SyncXAxisLogicalChild();
+            SubscribeToCollections();
+            InvalidateChart(ChartInvalidationFlags.All);
+            return;
+        }
+
+        if (change.Property == ZoomStartRatioProperty || change.Property == ZoomEndRatioProperty)
+        {
+            UpdateZoomedPseudoClass();
+            if (_isUpdatingZoomRange)
+            {
+                return;
+            }
+        }
+
+        if (change.Property == EmptyContentTemplateProperty ||
+            change.Property == EmptyTextProperty ||
+            change.Property == ShowEmptyTextProperty)
+        {
+            SyncEmptyHost();
+        }
+
+        if (change.Property == LegendItemTemplateProperty ||
+            change.Property == ShowLegendProperty ||
+            change.Property == LegendPlacementProperty ||
+            change.Property == IsLegendInteractiveProperty)
+        {
+            _templatedLegendDirty = true;
+            if (!ShowLegend || LegendItemTemplate == null)
+            {
+                _legendHost.IsVisible = false;
+                _legendHost.Children.Clear();
+                _lastTemplatedLegendTopHeight = 0;
+                _lastTemplatedLegendBottomHeight = 0;
+            }
+
+            InvalidateMeasure();
+            InvalidateArrange();
+        }
 
         if (ChartToolTipPresenter.IsProperty(change.Property))
         {
@@ -576,6 +1032,11 @@ public abstract class CartesianChart : Control
             change.Property == YAxisLabelsSourceProperty ||
             change.Property == ThresholdsProperty)
         {
+            if (change.Property == ThresholdsProperty)
+            {
+                SyncThresholdLogicalChildren();
+            }
+
             SubscribeToCollections();
             ChartInvalidationFlags sourceFlags = ChartInvalidationFlags.LayoutAndScale | ChartInvalidationFlags.SeriesGeometry;
             if (change.Property == ThresholdsProperty)
@@ -583,9 +1044,7 @@ public abstract class CartesianChart : Control
                 sourceFlags |= ChartInvalidationFlags.VisualOnly;
             }
 
-            InvalidateChartState(sourceFlags);
-            InvalidateVisual();
-            InvalidateInteractionOverlayIfActive();
+            InvalidateChart(sourceFlags);
             return;
         }
 
@@ -622,6 +1081,7 @@ public abstract class CartesianChart : Control
         if (flags != ChartInvalidationFlags.None)
         {
             InvalidateChartState(flags);
+            InvalidatePlotSurface();
             InvalidateInteractionOverlayIfActive();
         }
     }
@@ -645,6 +1105,9 @@ public abstract class CartesianChart : Control
         }
 
         if (property == BoundsProperty ||
+            property == SeriesProperty ||
+            property == XAxisProperty ||
+            property == YAxesProperty ||
             property == MinValueProperty ||
             property == MaxValueProperty ||
             property == AutoRangeProperty ||
@@ -666,6 +1129,7 @@ public abstract class CartesianChart : Control
             property == YAxisLabelFormatterProperty ||
             property == ShowLegendProperty ||
             property == LegendPlacementProperty ||
+            property == LegendItemTemplateProperty ||
             property == MinVisiblePointsProperty ||
             property == ZoomStartRatioProperty ||
             property == ZoomEndRatioProperty ||
@@ -678,6 +1142,7 @@ public abstract class CartesianChart : Control
 
         if (property == SelectedIndexProperty ||
             property == SelectedItemProperty ||
+            property == BackgroundProperty ||
             property == GridLineBrushProperty ||
             property == GridLineThicknessProperty ||
             property == GridLineDashArrayProperty ||
@@ -699,8 +1164,11 @@ public abstract class CartesianChart : Control
             property == CrosshairThicknessProperty ||
             property == CrosshairDashArrayProperty ||
             property == SnapCrosshairToDataPointProperty ||
+            property == BoxZoomFillBrushProperty ||
+            property == BoxZoomBorderBrushProperty ||
             property == ShowEmptyTextProperty ||
             property == EmptyTextProperty ||
+            property == EmptyContentTemplateProperty ||
             property == PlotBackgroundRendererProperty ||
             property == PlotOverlayRendererProperty)
         {
@@ -725,6 +1193,10 @@ public abstract class CartesianChart : Control
         base.OnAttachedToVisualTree(e);
         _isAttached = true;
         _hasDetached = false;
+        SyncSeriesLogicalChildren();
+        SyncXAxisLogicalChild();
+        SyncYAxesLogicalChildren();
+        SyncThresholdLogicalChildren();
         SubscribeToCollections();
         _updateScheduler.ResetThrottle();
         HandleNewData(immediate: true);
@@ -739,6 +1211,10 @@ public abstract class CartesianChart : Control
         _animationStartTime = null;
         _animationFrameRequested = false;
         _isPanning = false;
+        _isBoxZooming = false;
+        _boxZoomDragged = false;
+        PseudoClasses.Set(PseudoClassPanning, false);
+        PseudoClasses.Set(PseudoClassBoxZooming, false);
         _isPointerInPlot = false;
         _hoveredItemIndex = -1;
         _hoveredCategoryIndex = -1;
@@ -754,6 +1230,27 @@ public abstract class CartesianChart : Control
         base.OnPointerMoved(e);
         Point pos = e.GetPosition(this);
 
+        if (_isBoxZooming)
+        {
+            Rect plot = GetCurrentPlotBounds();
+            _boxZoomCurrentPoint = new Point(
+                Math.Clamp(pos.X, plot.Left, plot.Right),
+                Math.Clamp(pos.Y, plot.Top, plot.Bottom));
+            if (!_boxZoomDragged && Math.Abs(_boxZoomCurrentPoint.X - _boxZoomStartPoint.X) >= 4.0)
+            {
+                _boxZoomDragged = true;
+                _toolTip.Hide();
+            }
+
+            if (_boxZoomDragged)
+            {
+                InvalidateInteractionOverlay();
+                e.Handled = true;
+            }
+
+            return;
+        }
+
         if (_isPanning)
         {
             Rect plot = GetCurrentPlotBounds();
@@ -767,10 +1264,10 @@ public abstract class CartesianChart : Control
             if (_panDragged && plot.Width > 0)
             {
                 double span = _panStartZoomEnd - _panStartZoomStart;
-                double deltaRatio = -(dx / plot.Width) * span;
+                double direction = XAxis?.IsInverted == true ? 1.0 : -1.0;
+                double deltaRatio = direction * (dx / plot.Width) * span;
                 double newStart = Math.Clamp(_panStartZoomStart + deltaRatio, 0.0, Math.Max(0.0, 1.0 - span));
-                SetCurrentValue(ZoomStartRatioProperty, newStart);
-                SetCurrentValue(ZoomEndRatioProperty, newStart + span);
+                SetZoomRange(newStart, newStart + span);
                 e.Handled = true;
             }
 
@@ -821,6 +1318,11 @@ public abstract class CartesianChart : Control
         }
 
         double anchor = Math.Clamp((pos.X - plot.Left) / plot.Width, 0.0, 1.0);
+        if (XAxis?.IsInverted == true)
+        {
+            anchor = 1.0 - anchor;
+        }
+
         double span = Math.Max(1e-6, ZoomEndRatio - ZoomStartRatio);
         double factor = e.Delta.Y > 0 ? 0.8 : 1.25;
         double minSpan = Math.Min(1.0, (double)minVisible / categoryCount);
@@ -840,8 +1342,7 @@ public abstract class CartesianChart : Control
             newStart = Math.Max(0.0, 1.0 - newSpan);
         }
 
-        SetCurrentValue(ZoomStartRatioProperty, newStart);
-        SetCurrentValue(ZoomEndRatioProperty, newEnd);
+        SetZoomRange(newStart, newEnd);
         e.Handled = true;
     }
 
@@ -859,10 +1360,8 @@ public abstract class CartesianChart : Control
         _toolTip.Reevaluate(index, _pointerPosition, _items);
     }
 
-    private bool IsPointerWithinChart()
-    {
-        return IsPointerOver || _toolTip.Visual.IsPointerOver;
-    }
+    private bool IsPointerWithinChart() =>
+        IsPointerOver || _toolTip.Visual.IsPointerOver;
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
@@ -874,27 +1373,43 @@ public abstract class CartesianChart : Control
         }
 
         Point pos = e.GetPosition(this);
-        if (ShowLegend && IsLegendInteractive && TryToggleLegendAt(pos))
+        if (ShowLegend && IsLegendInteractive && LegendItemTemplate == null && TryToggleLegendAt(pos))
         {
             e.Handled = true;
             return;
         }
 
         Rect plot = GetCurrentPlotBounds();
-        if (e.ClickCount >= 2 && IsZoomEnabled && (ZoomStartRatio > 1e-6 || ZoomEndRatio < 1.0 - 1e-6) && plot.Contains(pos))
+        bool isZoomed = ZoomStartRatio > 1e-6 || ZoomEndRatio < 1.0 - 1e-6;
+        if (e.ClickCount >= 2 && (IsZoomEnabled || IsBoxZoomEnabled) && isZoomed && plot.Contains(pos))
         {
             ResetZoom();
             e.Handled = true;
             return;
         }
 
-        if (IsPanEnabled && (ZoomStartRatio > 1e-6 || ZoomEndRatio < 1.0 - 1e-6) && plot.Contains(pos))
+        bool shiftHeld = (e.KeyModifiers & KeyModifiers.Shift) != 0;
+        bool canPan = IsPanEnabled && isZoomed;
+        if (IsBoxZoomEnabled && plot.Contains(pos) && (shiftHeld || !canPan))
+        {
+            _isBoxZooming = true;
+            _boxZoomDragged = false;
+            _boxZoomStartPoint = pos;
+            _boxZoomCurrentPoint = pos;
+            PseudoClasses.Set(PseudoClassBoxZooming, true);
+            e.Pointer.Capture(this);
+            e.Handled = true;
+            return;
+        }
+
+        if (canPan && plot.Contains(pos))
         {
             _isPanning = true;
             _panDragged = false;
             _panStartPoint = pos;
             _panStartZoomStart = ZoomStartRatio;
             _panStartZoomEnd = ZoomEndRatio;
+            PseudoClasses.Set(PseudoClassPanning, true);
             e.Pointer.Capture(this);
             e.Handled = true;
             return;
@@ -906,12 +1421,58 @@ public abstract class CartesianChart : Control
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
+
+        if (_isBoxZooming)
+        {
+            bool dragged = _boxZoomDragged;
+            Point startPt = _boxZoomStartPoint;
+            Point endPt = _boxZoomCurrentPoint;
+            _isBoxZooming = false;
+            _boxZoomDragged = false;
+            PseudoClasses.Set(PseudoClassBoxZooming, false);
+            if (ReferenceEquals(e.Pointer.Captured, this))
+            {
+                e.Pointer.Capture(null);
+            }
+
+            if (dragged)
+            {
+                Rect plot = GetCurrentPlotBounds();
+                if (plot.Width > 0)
+                {
+                    double leftX = Math.Clamp(Math.Min(startPt.X, endPt.X), plot.Left, plot.Right);
+                    double rightX = Math.Clamp(Math.Max(startPt.X, endPt.X), plot.Left, plot.Right);
+                    double span = Math.Max(1e-6, ZoomEndRatio - ZoomStartRatio);
+                    double relStart = (leftX - plot.Left) / plot.Width;
+                    double relEnd = (rightX - plot.Left) / plot.Width;
+                    if (XAxis?.IsInverted == true)
+                    {
+                        (relStart, relEnd) = (1.0 - relEnd, 1.0 - relStart);
+                    }
+
+                    double newStart = ZoomStartRatio + (relStart * span);
+                    double newEnd = ZoomStartRatio + (relEnd * span);
+                    SetZoomRange(newStart, newEnd);
+                }
+
+                InvalidateInteractionOverlay();
+            }
+            else
+            {
+                SelectPointAt(e.GetPosition(this), e);
+            }
+
+            e.Handled = true;
+            return;
+        }
+
         if (!_isPanning)
         {
             return;
         }
 
         _isPanning = false;
+        PseudoClasses.Set(PseudoClassPanning, false);
         if (ReferenceEquals(e.Pointer.Captured, this))
         {
             e.Pointer.Capture(null);
@@ -961,6 +1522,71 @@ public abstract class CartesianChart : Control
         double width = double.IsInfinity(availableSize.Width) ? 100 : Math.Max(0, availableSize.Width);
         double height = double.IsInfinity(availableSize.Height) ? 150 : Math.Max(0, availableSize.Height);
         var desired = new Size(width, height);
+
+        if (Template != null)
+        {
+            base.MeasureOverride(desired);
+        }
+
+        if (_plotSurface != null && _templatePlotHost == null)
+        {
+            _plotSurface.Measure(desired);
+        }
+
+        if (ShowLegend && LegendItemTemplate != null)
+        {
+            IReadOnlyList<ChartDataPipeline.ChartSeriesMeta> metas = GetSeriesMetadata();
+            if (metas.Count > 0)
+            {
+                if (_templatedLegendDirty)
+                {
+                    SyncTemplatedLegendItems(metas);
+                    _templatedLegendDirty = false;
+                }
+
+                _legendHost.IsVisible = true;
+                _legendHost.Measure(new Size(Math.Max(0, desired.Width - 16), desired.Height));
+                double reserved = Math.Ceiling(_legendHost.DesiredSize.Height) + 6;
+                double nextTop = LegendPlacement == ChartLegendPlacement.Bottom ? 0 : reserved;
+                double nextBottom = LegendPlacement == ChartLegendPlacement.Bottom ? reserved : 0;
+                if (Math.Abs(_lastTemplatedLegendTopHeight - nextTop) > 1e-6 ||
+                    Math.Abs(_lastTemplatedLegendBottomHeight - nextBottom) > 1e-6)
+                {
+                    _lastTemplatedLegendTopHeight = nextTop;
+                    _lastTemplatedLegendBottomHeight = nextBottom;
+                    InvalidateChartState(ChartInvalidationFlags.LayoutAndScale | ChartInvalidationFlags.SeriesGeometry);
+                }
+            }
+            else
+            {
+                if (_legendHost.Children.Count > 0)
+                {
+                    _legendHost.Children.Clear();
+                }
+
+                _legendHost.IsVisible = false;
+                _lastTemplatedLegendTopHeight = 0;
+                _lastTemplatedLegendBottomHeight = 0;
+            }
+        }
+        else
+        {
+            if (_legendHost.Children.Count > 0)
+            {
+                _legendHost.Children.Clear();
+            }
+
+            _legendHost.IsVisible = false;
+            _lastTemplatedLegendTopHeight = 0;
+            _lastTemplatedLegendBottomHeight = 0;
+        }
+
+        SyncEmptyHost();
+        if (_emptyHost.IsVisible)
+        {
+            _emptyHost.Measure(desired);
+        }
+
         _interactionOverlay.Measure(desired);
         _toolTip.Measure(desired);
         return desired;
@@ -968,6 +1594,46 @@ public abstract class CartesianChart : Control
 
     protected override Size ArrangeOverride(Size finalSize)
     {
+        if (Template != null)
+        {
+            base.ArrangeOverride(finalSize);
+        }
+
+        if (_plotSurface != null && _templatePlotHost == null)
+        {
+            _plotSurface.Arrange(new Rect(finalSize));
+        }
+
+        if (_legendHost.IsVisible)
+        {
+            double legendWidth = Math.Min(_legendHost.DesiredSize.Width, Math.Max(0, finalSize.Width - 16));
+            double legendHeight = _legendHost.DesiredSize.Height;
+            double x = Math.Max(8, (finalSize.Width - legendWidth) / 2);
+            double y = LegendPlacement == ChartLegendPlacement.Bottom
+                ? Math.Max(0, finalSize.Height - legendHeight - 2)
+                : 2;
+            _legendHost.Arrange(new Rect(x, y, legendWidth, legendHeight));
+        }
+        else
+        {
+            _legendHost.Arrange(default);
+        }
+
+        if (_emptyHost.IsVisible)
+        {
+            Rect plot = GetCurrentPlotBounds();
+            Rect hostBounds = plot.Width > 0 && plot.Height > 0 ? plot : new Rect(finalSize);
+            double w = Math.Min(_emptyHost.DesiredSize.Width, hostBounds.Width);
+            double h = Math.Min(_emptyHost.DesiredSize.Height, hostBounds.Height);
+            double x = hostBounds.Left + ((hostBounds.Width - w) / 2);
+            double y = hostBounds.Top + ((hostBounds.Height - h) / 2);
+            _emptyHost.Arrange(new Rect(x, y, w, h));
+        }
+        else
+        {
+            _emptyHost.Arrange(default);
+        }
+
         _interactionOverlay.Arrange(new Rect(finalSize));
         _toolTip.Arrange(finalSize);
         return finalSize;
@@ -976,34 +1642,391 @@ public abstract class CartesianChart : Control
     public sealed override void Render(DrawingContext context)
     {
         base.Render(context);
+        if (_plotSurface == null)
+        {
+            StaticRenderCount++;
+            RenderChart(context);
+        }
+    }
+
+    private void RenderChartSurface(DrawingContext context)
+    {
         StaticRenderCount++;
         RenderChart(context);
     }
 
-    protected abstract void RenderChart(DrawingContext context);
+    protected virtual void RenderChart(DrawingContext context)
+    {
+        _compositeRenderer.Render(
+            context,
+            this,
+            ChartItems,
+            AnimatedValues);
+    }
 
     internal virtual void RenderInteractionOverlay(DrawingContext context)
     {
+        _compositeRenderer.RenderInteractionOverlay(
+            context,
+            this,
+            ChartItems,
+            AnimatedValues);
     }
 
-    protected abstract int HitTestDataPoint(Point point);
+    protected virtual int HitTestDataPoint(Point point) =>
+        _compositeRenderer.HitTest(this, ChartItems, point);
 
-    protected virtual int HitTestCategory(Point point) => -1;
+    protected virtual int HitTestCategory(Point point) =>
+        _compositeRenderer.HitTestCategory(this, ChartItems, point);
 
-    protected virtual Rect GetCurrentPlotBounds() => default;
+    protected virtual Rect GetCurrentPlotBounds() =>
+        _compositeRenderer.GetPlotBounds(this, ChartItems);
 
-    protected virtual int GetCurrentCategoryCount() => _items.Count;
+    protected virtual int GetCurrentCategoryCount() =>
+        _compositeRenderer.GetCategoryCount(this, ChartItems);
 
-    protected virtual bool TryToggleLegendAt(Point point) => false;
+    protected virtual bool TryToggleLegendAt(Point point) =>
+        _compositeRenderer.TryToggleLegendAt(this, ChartItems, point);
 
-    internal virtual IReadOnlyList<Rect> GetLegendItemBounds() => [];
+    internal virtual IReadOnlyList<Rect> GetLegendItemBounds()
+    {
+        if (LegendItemTemplate != null && _legendHost.IsVisible && _legendHost.Children.Count > 0)
+        {
+            var result = new Rect[_legendHost.Children.Count];
+            Point hostOffset = _legendHost.Bounds.TopLeft;
+            for (int i = 0; i < _legendHost.Children.Count; i++)
+            {
+                Rect childBounds = _legendHost.Children[i].Bounds;
+                result[i] = new Rect(
+                    hostOffset.X + childBounds.X,
+                    hostOffset.Y + childBounds.Y,
+                    childBounds.Width,
+                    childBounds.Height);
+            }
+
+            return result;
+        }
+
+        return _compositeRenderer.GetLegendItemBounds(this, ChartItems);
+    }
 
     protected virtual void InvalidateChartState() =>
         InvalidateChartState(ChartInvalidationFlags.All);
 
-    internal virtual void InvalidateChartState(ChartInvalidationFlags flags)
+    internal virtual void InvalidateChartState(ChartInvalidationFlags flags) =>
+        _compositeRenderer.Invalidate(flags);
+
+    private void InvalidatePlotSurface()
     {
+        if (_plotSurface != null)
+        {
+            _plotSurface.InvalidateVisual();
+        }
+        else
+        {
+            InvalidateVisual();
+        }
     }
+
+    private void DetachPlotSurface()
+    {
+        if (_plotSurface == null)
+        {
+            return;
+        }
+
+        if (_templatePlotHost != null)
+        {
+            _templatePlotHost.Children.Remove(_plotSurface);
+            _templatePlotHost = null;
+        }
+        else
+        {
+            VisualChildren.Remove(_plotSurface);
+        }
+
+        _plotSurface = null;
+    }
+
+    private void EnsureOverlayVisualOrder()
+    {
+        MoveVisualChildToTop(_legendHost);
+        MoveVisualChildToTop(_emptyHost);
+        MoveVisualChildToTop(_interactionOverlay);
+        MoveVisualChildToTop(_toolTip.Host);
+    }
+
+    private void MoveVisualChildToTop(Visual child)
+    {
+        int index = VisualChildren.IndexOf(child);
+        if (index >= 0 && index < VisualChildren.Count - 1)
+        {
+            VisualChildren.RemoveAt(index);
+            VisualChildren.Add(child);
+        }
+        else if (index < 0)
+        {
+            VisualChildren.Add(child);
+        }
+    }
+
+    private void SyncEmptyHost()
+    {
+        bool showTemplatedEmpty = _items.Count == 0 && EmptyContentTemplate != null;
+        if (showTemplatedEmpty)
+        {
+            _emptyHost.ContentTemplate = EmptyContentTemplate;
+            _emptyHost.Content = EmptyText ?? string.Empty;
+            if (!_emptyHost.IsVisible)
+            {
+                _emptyHost.IsVisible = true;
+                InvalidateMeasure();
+                InvalidateArrange();
+            }
+        }
+        else if (_emptyHost.IsVisible)
+        {
+            _emptyHost.IsVisible = false;
+            InvalidateArrange();
+        }
+    }
+
+    private void SyncTemplatedLegendItems(IReadOnlyList<ChartDataPipeline.ChartSeriesMeta> seriesMeta)
+    {
+        IDataTemplate? template = LegendItemTemplate;
+        if (template == null)
+        {
+            _legendHost.Children.Clear();
+            return;
+        }
+
+        _legendHost.Children.Clear();
+        for (int i = 0; i < seriesMeta.Count; i++)
+        {
+            ChartDataPipeline.ChartSeriesMeta meta = seriesMeta[i];
+            var legendItem = new ChartLegendItem(meta.SeriesIndex, meta.Title, meta.Brush, meta.IsVisible, meta.Series);
+            var presenter = new ContentControl
+            {
+                Content = legendItem,
+                ContentTemplate = template,
+            };
+            var container = new Border
+            {
+                Background = Brushes.Transparent,
+                Margin = new Thickness(6, 2),
+                Opacity = meta.IsVisible ? 1.0 : 0.38,
+                Child = presenter,
+                Tag = legendItem,
+            };
+            container.PointerPressed += OnTemplatedLegendItemPointerPressed;
+            _legendHost.Children.Add(container);
+        }
+    }
+
+    private void OnTemplatedLegendItemPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (!IsLegendInteractive || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+        {
+            return;
+        }
+
+        if (sender is Border { Tag: ChartLegendItem item } && item.Series != null)
+        {
+            item.IsVisible = !item.IsVisible;
+            e.Handled = true;
+        }
+    }
+
+    private void UpdateEmptyPseudoClass() =>
+        PseudoClasses.Set(PseudoClassEmpty, _items.Count == 0);
+
+    private void UpdateZoomedPseudoClass() =>
+        PseudoClasses.Set(PseudoClassZoomed, ZoomStartRatio > 1e-6 || ZoomEndRatio < 1.0 - 1e-6);
+
+    #region Logical Parenting
+    private void AttachLogicalChild(StyledElement? child)
+    {
+        if (child == null)
+        {
+            return;
+        }
+
+        if (ReferenceEquals(child.Parent, this))
+        {
+            _ownedLogicalChildren.Add(child);
+            return;
+        }
+
+        // Shared ViewModel instances (such as a single thresholds list bound to two charts)
+        // may already have a logical parent; never throw by stealing them.
+        if (child.Parent != null)
+        {
+            return;
+        }
+
+        LogicalChildren.Add(child);
+        _ownedLogicalChildren.Add(child);
+    }
+
+    private void DetachLogicalChild(StyledElement? child)
+    {
+        if (child == null)
+        {
+            return;
+        }
+
+        if (_ownedLogicalChildren.Remove(child) && ReferenceEquals(child.Parent, this))
+        {
+            LogicalChildren.Remove(child);
+        }
+    }
+
+    private void SyncSeriesLogicalChildren()
+    {
+        for (int i = 0; i < _parentedSeries.Count; i++)
+        {
+            ChartSeries old = _parentedSeries[i];
+            if (!_series.Contains(old))
+            {
+                DetachLogicalChild(old);
+            }
+        }
+
+        _parentedSeries.Clear();
+        for (int i = 0; i < _series.Count; i++)
+        {
+            ChartSeries? s = _series[i];
+            if (s != null)
+            {
+                AttachLogicalChild(s);
+                _parentedSeries.Add(s);
+            }
+        }
+    }
+
+    private void SyncXAxisLogicalChild()
+    {
+        ChartAxis? next = XAxis;
+        if (ReferenceEquals(_parentedXAxis, next))
+        {
+            return;
+        }
+
+        DetachLogicalChild(_parentedXAxis);
+        _parentedXAxis = next;
+        AttachLogicalChild(next);
+    }
+
+    private void SyncYAxesLogicalChildren()
+    {
+        for (int i = 0; i < _parentedYAxes.Count; i++)
+        {
+            ChartAxis old = _parentedYAxes[i];
+            if (!_yAxes.Contains(old))
+            {
+                DetachLogicalChild(old);
+            }
+        }
+
+        _parentedYAxes.Clear();
+        for (int i = 0; i < _yAxes.Count; i++)
+        {
+            ChartAxis? axis = _yAxes[i];
+            if (axis != null)
+            {
+                AttachLogicalChild(axis);
+                _parentedYAxes.Add(axis);
+            }
+        }
+    }
+
+    private void SyncThresholdLogicalChildren()
+    {
+        var current = new HashSet<ChartThreshold>(ReferenceEqualityComparer.Instance);
+        if (Thresholds != null)
+        {
+            foreach (ChartThreshold? t in Thresholds)
+            {
+                if (t != null)
+                {
+                    current.Add(t);
+                }
+            }
+        }
+
+        for (int i = 0; i < _parentedThresholds.Count; i++)
+        {
+            ChartThreshold old = _parentedThresholds[i];
+            if (!current.Contains(old))
+            {
+                DetachLogicalChild(old);
+            }
+        }
+
+        _parentedThresholds.Clear();
+        foreach (ChartThreshold t in current)
+        {
+            AttachLogicalChild(t);
+            _parentedThresholds.Add(t);
+        }
+    }
+
+    private void OnSeriesCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!_isAttached)
+                {
+                    return;
+                }
+
+                SyncSeriesLogicalChildren();
+                SubscribeToCollections();
+                HandleNewData(immediate: true);
+            });
+            return;
+        }
+
+        SyncSeriesLogicalChildren();
+        if (_hasDetached && !_isAttached)
+        {
+            return;
+        }
+
+        SubscribeToCollections();
+        HandleNewData(immediate: true);
+    }
+
+    private void OnYAxesCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!_isAttached)
+                {
+                    return;
+                }
+
+                SyncYAxesLogicalChildren();
+                SubscribeToCollections();
+                InvalidateChart(ChartInvalidationFlags.All);
+            });
+            return;
+        }
+
+        SyncYAxesLogicalChildren();
+        if (_hasDetached && !_isAttached)
+        {
+            return;
+        }
+
+        SubscribeToCollections();
+        InvalidateChart(ChartInvalidationFlags.All);
+    }
+    #endregion
 
     private void SelectIndex(int index, bool executeCommand)
     {
@@ -1074,6 +2097,7 @@ public abstract class CartesianChart : Control
         ];
         _dataObserver.ObserveCollections(sources);
         _dataObserver.ObserveAvaloniaObjects(GetAdditionalObservedObjects());
+        _dataObserver.ObserveDataSources(GetAdditionalObservedDataSources());
     }
 
     private void OnObservedCollectionChanged(object? sender, ChartDataObserver.CollectionChangeInfo change)
@@ -1115,6 +2139,8 @@ public abstract class CartesianChart : Control
             ChartInvalidationFlags renderFlags = ChartInvalidationFlags.LayoutAndScale | ChartInvalidationFlags.SeriesGeometry;
             if (ReferenceEquals(sender, Thresholds))
             {
+                SyncThresholdLogicalChildren();
+                SubscribeToCollections();
                 renderFlags |= ChartInvalidationFlags.VisualOnly;
             }
 
@@ -1181,7 +2207,31 @@ public abstract class CartesianChart : Control
         HandleNewData(immediate: false);
     }
 
-    private void OnObservedSeriesPropertyChanged(AvaloniaObject series, AvaloniaProperty property)
+    private void OnObservedDataSourceChanged(IChartDataSource source)
+    {
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!_isAttached || !_dataObserver.IsObservingDataSource(source))
+                {
+                    return;
+                }
+
+                HandleNewData(immediate: false);
+            });
+            return;
+        }
+
+        if ((_hasDetached && !_isAttached) || !_dataObserver.IsObservingDataSource(source))
+        {
+            return;
+        }
+
+        HandleNewData(immediate: false);
+    }
+
+    private void OnObservedSeriesPropertyChanged(AvaloniaObject target, AvaloniaProperty property)
     {
         if (!Dispatcher.UIThread.CheckAccess())
         {
@@ -1192,7 +2242,7 @@ public abstract class CartesianChart : Control
                     return;
                 }
 
-                ProcessObservedSeriesPropertyChanged(series, property);
+                ProcessObservedSeriesPropertyChanged(target, property);
             });
             return;
         }
@@ -1202,14 +2252,30 @@ public abstract class CartesianChart : Control
             return;
         }
 
-        ProcessObservedSeriesPropertyChanged(series, property);
+        ProcessObservedSeriesPropertyChanged(target, property);
     }
 
-    private void ProcessObservedSeriesPropertyChanged(AvaloniaObject series, AvaloniaProperty property)
+    private void ProcessObservedSeriesPropertyChanged(AvaloniaObject target, AvaloniaProperty property)
     {
-        if (!_dataObserver.IsObservingAvaloniaObject(series))
+        if (!_dataObserver.IsObservingAvaloniaObject(target))
         {
             return;
+        }
+
+        if (target is ChartAxis || target is ChartThreshold)
+        {
+            InvalidateChart(ChartInvalidationFlags.All);
+            return;
+        }
+
+        if (target is ChartSeries)
+        {
+            _templatedLegendDirty = true;
+            if (ShowLegend && LegendItemTemplate != null)
+            {
+                InvalidateMeasure();
+                InvalidateArrange();
+            }
         }
 
         if (IsSeriesDataAffectingProperty(property))
@@ -1282,7 +2348,7 @@ public abstract class CartesianChart : Control
             _dataObserver.ObserveItems(items);
         }
 
-        InvalidateChartState(ChartInvalidationFlags.LayoutAndScale | ChartInvalidationFlags.SeriesGeometry);
+        InvalidateChartState(ChartInvalidationFlags.LayoutAndScale | ChartInvalidationFlags.SeriesGeometry | ChartInvalidationFlags.VisualOnly);
         _animationStartTime = null;
 
         if (_animation.SetTargets(items, ShouldAnimate(items.Count)))
@@ -1290,10 +2356,19 @@ public abstract class CartesianChart : Control
             StartAnimationTimer();
         }
 
+        UpdateEmptyPseudoClass();
+        SyncEmptyHost();
+        if (ShowLegend && LegendItemTemplate != null)
+        {
+            _templatedLegendDirty = true;
+            InvalidateMeasure();
+            InvalidateArrange();
+        }
+
         SynchronizeSelectionAfterItemsChanged();
         _toolTip.Normalize(_items.Count);
         _toolTip.Refresh(_items);
-        InvalidateVisual();
+        InvalidatePlotSurface();
         InvalidateInteractionOverlayIfActive();
     }
 
@@ -1334,7 +2409,7 @@ public abstract class CartesianChart : Control
             0,
             1);
         bool continues = _animation.Advance(progress, AnimationEasing);
-        InvalidateVisual();
+        InvalidatePlotSurface();
         InvalidateInteractionOverlayIfActive();
         if (continues)
         {
@@ -1346,14 +2421,14 @@ public abstract class CartesianChart : Control
     {
         _animation.Complete();
         _animationStartTime = null;
-        InvalidateVisual();
+        InvalidatePlotSurface();
         InvalidateInteractionOverlayIfActive();
     }
 
     private void InvalidateChart(ChartInvalidationFlags flags)
     {
         InvalidateChartState(flags);
-        InvalidateVisual();
+        InvalidatePlotSurface();
         InvalidateInteractionOverlayIfActive();
     }
 
@@ -1432,14 +2507,14 @@ public abstract class CartesianChart : Control
             }
         }
 
-        int hoverItem = HasHoverItemVisuals() && _hoveredItemIndex >= 0 ? _hoveredItemIndex : -1;
-        int hoverCategory = HasHoverCategoryVisuals() && _hoveredCategoryIndex >= 0 ? _hoveredCategoryIndex : -1;
+        int hoverItem = HasHoverItemVisuals() ? _hoveredItemIndex : -1;
+        int hoverCategory = HasHoverCategoryVisuals() ? _hoveredCategoryIndex : -1;
         return new InteractionSnapshot(hasCrosshair, crosshairPos, hoverItem, hoverCategory);
     }
 
     private readonly record struct InteractionSnapshot(
         bool HasCrosshair,
-        Point CrosshairPosition,
+        Point CrosshairPos,
         int HoveredItemIndex,
         int HoveredCategoryIndex);
 }

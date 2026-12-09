@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Animation.Easings;
 using Avalonia.Controls;
 using Avalonia.Controls.Metadata;
+using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Media;
@@ -17,9 +18,12 @@ namespace Aviora.Controls;
 /// <summary>
 /// Hosts content and orchestrates shared-element (hero) transitions between matching <see cref="Hero"/> controls.
 /// </summary>
+[TemplatePart(ContentPresenterPartName, typeof(ContentPresenter))]
 [TemplatePart(OverlayLayerPartName, typeof(Canvas))]
+[PseudoClasses(":animating")]
 public class HeroHost : ContentControl
 {
+    internal const string ContentPresenterPartName = "PART_ContentPresenter";
     internal const string OverlayLayerPartName = "PART_HeroOverlayLayer";
     internal const int FlightKeyframeSteps = 32;
 
@@ -66,12 +70,22 @@ public class HeroHost : ContentControl
     public static readonly StyledProperty<IDataTemplate?> DefaultShuttleTemplateProperty =
         AvaloniaProperty.Register<HeroHost, IDataTemplate?>(nameof(DefaultShuttleTemplate));
 
+    /// <summary>Defines the <see cref="ArcHeight"/> property.</summary>
+    public static readonly StyledProperty<double> ArcHeightProperty =
+        AvaloniaProperty.Register<HeroHost, double>(
+            nameof(ArcHeight),
+            double.NaN,
+            validate: value => double.IsNaN(value) || (double.IsFinite(value) && value >= 0));
+
     private readonly Dictionary<object, List<Hero>> _heroesByTag = new(EqualityComparer<object>.Default);
     private readonly Dictionary<object, DepartureRecord> _departures = new(EqualityComparer<object>.Default);
     private readonly Dictionary<object, ActiveFlight> _activeFlights = new(EqualityComparer<object>.Default);
     private readonly List<PendingArrival> _pendingArrivals = [];
 
     private Canvas? _overlayLayer;
+    private RenderTargetBitmap? _flightDestSnapshot;
+    private Image? _flightSourceImage;
+    private Image? _flightDestImage;
     private bool _arrivalDispatchScheduled;
     private bool _animationFrameRequested;
 
@@ -140,6 +154,16 @@ public class HeroHost : ContentControl
         set => SetValue(DefaultShuttleTemplateProperty, value);
     }
 
+    /// <summary>
+    /// Gets or sets the arc curvature bulge height in DIPs when <see cref="FlightMode"/> is
+    /// <see cref="HeroFlightMode.Arc"/>. Set to <see cref="double.NaN"/> for automatic distance-scaled curvature.
+    /// </summary>
+    public double ArcHeight
+    {
+        get => GetValue(ArcHeightProperty);
+        set => SetValue(ArcHeightProperty, value);
+    }
+
     /// <summary>Gets the number of hero shuttles currently in flight.</summary>
     public int ActiveFlightCount => _activeFlights.Count;
 
@@ -166,6 +190,9 @@ public class HeroHost : ContentControl
             CompleteFlight(flight);
         }
     }
+
+    /// <inheritdoc />
+    protected override Type StyleKeyOverride => typeof(HeroHost);
 
     /// <inheritdoc />
     protected override void OnApplyTemplate(TemplateAppliedEventArgs e)
@@ -566,12 +593,34 @@ public class HeroHost : ContentControl
             destSnapshot = CaptureSnapshot(destination, destBounds.Size, destScaling);
         }
 
-        (Border shuttleBorder, Image? sourceImage, Image? destImage) = BuildShuttleVisual(
-            customShuttleContent,
-            sourceSnapshot,
-            destSnapshot,
-            destBounds,
-            destination.CornerRadius);
+        Control shuttleContent;
+        Image? sourceImage = null;
+        Image? destImage = null;
+        if (customShuttleContent is not null)
+        {
+            shuttleContent = customShuttleContent;
+        }
+        else
+        {
+            _flightDestSnapshot = destSnapshot;
+            _flightSourceImage = null;
+            _flightDestImage = null;
+            try
+            {
+                shuttleContent = BuildShuttleVisual(departure.SourceHero, destination, sourceSnapshot)
+                    ?? new Panel();
+                sourceImage = _flightSourceImage;
+                destImage = _flightDestImage;
+            }
+            finally
+            {
+                _flightDestSnapshot = null;
+                _flightSourceImage = null;
+                _flightDestImage = null;
+            }
+        }
+
+        Border shuttleBorder = WrapShuttleVisual(shuttleContent, destBounds, destination.CornerRadius);
 
         destination.BeginFlightPlaceholderHide();
         sourcePeer?.BeginFlightPlaceholderHide();
@@ -628,6 +677,7 @@ public class HeroHost : ContentControl
         }
 
         ActiveFlight flight = new(
+            this,
             tag,
             departure.BoundsInHost,
             destBounds,
@@ -635,6 +685,7 @@ public class HeroHost : ContentControl
             destination.CornerRadius,
             duration,
             flightMode,
+            ArcHeight,
             easing,
             Stopwatch.GetTimestamp(),
             shuttleBorder,
@@ -730,6 +781,7 @@ public class HeroHost : ContentControl
             easing);
 
         ActiveFlight flight = new(
+            this,
             departure.Tag,
             departure.BoundsInHost,
             destBounds,
@@ -737,6 +789,7 @@ public class HeroHost : ContentControl
             destination.CornerRadius,
             duration,
             flightMode,
+            ArcHeight,
             easing,
             Stopwatch.GetTimestamp(),
             shuttleBorder: null,
@@ -777,13 +830,14 @@ public class HeroHost : ContentControl
 
         departure.Dispose();
         _activeFlights[tag] = flight;
+        PseudoClasses.Set(":animating", _activeFlights.Count > 0);
 
         HeroFlightStarted?.Invoke(
             this,
             new HeroFlightEventArgs(tag, flight.SourceBounds, flight.DestinationBounds, flight.Duration, flight.FlightMode));
     }
 
-    private static void StartDirectCompositionAnimations(
+    private void StartDirectCompositionAnimations(
         CompositionVisual targetVisual,
         Rect from,
         Rect to,
@@ -795,6 +849,7 @@ public class HeroHost : ContentControl
         Compositor compositor = targetVisual.Compositor;
         double baseWidth = Math.Max(1.0, anchorBounds.Width);
         double baseHeight = Math.Max(1.0, anchorBounds.Height);
+        double arcHeight = ArcHeight;
 
         Vector3DKeyFrameAnimation translationAnim = compositor.CreateVector3DKeyFrameAnimation();
         translationAnim.Duration = duration;
@@ -808,7 +863,7 @@ public class HeroHost : ContentControl
         {
             float key = i / (float)FlightKeyframeSteps;
             double easedT = easing.Ease(key);
-            Rect rect = InterpolateRect(from, to, easedT, mode);
+            Rect rect = InterpolateRect(from, to, easedT, mode, arcHeight);
             translationAnim.InsertKeyFrame(key, new Vector3D(rect.X - anchorBounds.X, rect.Y - anchorBounds.Y, 0));
             scaleAnim.InsertKeyFrame(
                 key,
@@ -833,7 +888,7 @@ public class HeroHost : ContentControl
         return maxDiff > 10.0 && (destBounds.Width * destBounds.Height) < 120_000;
     }
 
-    private static void StartCompositionFlightAnimations(
+    private void StartCompositionFlightAnimations(
         CompositionVisual shuttleVisual,
         CompositionVisual? sourceVisual,
         CompositionVisual? destVisual,
@@ -846,6 +901,7 @@ public class HeroHost : ContentControl
         Compositor compositor = shuttleVisual.Compositor;
         double baseWidth = Math.Max(1.0, to.Width);
         double baseHeight = Math.Max(1.0, to.Height);
+        double arcHeight = ArcHeight;
 
         Vector3DKeyFrameAnimation translationAnim = compositor.CreateVector3DKeyFrameAnimation();
         translationAnim.Duration = duration;
@@ -859,7 +915,7 @@ public class HeroHost : ContentControl
         {
             float key = i / (float)FlightKeyframeSteps;
             double easedT = easing.Ease(key);
-            Rect rect = InterpolateRect(from, to, easedT, mode);
+            Rect rect = InterpolateRect(from, to, easedT, mode, arcHeight);
             translationAnim.InsertKeyFrame(key, new Vector3D(rect.X, rect.Y, 0));
             scaleAnim.InsertKeyFrame(
                 key,
@@ -895,10 +951,60 @@ public class HeroHost : ContentControl
         }
     }
 
-    private static (Border Shuttle, Image? SourceImage, Image? DestImage) BuildShuttleVisual(
-        Control? customShuttleContent,
-        RenderTargetBitmap? sourceSnapshot,
-        RenderTargetBitmap? destSnapshot,
+    /// <summary>
+    /// Creates the visual rendered inside the flying shuttle during a snapshot-mode hero flight.
+    /// Override to customize or replace the default cross-faded snapshot content.
+    /// </summary>
+    protected virtual Control BuildShuttleVisual(
+        Hero? sourceHero,
+        Hero destinationHero,
+        RenderTargetBitmap? snapshot)
+    {
+        Panel container = new();
+        Image? sourceImage = null;
+        Image? destImage = null;
+
+        if (snapshot is not null)
+        {
+            sourceImage = new Image
+            {
+                Source = snapshot,
+                Stretch = Stretch.Fill,
+            };
+            RenderOptions.SetBitmapInterpolationMode(sourceImage, BitmapInterpolationMode.MediumQuality);
+            container.Children.Add(sourceImage);
+        }
+
+        if (_flightDestSnapshot is not null)
+        {
+            destImage = new Image
+            {
+                Source = _flightDestSnapshot,
+                Stretch = Stretch.Fill,
+            };
+            RenderOptions.SetBitmapInterpolationMode(destImage, BitmapInterpolationMode.MediumQuality);
+            container.Children.Add(destImage);
+        }
+
+        _flightSourceImage = sourceImage;
+        _flightDestImage = destImage;
+        return container;
+    }
+
+    /// <summary>
+    /// Interpolates the shuttle bounding rectangle between <paramref name="from"/> and <paramref name="to"/>
+    /// at the eased progress <paramref name="progress"/>.
+    /// </summary>
+    protected virtual Rect InterpolateRect(
+        Rect from,
+        Rect to,
+        double progress,
+        HeroFlightMode mode,
+        double arcHeight) =>
+        InterpolateRectCore(from, to, progress, mode, arcHeight);
+
+    private static Border WrapShuttleVisual(
+        Control shuttleContent,
         Rect destinationBounds,
         CornerRadius destinationCornerRadius)
     {
@@ -912,44 +1018,11 @@ public class HeroHost : ContentControl
             CornerRadius = destinationCornerRadius,
             ClipToBounds = true,
             IsHitTestVisible = false,
+            Child = shuttleContent,
         };
         Canvas.SetLeft(shuttle, 0);
         Canvas.SetTop(shuttle, 0);
-
-        if (customShuttleContent is not null)
-        {
-            shuttle.Child = customShuttleContent;
-            return (shuttle, null, null);
-        }
-
-        Panel container = new();
-        Image? sourceImage = null;
-        Image? destImage = null;
-
-        if (sourceSnapshot is not null)
-        {
-            sourceImage = new Image
-            {
-                Source = sourceSnapshot,
-                Stretch = Stretch.Fill,
-            };
-            RenderOptions.SetBitmapInterpolationMode(sourceImage, BitmapInterpolationMode.MediumQuality);
-            container.Children.Add(sourceImage);
-        }
-
-        if (destSnapshot is not null)
-        {
-            destImage = new Image
-            {
-                Source = destSnapshot,
-                Stretch = Stretch.Fill,
-            };
-            RenderOptions.SetBitmapInterpolationMode(destImage, BitmapInterpolationMode.MediumQuality);
-            container.Children.Add(destImage);
-        }
-
-        shuttle.Child = container;
-        return (shuttle, sourceImage, destImage);
+        return shuttle;
     }
 
     private void RequestNextFrame()
@@ -1008,7 +1081,7 @@ public class HeroHost : ContentControl
             double rawT = Math.Clamp(elapsedMs / durationMs, 0.0, 1.0);
             double easedT = flight.Easing.Ease(rawT);
 
-            Rect rect = InterpolateRect(flight.SourceBounds, flight.DestinationBounds, easedT, flight.FlightMode);
+            Rect rect = InterpolateRect(flight.SourceBounds, flight.DestinationBounds, easedT, flight.FlightMode, flight.ArcHeight);
             CornerRadius cornerRadius = InterpolateCornerRadius(flight.SourceCornerRadius, flight.DestinationCornerRadius, easedT);
 
             double baseWidth = Math.Max(1.0, flight.ShuttleBaseSize.Width);
@@ -1067,6 +1140,7 @@ public class HeroHost : ContentControl
             return;
         }
 
+        PseudoClasses.Set(":animating", _activeFlights.Count > 0);
         flight.StopAnimations();
         if (flight.ShuttleBorder is not null)
         {
@@ -1095,7 +1169,10 @@ public class HeroHost : ContentControl
                 flight.FlightMode));
     }
 
-    internal static Rect InterpolateRect(Rect from, Rect to, double t, HeroFlightMode mode)
+    internal static Rect InterpolateRect(Rect from, Rect to, double t, HeroFlightMode mode) =>
+        InterpolateRectCore(from, to, t, mode, double.NaN);
+
+    private static Rect InterpolateRectCore(Rect from, Rect to, double t, HeroFlightMode mode, double arcHeight)
     {
         double width = Math.Max(0.0, Lerp(from.Width, to.Width, t));
         double height = Math.Max(0.0, Lerp(from.Height, to.Height, t));
@@ -1129,7 +1206,9 @@ public class HeroHost : ContentControl
                 ny = -ny;
             }
 
-            double bulge = Math.Min(distance * 0.18, 64.0);
+            double bulge = double.IsFinite(arcHeight) && arcHeight >= 0
+                ? arcHeight
+                : Math.Min(distance * 0.18, 64.0);
             Point control = new(
                 ((c0.X + c1.X) * 0.5) + (nx * bulge),
                 ((c0.Y + c1.Y) * 0.5) + (ny * bulge));
@@ -1280,10 +1359,12 @@ public class HeroHost : ContentControl
 
     private sealed class ActiveFlight
     {
+        private readonly HeroHost _owner;
         private readonly RenderTargetBitmap? _sourceSnapshot;
         private readonly RenderTargetBitmap? _destSnapshot;
 
         public ActiveFlight(
+            HeroHost owner,
             object tag,
             Rect sourceBounds,
             Rect destinationBounds,
@@ -1291,6 +1372,7 @@ public class HeroHost : ContentControl
             CornerRadius destinationCornerRadius,
             TimeSpan duration,
             HeroFlightMode flightMode,
+            double arcHeight,
             Easing easing,
             long startTimestamp,
             Border? shuttleBorder,
@@ -1310,6 +1392,7 @@ public class HeroHost : ContentControl
             Hero? directAnimatedHero,
             bool needsUiFrameLoop)
         {
+            _owner = owner;
             Tag = tag;
             SourceBounds = sourceBounds;
             DestinationBounds = destinationBounds;
@@ -1318,6 +1401,7 @@ public class HeroHost : ContentControl
             DestinationCornerRadius = destinationCornerRadius;
             Duration = duration;
             FlightMode = flightMode;
+            ArcHeight = arcHeight;
             Easing = easing;
             StartTimestamp = startTimestamp;
             ShuttleBorder = shuttleBorder;
@@ -1353,6 +1437,8 @@ public class HeroHost : ContentControl
         public TimeSpan Duration { get; }
 
         public HeroFlightMode FlightMode { get; }
+
+        public double ArcHeight { get; }
 
         public Easing Easing { get; }
 
@@ -1395,7 +1481,7 @@ public class HeroHost : ContentControl
             double rawT = Math.Clamp(elapsedMs / durationMs, 0.0, 1.0);
             double easedT = Easing.Ease(rawT);
             return (
-                InterpolateRect(SourceBounds, DestinationBounds, easedT, FlightMode),
+                _owner.InterpolateRect(SourceBounds, DestinationBounds, easedT, FlightMode, ArcHeight),
                 InterpolateCornerRadius(SourceCornerRadius, DestinationCornerRadius, easedT));
         }
 

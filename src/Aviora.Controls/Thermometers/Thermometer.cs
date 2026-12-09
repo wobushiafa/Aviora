@@ -1,6 +1,10 @@
+using System.Collections.Specialized;
 using System.Globalization;
 using Avalonia;
+using Avalonia.Collections;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Layout;
 using Avalonia.Media;
 
 namespace Aviora.Controls;
@@ -8,13 +12,30 @@ namespace Aviora.Controls;
 #pragma warning disable CS1591
 
 /// <summary>
-/// Displays a value within a range as a vertical thermometer.
+/// Specifies where tick marks and labels are rendered relative to a <see cref="Thermometer"/> tube.
 /// </summary>
-public class Thermometer : Control
+public enum ThermometerTickPlacement
+{
+    /// <summary>Draws ticks on the right (vertical) or bottom (horizontal) side.</summary>
+    RightOrBottom,
+
+    /// <summary>Draws ticks on the left (vertical) or top (horizontal) side.</summary>
+    LeftOrTop,
+
+    /// <summary>Draws ticks on both sides of the tube.</summary>
+    Both,
+}
+
+/// <summary>
+/// Displays a value within a range as a vertical or horizontal thermometer with optional range zones.
+/// </summary>
+public class Thermometer : RangeBase
 {
     private readonly Dictionary<int, FormattedText> _tickLabelCache = [];
     private double _tickLabelCacheWidth;
+    private double _tickLabelCacheHeight;
     private bool _tickLabelCacheValid;
+    private readonly AvaloniaList<GaugeZone> _zones = [];
 
     private Pen? _cachedTubePen;
     private IBrush? _cachedTubeBrush;
@@ -24,32 +45,34 @@ public class Thermometer : Control
     private double _cachedTickPenThickness;
 
     private StreamGeometry? _cachedTicksGeometry;
-    private double _cachedTicksStartX;
-    private double _cachedTicksTubeTop;
-    private double _cachedTicksTubeBottom;
-    private double _cachedTicksLength;
+    private double _cachedTicksKeyA;
+    private double _cachedTicksKeyB;
+    private double _cachedTicksKeyC;
+    private double _cachedTicksKeyD;
     private int _cachedTicksCount = -1;
+    private Orientation _cachedTicksOrientation;
+    private ThermometerTickPlacement _cachedTicksPlacement;
 
     private Geometry? _cachedFullRangeLiquidGeometry;
-    private double _cachedFullCenterX;
-    private double _cachedFullBulbCenterY;
-    private double _cachedFullTubeTop;
+    private double _cachedFullA;
+    private double _cachedFullB;
+    private double _cachedFullC;
     private double _cachedFullLiquidThickness;
     private double _cachedFullLiquidRadius;
+    private Orientation _cachedFullOrientation;
 
     private Geometry? _cachedLiquidGeometry;
-    private double _cachedLiquidCenterX;
-    private double _cachedLiquidBulbCenterY;
-    private double _cachedLiquidFillTop;
+    private double _cachedLiquidA;
+    private double _cachedLiquidB;
+    private double _cachedLiquidFill;
     private double _cachedLiquidThickness;
     private double _cachedLiquidRadius;
+    private Orientation _cachedLiquidOrientation;
 
-    public static readonly StyledProperty<double> MinimumProperty =
-        AvaloniaProperty.Register<Thermometer, double>(nameof(Minimum));
-    public static readonly StyledProperty<double> MaximumProperty =
-        AvaloniaProperty.Register<Thermometer, double>(nameof(Maximum), 100.0);
-    public static readonly StyledProperty<double> ValueProperty =
-        AvaloniaProperty.Register<Thermometer, double>(nameof(Value));
+    public static readonly StyledProperty<Orientation> OrientationProperty =
+        AvaloniaProperty.Register<Thermometer, Orientation>(nameof(Orientation), Orientation.Vertical);
+    public static readonly StyledProperty<ThermometerTickPlacement> TickPlacementProperty =
+        AvaloniaProperty.Register<Thermometer, ThermometerTickPlacement>(nameof(TickPlacement), ThermometerTickPlacement.RightOrBottom);
     public static readonly StyledProperty<bool> ShowTicksProperty =
         AvaloniaProperty.Register<Thermometer, bool>(nameof(ShowTicks), true);
     public static readonly StyledProperty<int> TickCountProperty =
@@ -107,6 +130,8 @@ public class Thermometer : Control
             MinimumProperty,
             MaximumProperty,
             ValueProperty,
+            OrientationProperty,
+            TickPlacementProperty,
             ShowTicksProperty,
             TickCountProperty,
             ShowTickLabelsProperty,
@@ -126,6 +151,8 @@ public class Thermometer : Control
         AffectsMeasure<Thermometer>(
             MinimumProperty,
             MaximumProperty,
+            OrientationProperty,
+            TickPlacementProperty,
             ShowTicksProperty,
             ShowTickLabelsProperty,
             TickCountProperty,
@@ -138,9 +165,13 @@ public class Thermometer : Control
             TickLabelFontWeightProperty);
     }
 
-    public double Minimum { get => GetValue(MinimumProperty); set => SetValue(MinimumProperty, value); }
-    public double Maximum { get => GetValue(MaximumProperty); set => SetValue(MaximumProperty, value); }
-    public double Value { get => GetValue(ValueProperty); set => SetValue(ValueProperty, value); }
+    public Thermometer()
+    {
+        _zones.CollectionChanged += OnZonesCollectionChanged;
+    }
+
+    public Orientation Orientation { get => GetValue(OrientationProperty); set => SetValue(OrientationProperty, value); }
+    public ThermometerTickPlacement TickPlacement { get => GetValue(TickPlacementProperty); set => SetValue(TickPlacementProperty, value); }
     public bool ShowTicks { get => GetValue(ShowTicksProperty); set => SetValue(ShowTicksProperty, value); }
     public int TickCount { get => GetValue(TickCountProperty); set => SetValue(TickCountProperty, value); }
     public bool ShowTickLabels { get => GetValue(ShowTickLabelsProperty); set => SetValue(ShowTickLabelsProperty, value); }
@@ -157,6 +188,57 @@ public class Thermometer : Control
     public IBrush LiquidBrush { get => GetValue(LiquidBrushProperty); set => SetValue(LiquidBrushProperty, value); }
     public LiquidBrushMappingMode LiquidBrushMappingMode { get => GetValue(LiquidBrushMappingModeProperty); set => SetValue(LiquidBrushMappingModeProperty, value); }
     public IBrush GlareBrush { get => GetValue(GlareBrushProperty); set => SetValue(GlareBrushProperty, value); }
+
+    /// <summary>Gets the collection of colored range zones rendered alongside the thermometer tube.</summary>
+    public AvaloniaList<GaugeZone> Zones => _zones;
+
+    private void OnZonesCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        if (e.OldItems is not null)
+        {
+            foreach (object? item in e.OldItems)
+            {
+                if (item is GaugeZone zone)
+                {
+                    zone.Changed -= OnZoneChanged;
+                    LogicalChildren.Remove(zone);
+                }
+            }
+        }
+
+        if (e.Action == NotifyCollectionChangedAction.Reset)
+        {
+            for (int i = LogicalChildren.Count - 1; i >= 0; i--)
+            {
+                if (LogicalChildren[i] is GaugeZone zone)
+                {
+                    zone.Changed -= OnZoneChanged;
+                    LogicalChildren.RemoveAt(i);
+                }
+            }
+
+            foreach (GaugeZone zone in _zones)
+            {
+                zone.Changed += OnZoneChanged;
+                LogicalChildren.Add(zone);
+            }
+        }
+        else if (e.NewItems is not null)
+        {
+            foreach (object? item in e.NewItems)
+            {
+                if (item is GaugeZone zone)
+                {
+                    zone.Changed += OnZoneChanged;
+                    LogicalChildren.Add(zone);
+                }
+            }
+        }
+
+        InvalidateVisual();
+    }
+
+    private void OnZoneChanged(object? sender, EventArgs e) => InvalidateVisual();
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
@@ -175,18 +257,40 @@ public class Thermometer : Control
         {
             _tickLabelCache.Clear();
             _tickLabelCacheWidth = 0;
+            _tickLabelCacheHeight = 0;
             _tickLabelCacheValid = false;
         }
     }
 
     protected override Size MeasureOverride(Size availableSize)
     {
+        if (Orientation == Orientation.Horizontal)
+        {
+            const double defaultHorizontalWidth = 180;
+            const double defaultHorizontalHeight = 48;
+            double desiredHeight = defaultHorizontalHeight;
+            if (ShowTickLabels)
+            {
+                EnsureTickLabelCache();
+                desiredHeight += Math.Max(0, TickLabelSpacing) + _tickLabelCacheHeight;
+            }
+
+            double hWidth = double.IsInfinity(availableSize.Width)
+                ? defaultHorizontalWidth
+                : Math.Min(defaultHorizontalWidth, Math.Max(0, availableSize.Width));
+            double hHeight = double.IsInfinity(availableSize.Height)
+                ? desiredHeight
+                : Math.Min(desiredHeight, Math.Max(0, availableSize.Height));
+            return new Size(hWidth, hHeight);
+        }
+
         const double defaultWidth = 48;
         const double defaultHeight = 180;
         double desiredWidth = defaultWidth;
         if (ShowTickLabels)
         {
-            desiredWidth += Math.Max(0, TickLabelSpacing) + MeasureTickLabelWidth();
+            double multiplier = TickPlacement == ThermometerTickPlacement.Both ? 2 : 1;
+            desiredWidth += (Math.Max(0, TickLabelSpacing) + MeasureTickLabelWidth()) * multiplier;
         }
 
         double width = double.IsInfinity(availableSize.Width)
@@ -203,6 +307,17 @@ public class Thermometer : Control
     {
         base.Render(context);
 
+        if (Orientation == Orientation.Horizontal)
+        {
+            RenderHorizontal(context);
+            return;
+        }
+
+        RenderVertical(context);
+    }
+
+    private void RenderVertical(DrawingContext context)
+    {
         double width = Bounds.Width;
         double height = Bounds.Height;
         if (width < 12 || height < 32)
@@ -218,10 +333,15 @@ public class Thermometer : Control
         double tickLength = ShowTicks ? Math.Clamp(7 * scale, 4, 12) : 0;
         double labelWidth = ShowTickLabels ? MeasureTickLabelWidth() : 0;
         double labelSpacing = labelWidth > 0 ? Math.Max(0, TickLabelSpacing) : 0;
-        double leftExtent = bulbRadius;
-        double rightExtent = Math.Max(
-            bulbRadius,
-            (tubeThickness / 2) + (ShowTicks || labelWidth > 0 ? tickGap : 0) + tickLength + labelSpacing + labelWidth);
+        double sideAddon = (tubeThickness / 2) + (ShowTicks || labelWidth > 0 ? tickGap : 0) + tickLength + labelSpacing + labelWidth;
+
+        double leftExtent = TickPlacement is ThermometerTickPlacement.LeftOrTop or ThermometerTickPlacement.Both
+            ? Math.Max(bulbRadius, sideAddon)
+            : bulbRadius;
+        double rightExtent = TickPlacement is ThermometerTickPlacement.RightOrBottom or ThermometerTickPlacement.Both
+            ? Math.Max(bulbRadius, sideAddon)
+            : bulbRadius;
+
         double centerX = Math.Clamp(
             (width + leftExtent - rightExtent) / 2,
             leftExtent,
@@ -237,11 +357,9 @@ public class Thermometer : Control
             return;
         }
 
-        Pen tubePen = GetTubePen(TubeBrush, tubeThickness);
-        context.DrawLine(tubePen, new Point(centerX, tubeTop), new Point(centerX, bulbCenterY));
-        context.DrawEllipse(TubeBrush, null, new Point(centerX, bulbCenterY), bulbRadius, bulbRadius);
-
-        DrawTicks(context, centerX, tubeTop, tubeBottom, tubeThickness, tickGap, tickLength);
+        DrawTube(context, new Point(centerX, tubeTop), new Point(centerX, bulbCenterY), tubeThickness, bulbRadius);
+        DrawZonesVertical(context, centerX, tubeTop, tubeBottom, tubeThickness);
+        DrawTicksVertical(context, centerX, tubeTop, tubeBottom, tubeThickness, tickGap, tickLength);
 
         double progress = NormalizeValue(Value, Minimum, Maximum);
         double liquidRadius = Math.Max(2, bulbRadius - Math.Max(1, tubeThickness * 0.2));
@@ -257,7 +375,8 @@ public class Thermometer : Control
             bulbCenterY,
             fillTop,
             liquidThickness,
-            liquidRadius);
+            liquidRadius,
+            Orientation.Vertical);
         DrawLiquid(
             context,
             liquidGeometry,
@@ -265,15 +384,187 @@ public class Thermometer : Control
             bulbCenterY,
             tubeTop,
             liquidThickness,
-            liquidRadius);
+            liquidRadius,
+            Orientation.Vertical);
+        DrawGlare(context, centerX, bulbCenterY, liquidRadius);
+    }
 
+    private void RenderHorizontal(DrawingContext context)
+    {
+        double width = Bounds.Width;
+        double height = Bounds.Height;
+        if (width < 32 || height < 12)
+        {
+            return;
+        }
+
+        double scale = Math.Min(height / 48.0, width / 180.0);
+        double tubeThickness = Math.Clamp(6 * scale, 3, 10);
+        double liquidThickness = Math.Max(2, tubeThickness * 0.64);
+        double bulbRadius = Math.Clamp(8 * scale, 5, 14);
+        double tickGap = Math.Max(3, 3 * scale);
+        double tickLength = ShowTicks ? Math.Clamp(7 * scale, 4, 12) : 0;
+        if (ShowTickLabels)
+        {
+            EnsureTickLabelCache();
+        }
+
+        double labelHeight = ShowTickLabels ? _tickLabelCacheHeight : 0;
+        double labelSpacing = labelHeight > 0 ? Math.Max(0, TickLabelSpacing) : 0;
+        double sideAddon = (tubeThickness / 2) + (ShowTicks || labelHeight > 0 ? tickGap : 0) + tickLength + labelSpacing + labelHeight;
+
+        double topExtent = TickPlacement is ThermometerTickPlacement.LeftOrTop or ThermometerTickPlacement.Both
+            ? Math.Max(bulbRadius, sideAddon)
+            : bulbRadius;
+        double bottomExtent = TickPlacement is ThermometerTickPlacement.RightOrBottom or ThermometerTickPlacement.Both
+            ? Math.Max(bulbRadius, sideAddon)
+            : bulbRadius;
+
+        double centerY = Math.Clamp(
+            (height + topExtent - bottomExtent) / 2,
+            topExtent,
+            Math.Max(topExtent, height - bottomExtent));
+        double leftMargin = Math.Max(2, 4 * scale);
+        double bulbCenterX = leftMargin + bulbRadius;
+        double labelRightPadding = ShowTickLabels ? Math.Ceiling(_tickLabelCacheWidth * 0.5) : 0;
+        double tubeRight = width - Math.Max(Math.Max(tubeThickness / 2, 6 * scale), labelRightPadding);
+        double tubeLeft = bulbCenterX + bulbRadius;
+        double usableLength = tubeRight - tubeLeft;
+        if (usableLength <= 0)
+        {
+            return;
+        }
+
+        DrawTube(context, new Point(tubeRight, centerY), new Point(bulbCenterX, centerY), tubeThickness, bulbRadius);
+        DrawZonesHorizontal(context, centerY, tubeLeft, tubeRight, tubeThickness);
+        DrawTicksHorizontal(context, centerY, tubeLeft, tubeRight, tubeThickness, tickGap, tickLength);
+
+        double progress = NormalizeValue(Value, Minimum, Maximum);
+        double liquidRadius = Math.Max(2, bulbRadius - Math.Max(1, tubeThickness * 0.2));
+        double columnRadius = liquidThickness / 2;
+        double shoulderOffset = Math.Sqrt(
+            Math.Max(0, (liquidRadius * liquidRadius) - (columnRadius * columnRadius)));
+        double shoulderX = bulbCenterX + shoulderOffset;
+        double fillRight = progress <= 0
+            ? shoulderX
+            : tubeLeft + (progress * usableLength);
+        Geometry liquidGeometry = GetCachedLiquidGeometry(
+            centerY,
+            bulbCenterX,
+            fillRight,
+            liquidThickness,
+            liquidRadius,
+            Orientation.Horizontal);
+        DrawLiquid(
+            context,
+            liquidGeometry,
+            centerY,
+            bulbCenterX,
+            tubeRight,
+            liquidThickness,
+            liquidRadius,
+            Orientation.Horizontal);
+        DrawGlare(context, bulbCenterX, centerY, liquidRadius);
+    }
+
+    protected virtual void DrawTube(DrawingContext context, Point tubeEnd, Point bulbCenter, double tubeThickness, double bulbRadius)
+    {
+        Pen tubePen = GetTubePen(TubeBrush, tubeThickness);
+        context.DrawLine(tubePen, tubeEnd, bulbCenter);
+        context.DrawEllipse(TubeBrush, null, bulbCenter, bulbRadius, bulbRadius);
+    }
+
+    protected virtual void DrawGlare(DrawingContext context, double bulbCenterX, double bulbCenterY, double liquidRadius)
+    {
         double glareRadius = Math.Max(1.2, liquidRadius * 0.2);
         context.DrawEllipse(
             GlareBrush,
             null,
-            new Point(centerX - (liquidRadius * 0.38), bulbCenterY - (liquidRadius * 0.38)),
+            new Point(bulbCenterX - (liquidRadius * 0.38), bulbCenterY - (liquidRadius * 0.38)),
             glareRadius,
             glareRadius);
+    }
+
+    protected virtual void DrawZonesVertical(DrawingContext context, double centerX, double tubeTop, double tubeBottom, double tubeThickness)
+    {
+        if (_zones.Count == 0 || Maximum <= Minimum)
+        {
+            return;
+        }
+
+        double span = tubeBottom - tubeTop;
+        double x = centerX - (tubeThickness / 2) - 3;
+        foreach (GaugeZone zone in _zones)
+        {
+            if (zone.Brush is null || zone.Opacity <= 0)
+            {
+                continue;
+            }
+
+            double from = NormalizeValue(Math.Min(zone.From, zone.To), Minimum, Maximum);
+            double to = NormalizeValue(Math.Max(zone.From, zone.To), Minimum, Maximum);
+            if (to - from <= 0.0001)
+            {
+                continue;
+            }
+
+            double y1 = tubeBottom - (from * span);
+            double y2 = tubeBottom - (to * span);
+            double thickness = double.IsFinite(zone.Thickness) && zone.Thickness > 0 ? zone.Thickness : Math.Max(2, tubeThickness * 0.4);
+            var pen = new Pen(zone.Brush, thickness, lineCap: PenLineCap.Flat);
+            if (zone.Opacity < 1.0)
+            {
+                using (context.PushOpacity(zone.Opacity))
+                {
+                    context.DrawLine(pen, new Point(x, y1), new Point(x, y2));
+                }
+            }
+            else
+            {
+                context.DrawLine(pen, new Point(x, y1), new Point(x, y2));
+            }
+        }
+    }
+
+    protected virtual void DrawZonesHorizontal(DrawingContext context, double centerY, double tubeLeft, double tubeRight, double tubeThickness)
+    {
+        if (_zones.Count == 0 || Maximum <= Minimum)
+        {
+            return;
+        }
+
+        double span = tubeRight - tubeLeft;
+        double y = centerY - (tubeThickness / 2) - 3;
+        foreach (GaugeZone zone in _zones)
+        {
+            if (zone.Brush is null || zone.Opacity <= 0)
+            {
+                continue;
+            }
+
+            double from = NormalizeValue(Math.Min(zone.From, zone.To), Minimum, Maximum);
+            double to = NormalizeValue(Math.Max(zone.From, zone.To), Minimum, Maximum);
+            if (to - from <= 0.0001)
+            {
+                continue;
+            }
+
+            double x1 = tubeLeft + (from * span);
+            double x2 = tubeLeft + (to * span);
+            double thickness = double.IsFinite(zone.Thickness) && zone.Thickness > 0 ? zone.Thickness : Math.Max(2, tubeThickness * 0.4);
+            var pen = new Pen(zone.Brush, thickness, lineCap: PenLineCap.Flat);
+            if (zone.Opacity < 1.0)
+            {
+                using (context.PushOpacity(zone.Opacity))
+                {
+                    context.DrawLine(pen, new Point(x1, y), new Point(x2, y));
+                }
+            }
+            else
+            {
+                context.DrawLine(pen, new Point(x1, y), new Point(x2, y));
+            }
+        }
     }
 
     internal static double NormalizeValue(double value, double minimum, double maximum)
@@ -310,7 +601,7 @@ public class Thermometer : Control
         return index == 0 || index == tickCount || index % interval == 0;
     }
 
-    private static Geometry CreateLiquidGeometry(
+    private static Geometry CreateLiquidGeometryVertical(
         double centerX,
         double bulbCenterY,
         double fillTop,
@@ -344,14 +635,49 @@ public class Thermometer : Control
         return geometry;
     }
 
-    private void DrawLiquid(
-        DrawingContext context,
-        Geometry liquidGeometry,
-        double centerX,
-        double bulbCenterY,
-        double tubeTop,
+    private static Geometry CreateLiquidGeometryHorizontal(
+        double centerY,
+        double bulbCenterX,
+        double fillRight,
         double liquidThickness,
         double liquidRadius)
+    {
+        double columnRadius = liquidThickness / 2;
+        double shoulderOffset = Math.Sqrt(
+            Math.Max(0, (liquidRadius * liquidRadius) - (columnRadius * columnRadius)));
+        double shoulderX = bulbCenterX + shoulderOffset;
+        var geometry = new StreamGeometry();
+        using StreamGeometryContext geometryContext = geometry.Open();
+        geometryContext.BeginFigure(new Point(fillRight, centerY - columnRadius), true);
+        geometryContext.ArcTo(
+            new Point(fillRight, centerY + columnRadius),
+            new Size(columnRadius, columnRadius),
+            0,
+            false,
+            SweepDirection.Clockwise,
+            true);
+        geometryContext.LineTo(new Point(shoulderX, centerY + columnRadius), true);
+        geometryContext.ArcTo(
+            new Point(shoulderX, centerY - columnRadius),
+            new Size(liquidRadius, liquidRadius),
+            0,
+            true,
+            SweepDirection.Clockwise,
+            true);
+        geometryContext.LineTo(new Point(fillRight, centerY - columnRadius), true);
+        geometryContext.EndFigure(true);
+        return geometry;
+    }
+
+    protected virtual void DrawLiquid(
+        DrawingContext context,
+        Geometry liquidGeometry,
+        double axisCenter,
+        double bulbCenter,
+        double tubeEnd,
+        double liquidThickness,
+        double liquidRadius,
+        Orientation orientation)
     {
         if (LiquidBrushMappingMode == LiquidBrushMappingMode.FilledArea)
         {
@@ -360,11 +686,12 @@ public class Thermometer : Control
         }
 
         Geometry fullRangeGeometry = GetCachedFullRangeLiquidGeometry(
-            centerX,
-            bulbCenterY,
-            tubeTop,
+            axisCenter,
+            bulbCenter,
+            tubeEnd,
             liquidThickness,
-            liquidRadius);
+            liquidRadius,
+            orientation);
         using (context.PushGeometryClip(liquidGeometry))
         {
             context.DrawGeometry(LiquidBrush, null, fullRangeGeometry);
@@ -396,92 +723,66 @@ public class Thermometer : Control
     }
 
     private Geometry GetCachedLiquidGeometry(
-        double centerX,
-        double bulbCenterY,
-        double fillTop,
+        double axisCenter,
+        double bulbCenter,
+        double fillEnd,
         double liquidThickness,
-        double liquidRadius)
+        double liquidRadius,
+        Orientation orientation)
     {
         if (_cachedLiquidGeometry is null ||
-            _cachedLiquidCenterX != centerX ||
-            _cachedLiquidBulbCenterY != bulbCenterY ||
-            _cachedLiquidFillTop != fillTop ||
+            _cachedLiquidA != axisCenter ||
+            _cachedLiquidB != bulbCenter ||
+            _cachedLiquidFill != fillEnd ||
             _cachedLiquidThickness != liquidThickness ||
-            _cachedLiquidRadius != liquidRadius)
+            _cachedLiquidRadius != liquidRadius ||
+            _cachedLiquidOrientation != orientation)
         {
-            _cachedLiquidCenterX = centerX;
-            _cachedLiquidBulbCenterY = bulbCenterY;
-            _cachedLiquidFillTop = fillTop;
+            _cachedLiquidA = axisCenter;
+            _cachedLiquidB = bulbCenter;
+            _cachedLiquidFill = fillEnd;
             _cachedLiquidThickness = liquidThickness;
             _cachedLiquidRadius = liquidRadius;
-            _cachedLiquidGeometry = CreateLiquidGeometry(centerX, bulbCenterY, fillTop, liquidThickness, liquidRadius);
+            _cachedLiquidOrientation = orientation;
+            _cachedLiquidGeometry = orientation == Orientation.Vertical
+                ? CreateLiquidGeometryVertical(axisCenter, bulbCenter, fillEnd, liquidThickness, liquidRadius)
+                : CreateLiquidGeometryHorizontal(axisCenter, bulbCenter, fillEnd, liquidThickness, liquidRadius);
         }
 
         return _cachedLiquidGeometry;
     }
 
     private Geometry GetCachedFullRangeLiquidGeometry(
-        double centerX,
-        double bulbCenterY,
-        double tubeTop,
+        double axisCenter,
+        double bulbCenter,
+        double tubeEnd,
         double liquidThickness,
-        double liquidRadius)
+        double liquidRadius,
+        Orientation orientation)
     {
         if (_cachedFullRangeLiquidGeometry is null ||
-            _cachedFullCenterX != centerX ||
-            _cachedFullBulbCenterY != bulbCenterY ||
-            _cachedFullTubeTop != tubeTop ||
+            _cachedFullA != axisCenter ||
+            _cachedFullB != bulbCenter ||
+            _cachedFullC != tubeEnd ||
             _cachedFullLiquidThickness != liquidThickness ||
-            _cachedFullLiquidRadius != liquidRadius)
+            _cachedFullLiquidRadius != liquidRadius ||
+            _cachedFullOrientation != orientation)
         {
-            _cachedFullCenterX = centerX;
-            _cachedFullBulbCenterY = bulbCenterY;
-            _cachedFullTubeTop = tubeTop;
+            _cachedFullA = axisCenter;
+            _cachedFullB = bulbCenter;
+            _cachedFullC = tubeEnd;
             _cachedFullLiquidThickness = liquidThickness;
             _cachedFullLiquidRadius = liquidRadius;
-            _cachedFullRangeLiquidGeometry = CreateLiquidGeometry(centerX, bulbCenterY, tubeTop, liquidThickness, liquidRadius);
+            _cachedFullOrientation = orientation;
+            _cachedFullRangeLiquidGeometry = orientation == Orientation.Vertical
+                ? CreateLiquidGeometryVertical(axisCenter, bulbCenter, tubeEnd, liquidThickness, liquidRadius)
+                : CreateLiquidGeometryHorizontal(axisCenter, bulbCenter, tubeEnd, liquidThickness, liquidRadius);
         }
 
         return _cachedFullRangeLiquidGeometry;
     }
 
-    private void EnsureTicksGeometry(double startX, double tubeTop, double tubeBottom, double tickLength, int count)
-    {
-        if (_cachedTicksGeometry is not null &&
-            _cachedTicksStartX == startX &&
-            _cachedTicksTubeTop == tubeTop &&
-            _cachedTicksTubeBottom == tubeBottom &&
-            _cachedTicksLength == tickLength &&
-            _cachedTicksCount == count)
-        {
-            return;
-        }
-
-        _cachedTicksStartX = startX;
-        _cachedTicksTubeTop = tubeTop;
-        _cachedTicksTubeBottom = tubeBottom;
-        _cachedTicksLength = tickLength;
-        _cachedTicksCount = count;
-
-        var geometry = new StreamGeometry();
-        using (StreamGeometryContext gc = geometry.Open())
-        {
-            double span = tubeBottom - tubeTop;
-            for (int index = 0; index <= count; index++)
-            {
-                double progress = index / (double)count;
-                double y = tubeBottom - (progress * span);
-                double length = index == 0 || index == count ? tickLength : tickLength * 0.72;
-                gc.BeginFigure(new Point(startX, y), false);
-                gc.LineTo(new Point(startX + length, y));
-                gc.EndFigure(false);
-            }
-        }
-
-        _cachedTicksGeometry = geometry;
-    }
-
-    private void DrawTicks(
+    private void DrawTicksVertical(
         DrawingContext context,
         double centerX,
         double tubeTop,
@@ -496,10 +797,13 @@ public class Thermometer : Control
             return;
         }
 
-        double startX = centerX + (tubeThickness / 2) + tickGap;
+        double offset = (tubeThickness / 2) + tickGap;
+        bool drawRight = TickPlacement is ThermometerTickPlacement.RightOrBottom or ThermometerTickPlacement.Both;
+        bool drawLeft = TickPlacement is ThermometerTickPlacement.LeftOrTop or ThermometerTickPlacement.Both;
+
         if (ShowTicks)
         {
-            EnsureTicksGeometry(startX, tubeTop, tubeBottom, tickLength, count);
+            EnsureTicksGeometry(centerX, offset, tubeTop, tubeBottom, tickLength, count, Orientation.Vertical, TickPlacement);
             if (_cachedTicksGeometry is not null)
             {
                 context.DrawGeometry(null, GetTickPen(TickBrush, Math.Max(1, tubeThickness * 0.16)), _cachedTicksGeometry);
@@ -511,7 +815,9 @@ public class Thermometer : Control
             return;
         }
 
-        double labelX = startX + tickLength + Math.Max(0, TickLabelSpacing);
+        double spacing = Math.Max(0, TickLabelSpacing);
+        double rightLabelX = centerX + offset + tickLength + spacing;
+        double leftLabelEdgeX = centerX - offset - tickLength - spacing;
         double span = tubeBottom - tubeTop;
         for (int index = 0; index <= count; index++)
         {
@@ -524,8 +830,160 @@ public class Thermometer : Control
             double y = tubeBottom - (progress * span);
             double value = Minimum + (progress * (Maximum - Minimum));
             FormattedText label = GetTickLabel(index, value);
-            context.DrawText(label, new Point(labelX, y - (label.Height / 2)));
+            if (drawRight)
+            {
+                context.DrawText(label, new Point(rightLabelX, y - (label.Height / 2)));
+            }
+
+            if (drawLeft)
+            {
+                context.DrawText(label, new Point(leftLabelEdgeX - label.Width, y - (label.Height / 2)));
+            }
         }
+    }
+
+    private void DrawTicksHorizontal(
+        DrawingContext context,
+        double centerY,
+        double tubeLeft,
+        double tubeRight,
+        double tubeThickness,
+        double tickGap,
+        double tickLength)
+    {
+        int count = Math.Clamp(TickCount, 0, 100);
+        if ((!ShowTicks && !ShowTickLabels) || count == 0)
+        {
+            return;
+        }
+
+        double offset = (tubeThickness / 2) + tickGap;
+        bool drawBottom = TickPlacement is ThermometerTickPlacement.RightOrBottom or ThermometerTickPlacement.Both;
+        bool drawTop = TickPlacement is ThermometerTickPlacement.LeftOrTop or ThermometerTickPlacement.Both;
+
+        if (ShowTicks)
+        {
+            EnsureTicksGeometry(centerY, offset, tubeLeft, tubeRight, tickLength, count, Orientation.Horizontal, TickPlacement);
+            if (_cachedTicksGeometry is not null)
+            {
+                context.DrawGeometry(null, GetTickPen(TickBrush, Math.Max(1, tubeThickness * 0.16)), _cachedTicksGeometry);
+            }
+        }
+
+        if (!ShowTickLabels)
+        {
+            return;
+        }
+
+        double spacing = Math.Max(0, TickLabelSpacing);
+        double bottomLabelY = centerY + offset + tickLength + spacing;
+        double topLabelEdgeY = centerY - offset - tickLength - spacing;
+        double span = tubeRight - tubeLeft;
+        for (int index = 0; index <= count; index++)
+        {
+            if (!ShouldDrawTickLabel(index, count, TickLabelInterval))
+            {
+                continue;
+            }
+
+            double progress = index / (double)count;
+            double x = tubeLeft + (progress * span);
+            double value = Minimum + (progress * (Maximum - Minimum));
+            FormattedText label = GetTickLabel(index, value);
+            if (drawBottom)
+            {
+                context.DrawText(label, new Point(x - (label.Width / 2), bottomLabelY));
+            }
+
+            if (drawTop)
+            {
+                context.DrawText(label, new Point(x - (label.Width / 2), topLabelEdgeY - label.Height));
+            }
+        }
+    }
+
+    private void EnsureTicksGeometry(
+        double axisCenter,
+        double offset,
+        double startCoord,
+        double endCoord,
+        double tickLength,
+        int count,
+        Orientation orientation,
+        ThermometerTickPlacement placement)
+    {
+        if (_cachedTicksGeometry is not null &&
+            _cachedTicksKeyA == axisCenter &&
+            _cachedTicksKeyB == offset &&
+            _cachedTicksKeyC == startCoord &&
+            _cachedTicksKeyD == endCoord + tickLength &&
+            _cachedTicksCount == count &&
+            _cachedTicksOrientation == orientation &&
+            _cachedTicksPlacement == placement)
+        {
+            return;
+        }
+
+        _cachedTicksKeyA = axisCenter;
+        _cachedTicksKeyB = offset;
+        _cachedTicksKeyC = startCoord;
+        _cachedTicksKeyD = endCoord + tickLength;
+        _cachedTicksCount = count;
+        _cachedTicksOrientation = orientation;
+        _cachedTicksPlacement = placement;
+
+        bool drawPositiveSide = placement is ThermometerTickPlacement.RightOrBottom or ThermometerTickPlacement.Both;
+        bool drawNegativeSide = placement is ThermometerTickPlacement.LeftOrTop or ThermometerTickPlacement.Both;
+        var geometry = new StreamGeometry();
+        using (StreamGeometryContext gc = geometry.Open())
+        {
+            double span = endCoord - startCoord;
+            for (int index = 0; index <= count; index++)
+            {
+                double progress = index / (double)count;
+                double length = index == 0 || index == count ? tickLength : tickLength * 0.72;
+                if (orientation == Orientation.Vertical)
+                {
+                    double y = endCoord - (progress * span);
+                    if (drawPositiveSide)
+                    {
+                        double startX = axisCenter + offset;
+                        gc.BeginFigure(new Point(startX, y), false);
+                        gc.LineTo(new Point(startX + length, y));
+                        gc.EndFigure(false);
+                    }
+
+                    if (drawNegativeSide)
+                    {
+                        double startX = axisCenter - offset;
+                        gc.BeginFigure(new Point(startX, y), false);
+                        gc.LineTo(new Point(startX - length, y));
+                        gc.EndFigure(false);
+                    }
+                }
+                else
+                {
+                    double x = startCoord + (progress * span);
+                    if (drawPositiveSide)
+                    {
+                        double startY = axisCenter + offset;
+                        gc.BeginFigure(new Point(x, startY), false);
+                        gc.LineTo(new Point(x, startY + length));
+                        gc.EndFigure(false);
+                    }
+
+                    if (drawNegativeSide)
+                    {
+                        double startY = axisCenter - offset;
+                        gc.BeginFigure(new Point(x, startY), false);
+                        gc.LineTo(new Point(x, startY - length));
+                        gc.EndFigure(false);
+                    }
+                }
+            }
+        }
+
+        _cachedTicksGeometry = geometry;
     }
 
     private double MeasureTickLabelWidth()
@@ -551,6 +1009,7 @@ public class Thermometer : Control
 
         _tickLabelCache.Clear();
         _tickLabelCacheWidth = 0;
+        _tickLabelCacheHeight = 0;
         int count = Math.Clamp(TickCount, 0, 100);
         if (count == 0 || !double.IsFinite(Minimum) || !double.IsFinite(Maximum))
         {
@@ -570,6 +1029,7 @@ public class Thermometer : Control
             FormattedText label = CreateTickLabelText(FormatTickLabel(value));
             _tickLabelCache[index] = label;
             _tickLabelCacheWidth = Math.Max(_tickLabelCacheWidth, label.Width);
+            _tickLabelCacheHeight = Math.Max(_tickLabelCacheHeight, label.Height);
         }
 
         _tickLabelCacheValid = true;
@@ -586,7 +1046,6 @@ public class Thermometer : Control
             fontSize,
             TickLabelBrush);
     }
-
 }
 
 #pragma warning restore CS1591

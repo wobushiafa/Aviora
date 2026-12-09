@@ -225,4 +225,67 @@ public class DialGaugeTests
 
         Assert.False(at10.SequenceEqual(at90));
     }
+
+    private sealed class HookTrackingDialGauge : DialGauge
+    {
+        public bool ScaleDrawn { get; private set; }
+        public bool NeedleDrawn { get; private set; }
+        public bool PivotDrawn { get; private set; }
+
+        protected override void DrawScale(DrawingContext context, double centerX, double centerY, double radius, int tickCount)
+        {
+            ScaleDrawn = true;
+            base.DrawScale(context, centerX, centerY, radius, tickCount);
+        }
+
+        protected override void DrawNeedle(DrawingContext context, double centerX, double centerY, double radius)
+        {
+            NeedleDrawn = true;
+            base.DrawNeedle(context, centerX, centerY, radius);
+        }
+
+        protected override void DrawPivot(DrawingContext context, double centerX, double centerY, double radius)
+        {
+            PivotDrawn = true;
+            base.DrawPivot(context, centerX, centerY, radius);
+        }
+    }
+
+    [AvaloniaFact]
+    public void DialGauge_inherits_RangeBase_supports_zones_custom_angles_content_and_virtual_hooks()
+    {
+        var gauge = new HookTrackingDialGauge
+        {
+            Minimum = 0,
+            Maximum = 100,
+            Value = 65,
+            StartAngle = -30,
+            SweepAngle = 240,
+            ActiveArcBrush = Brushes.Teal,
+            Content = new TextBlock { Text = "65%" },
+        };
+        gauge.Zones.Add(new GaugeZone { From = 0, To = 50, Brush = Brushes.Green, Thickness = 5 });
+        gauge.Zones.Add(new GaugeZone { From = 50, To = 100, Brush = Brushes.Red, Thickness = 5, Opacity = 0.8 });
+
+        Assert.IsAssignableFrom<Avalonia.Controls.Primitives.RangeBase>(gauge);
+        bool valueChangedFired = false;
+        gauge.ValueChanged += (_, _) => valueChangedFired = true;
+        gauge.Value = 75;
+        Assert.True(valueChangedFired);
+
+        var window = new Window { Width = 280, Height = 220, Content = gauge };
+        try
+        {
+            window.Show();
+            using var target = new RenderTargetBitmap(new PixelSize(240, 180));
+            target.Render(gauge);
+            Assert.True(gauge.ScaleDrawn);
+            Assert.True(gauge.NeedleDrawn);
+            Assert.True(gauge.PivotDrawn);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
 }

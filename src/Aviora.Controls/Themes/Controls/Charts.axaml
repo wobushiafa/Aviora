@@ -1,0 +1,53 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:controls="https://github.com/wobushiafa/Aviora">
+  <ControlTheme x:Key="{x:Type controls:CartesianChart}"
+                TargetType="controls:CartesianChart">
+    <Setter Property="GridLineBrush" Value="{DynamicResource AvioraBorderBrush}" />
+    <Setter Property="AxisLineBrush" Value="{DynamicResource AvioraBorderBrush}" />
+    <Setter Property="XAxisTextBrush" Value="{DynamicResource AvioraTextMutedBrush}" />
+    <Setter Property="YAxisTextBrush" Value="{DynamicResource AvioraTextMutedBrush}" />
+    <Setter Property="EmptyTextBrush" Value="{DynamicResource AvioraTextMutedBrush}" />
+    <Setter Property="LegendTextBrush" Value="{DynamicResource AvioraTextBrush}" />
+    <Setter Property="CrosshairBrush" Value="{DynamicResource AvioraMutedBrush}" />
+    <Setter Property="ToolTipBackground" Value="{DynamicResource AvioraSurfaceRaisedBrush}" />
+    <Setter Property="ToolTipTextBrush" Value="{DynamicResource AvioraTextBrush}" />
+    <Setter Property="ToolTipBorderBrush" Value="{DynamicResource AvioraBorderBrush}" />
+    <Setter Property="ToolTipBorderThickness" Value="1" />
+  </ControlTheme>
+
+  <ControlTheme x:Key="{x:Type controls:ColumnChart}"
+                TargetType="controls:ColumnChart">
+    <Setter Property="DefaultBrush" Value="{DynamicResource AvioraAccentBrush}" />
+    <Setter Property="SelectionStrokeBrush" Value="{DynamicResource AvioraAccentStrongBrush}" />
+    <Setter Property="GridLineBrush" Value="{DynamicResource AvioraBorderBrush}" />
+    <Setter Property="AxisLineBrush" Value="{DynamicResource AvioraBorderBrush}" />
+    <Setter Property="XAxisTextBrush" Value="{DynamicResource AvioraTextMutedBrush}" />
+    <Setter Property="YAxisTextBrush" Value="{DynamicResource AvioraTextMutedBrush}" />
+    <Setter Property="EmptyTextBrush" Value="{DynamicResource AvioraTextMutedBrush}" />
+    <Setter Property="LegendTextBrush" Value="{DynamicResource AvioraTextBrush}" />
+    <Setter Property="CrosshairBrush" Value="{DynamicResource AvioraMutedBrush}" />
+    <Setter Property="ToolTipBackground" Value="{DynamicResource AvioraSurfaceRaisedBrush}" />
+    <Setter Property="ToolTipTextBrush" Value="{DynamicResource AvioraTextBrush}" />
+    <Setter Property="ToolTipBorderBrush" Value="{DynamicResource AvioraBorderBrush}" />
+    <Setter Property="ToolTipBorderThickness" Value="1" />
+  </ControlTheme>
+
+  <ControlTheme x:Key="{x:Type controls:LineChart}"
+                TargetType="controls:LineChart">
+    <Setter Property="LineBrush" Value="{DynamicResource AvioraAccentBrush}" />
+    <Setter Property="PointBrush" Value="{DynamicResource AvioraAccentStrongBrush}" />
+    <Setter Property="AreaFillBrush" Value="{DynamicResource AvioraSubtleBrush}" />
+    <Setter Property="GridLineBrush" Value="{DynamicResource AvioraBorderBrush}" />
+    <Setter Property="AxisLineBrush" Value="{DynamicResource AvioraBorderBrush}" />
+    <Setter Property="XAxisTextBrush" Value="{DynamicResource AvioraTextMutedBrush}" />
+    <Setter Property="YAxisTextBrush" Value="{DynamicResource AvioraTextMutedBrush}" />
+    <Setter Property="EmptyTextBrush" Value="{DynamicResource AvioraTextMutedBrush}" />
+    <Setter Property="LegendTextBrush" Value="{DynamicResource AvioraTextBrush}" />
+    <Setter Property="CrosshairBrush" Value="{DynamicResource AvioraMutedBrush}" />
+    <Setter Property="ToolTipBackground" Value="{DynamicResource AvioraSurfaceRaisedBrush}" />
+    <Setter Property="ToolTipTextBrush" Value="{DynamicResource AvioraTextBrush}" />
+    <Setter Property="ToolTipBorderBrush" Value="{DynamicResource AvioraBorderBrush}" />
+    <Setter Property="ToolTipBorderThickness" Value="1" />
+  </ControlTheme>
+</ResourceDictionary>

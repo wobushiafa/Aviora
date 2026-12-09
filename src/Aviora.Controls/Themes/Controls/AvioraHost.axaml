@@ -1,0 +1,38 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:controls="https://github.com/wobushiafa/Aviora">
+  <ControlTheme x:Key="{x:Type controls:AvioraHost}"
+                TargetType="controls:AvioraHost">
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    <Setter Property="VerticalContentAlignment" Value="Stretch" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <controls:ToastHost Name="PART_ToastHost"
+                            HorizontalContentAlignment="Stretch"
+                            VerticalContentAlignment="Stretch">
+          <controls:LoadingOverlay Name="PART_LoadingOverlay"
+                                   HorizontalContentAlignment="Stretch"
+                                   VerticalContentAlignment="Stretch">
+            <controls:Dialog Name="PART_Dialog"
+                             HorizontalContentAlignment="Stretch"
+                             VerticalContentAlignment="Stretch">
+              <controls:Drawer Name="PART_Drawer"
+                               HorizontalContentAlignment="Stretch"
+                               VerticalContentAlignment="Stretch">
+                <controls:HeroHost Name="PART_HeroHost"
+                                   HorizontalContentAlignment="Stretch"
+                                   VerticalContentAlignment="Stretch">
+                  <ContentPresenter Name="PART_ContentPresenter"
+                                    Content="{TemplateBinding Content}"
+                                    ContentTemplate="{TemplateBinding ContentTemplate}"
+                                    HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                    VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
+                </controls:HeroHost>
+              </controls:Drawer>
+            </controls:Dialog>
+          </controls:LoadingOverlay>
+        </controls:ToastHost>
+      </ControlTemplate>
+    </Setter>
+  </ControlTheme>
+</ResourceDictionary>

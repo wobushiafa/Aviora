@@ -1,5 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Metadata;
+using Avalonia.Controls.Presenters;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.VisualTree;
@@ -9,8 +11,12 @@ namespace Aviora.Controls;
 /// <summary>
 /// Displays an animated loading indicator with built-in visuals or custom content.
 /// </summary>
+[TemplatePart(ContentPresenterPartName, typeof(ContentPresenter))]
+[PseudoClasses(":active", ":inactive")]
 public class Loading : ContentControl
 {
+    /// <summary>The name of the optional content presenter template part.</summary>
+    public const string ContentPresenterPartName = "PART_ContentPresenter";
     /// <summary>Defines the <see cref="IndicatorStyle"/> property.</summary>
     public static readonly StyledProperty<LoadingIndicatorStyle> IndicatorStyleProperty =
         AvaloniaProperty.Register<Loading, LoadingIndicatorStyle>(nameof(IndicatorStyle));
@@ -71,13 +77,30 @@ public class Loading : ContentControl
             AnimationDurationProperty,
             IsActiveProperty,
             ContentProperty);
-        IsActiveProperty.Changed.AddClassHandler<Loading>((loading, _) => loading.OnAnimationStateChanged());
+        IsActiveProperty.Changed.AddClassHandler<Loading>((loading, _) =>
+        {
+            loading.UpdatePseudoClasses();
+            loading.OnAnimationStateChanged();
+        });
         IsVisibleProperty.Changed.AddClassHandler<Loading>((loading, _) => loading.RequestAnimationFrame());
         OpacityProperty.Changed.AddClassHandler<Loading>((loading, _) => loading.RequestAnimationFrame());
         BoundsProperty.Changed.AddClassHandler<Loading>((loading, _) => loading.RequestAnimationFrame());
         IndicatorBrushProperty.Changed.AddClassHandler<Loading>((loading, _) => loading.RequestAnimationFrame());
         AnimationDurationProperty.Changed.AddClassHandler<Loading>((loading, _) => loading.RequestAnimationFrame());
         ContentProperty.Changed.AddClassHandler<Loading>((loading, _) => loading.OnAnimationStateChanged());
+    }
+
+    /// <summary>Initializes a new <see cref="Loading"/> indicator.</summary>
+    public Loading()
+    {
+        UpdatePseudoClasses();
+    }
+
+    private void UpdatePseudoClasses()
+    {
+        bool active = IsActive;
+        PseudoClasses.Set(":active", active);
+        PseudoClasses.Set(":inactive", !active);
     }
 
     /// <summary>Gets or sets the built-in indicator visual.</summary>
@@ -152,7 +175,16 @@ public class Loading : ContentControl
         }
 
         double progress = GetAnimationProgress();
-        switch (IndicatorStyle)
+        DrawIndicator(context, IndicatorStyle, progress);
+    }
+
+    /// <summary>
+    /// Draws the built-in loading indicator for the given <paramref name="style"/> and cycle <paramref name="progress"/>.
+    /// Override to customize or replace built-in indicator rendering.
+    /// </summary>
+    protected virtual void DrawIndicator(DrawingContext context, LoadingIndicatorStyle style, double progress)
+    {
+        switch (style)
         {
             case LoadingIndicatorStyle.Ring:
                 DrawRing(context, progress);

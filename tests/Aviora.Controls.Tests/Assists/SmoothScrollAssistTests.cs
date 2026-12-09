@@ -573,6 +573,40 @@ public class SmoothScrollAssistTests
         });
     }
 
+    [AvaloniaFact]
+    public async Task Container_level_smooth_scroll_options_inherit_to_descendant_scrollers()
+    {
+        Action<TimeSpan>? pendingFrame = null;
+        var scroller = CreateScrollViewer(callback =>
+        {
+            pendingFrame = callback;
+            return true;
+        });
+        SmoothScrollAssist.SetIsEnabled(scroller, true);
+
+        var container = new Border
+        {
+            Child = scroller,
+        };
+        SmoothScrollAssist.SetStepSize(container, 140.0);
+        SmoothScrollAssist.SetInitialStepFactor(container, 0.5);
+
+        await RunInWindowAsync(container, async window =>
+        {
+            Point point = scroller.TranslatePoint(new Point(40, 40), window)!.Value;
+            window.MouseMove(point, RawInputModifiers.None);
+            window.MouseWheel(point, new Vector(0, -1), RawInputModifiers.None);
+            AdvanceExponentialFrames(ref pendingFrame);
+            Assert.Equal(140.0, scroller.Offset.Y, 2);
+
+            SmoothScrollAssist.SetStepSize(container, 60.0);
+            window.MouseWheel(point, new Vector(0, -1), RawInputModifiers.None);
+            AdvanceExponentialFrames(ref pendingFrame);
+            Assert.Equal(200.0, scroller.Offset.Y, 2);
+            await Task.CompletedTask;
+        });
+    }
+
     private static ScrollViewer CreateScrollViewer(
         Func<Action<TimeSpan>, bool>? scheduler,
         double width = 200,

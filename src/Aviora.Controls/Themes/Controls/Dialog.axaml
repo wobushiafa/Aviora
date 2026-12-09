@@ -1,0 +1,61 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:controls="https://github.com/wobushiafa/Aviora">
+  <ControlTheme x:Key="{x:Type controls:Dialog}"
+                TargetType="controls:Dialog">
+    <Setter Property="SurfaceBackground" Value="{DynamicResource AvioraSurfaceBrush}" />
+    <Setter Property="OverlayBrush" Value="{DynamicResource AvioraOverlayBrush}" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    <Setter Property="VerticalContentAlignment" Value="Stretch" />
+    <Setter Property="Focusable" Value="True" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Panel ClipToBounds="True">
+          <ContentPresenter Name="PART_ContentPresenter"
+                            Content="{TemplateBinding Content}"
+                            ContentTemplate="{TemplateBinding ContentTemplate}"
+                            HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                            VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
+
+          <Border Name="PART_DialogOverlay"
+                  Background="{TemplateBinding OverlayBrush}"
+                  Cursor="Arrow"
+                  IsVisible="False"
+                  Opacity="0"
+                  AutomationProperties.Name="{TemplateBinding CloseOverlayAutomationName}" />
+
+          <Border Name="PART_DialogSurface"
+                  Margin="{TemplateBinding SurfaceMargin}"
+                  Width="{TemplateBinding DialogWidth}"
+                  Height="{TemplateBinding DialogHeight}"
+                  MinWidth="{TemplateBinding MinDialogWidth}"
+                  MaxWidth="{TemplateBinding MaxDialogWidth}"
+                  MinHeight="{TemplateBinding MinDialogHeight}"
+                  MaxHeight="{TemplateBinding MaxDialogHeight}"
+                  HorizontalAlignment="{TemplateBinding HorizontalDialogAlignment}"
+                  VerticalAlignment="{TemplateBinding VerticalDialogAlignment}"
+                  Background="{TemplateBinding SurfaceBackground}"
+                  BorderBrush="{TemplateBinding SurfaceBorderBrush}"
+                  BorderThickness="{TemplateBinding SurfaceBorderThickness}"
+                  BoxShadow="{TemplateBinding SurfaceBoxShadow}"
+                  CornerRadius="{TemplateBinding SurfaceCornerRadius}"
+                  AutomationProperties.Name="{TemplateBinding Title}"
+                  AutomationProperties.HelpText="{TemplateBinding Description}"
+                  IsHitTestVisible="False"
+                  IsVisible="False"
+                  KeyboardNavigation.TabNavigation="Cycle"
+                  Opacity="0">
+            <ContentControl Name="PART_DialogPresenter"
+                            Padding="{TemplateBinding SurfacePadding}"
+                            Content="{TemplateBinding DialogContent}"
+                            ContentTemplate="{TemplateBinding DialogContentTemplate}"
+                            HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                            VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
+          </Border>
+
+          <Panel Name="PART_DialogLayerHost" />
+        </Panel>
+      </ControlTemplate>
+    </Setter>
+  </ControlTheme>
+</ResourceDictionary>

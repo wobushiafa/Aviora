@@ -1,21 +1,33 @@
 using System.Diagnostics;
 using Avalonia;
+using Avalonia.Animation.Easings;
 using Avalonia.Controls;
+using Avalonia.Controls.Metadata;
+using Avalonia.Controls.Presenters;
+using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Data;
+using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.Immutable;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Aviora.Controls.Internal;
+using Aviora.Controls.Presentation;
 using Aviora.Presentation.Loadings;
 
 namespace Aviora.Controls;
 
 /// <summary>Hosts page content and presents a service-controlled loading overlay above it.</summary>
+[TemplatePart(OverlayPartName, typeof(Border))]
+[TemplatePart(ContentPresenterPartName, typeof(ContentPresenter))]
+[PseudoClasses(":open")]
 public class LoadingOverlay : ContentControl, ILoadingHost
 {
     /// <summary>The default identifier used to match service requests to a host.</summary>
     public const string DefaultHostId = LoadingHost.DefaultId;
+    internal const string OverlayPartName = "PART_Overlay";
+    internal const string ContentPresenterPartName = "PART_ContentPresenter";
 
     /// <summary>Defines the <see cref="IsOpen"/> property.</summary>
     public static readonly StyledProperty<bool> IsOpenProperty =
@@ -39,6 +51,10 @@ public class LoadingOverlay : ContentControl, ILoadingHost
             nameof(HostId),
             DefaultHostId,
             validate: value => !string.IsNullOrWhiteSpace(value));
+
+    /// <summary>Defines the <see cref="IsOverlayVisible"/> property.</summary>
+    public static readonly StyledProperty<bool> IsOverlayVisibleProperty =
+        AvaloniaProperty.Register<LoadingOverlay, bool>(nameof(IsOverlayVisible), true);
 
     /// <summary>Defines the <see cref="OverlayBrush"/> property.</summary>
     public static readonly StyledProperty<IBrush?> OverlayBrushProperty =
@@ -77,6 +93,25 @@ public class LoadingOverlay : ContentControl, ILoadingHost
     [Obsolete("Use IndicatorAnimationDurationProperty instead.")]
     public static readonly StyledProperty<TimeSpan> AnimationDurationProperty = IndicatorAnimationDurationProperty;
 
+    /// <summary>Defines the <see cref="IsAnimationEnabled"/> property.</summary>
+    public static readonly StyledProperty<bool> IsAnimationEnabledProperty =
+        AvaloniaProperty.Register<LoadingOverlay, bool>(nameof(IsAnimationEnabled), true);
+
+    /// <summary>Defines the <see cref="OverlayAnimationDuration"/> property.</summary>
+    public static readonly StyledProperty<TimeSpan> OverlayAnimationDurationProperty =
+        AvaloniaProperty.Register<LoadingOverlay, TimeSpan>(
+            nameof(OverlayAnimationDuration),
+            TimeSpan.FromMilliseconds(160),
+            validate: value => value >= TimeSpan.Zero);
+
+    /// <summary>Defines the <see cref="OverlayAnimationEasing"/> property.</summary>
+    public static readonly StyledProperty<Easing> OverlayAnimationEasingProperty =
+        AvaloniaProperty.Register<LoadingOverlay, Easing>(nameof(OverlayAnimationEasing), new CubicEaseOut());
+
+    /// <summary>Defines the <see cref="OverlayTransition"/> property.</summary>
+    public static readonly StyledProperty<IOverlayTransition?> OverlayTransitionProperty =
+        AvaloniaProperty.Register<LoadingOverlay, IOverlayTransition?>(nameof(OverlayTransition));
+
     /// <summary>Defines the <see cref="ShowDelay"/> property.</summary>
     public static readonly StyledProperty<TimeSpan> ShowDelayProperty =
         AvaloniaProperty.Register<LoadingOverlay, TimeSpan>(
@@ -98,19 +133,37 @@ public class LoadingOverlay : ContentControl, ILoadingHost
             TimeSpan.Zero,
             validate: value => value >= TimeSpan.Zero);
 
+    private Border? _overlay;
+    private ContentPresenter? _contentPresenter;
+    private IOverlayTransition? _activeCustomTransition;
+    private bool _isBackgroundTabNavigationSuppressed;
+    private KeyboardNavigationMode _savedBackgroundTabNavigation;
     private ILoadingHostService? _attachedService;
     private string? _attachedHostId;
+    private HostOptions? _hostOptions;
+    private TimeSpan? _activeMinimumShowDuration;
+    private TimeSpan? _activeCloseDelay;
     private IDisposable? _showTimer;
     private IDisposable? _closeTimer;
+    private IDisposable? _fadeTimer;
     private bool _hasPresentations;
     private long _openedTimestamp;
     private int _transitionVersion;
+    private int _visualVersion;
+    private bool _isOverlayCompositionActive;
+    private float _overlayFromOpacity;
+    private float _overlayToOpacity;
+    private long _overlayAnimStartTimestamp;
+    private TimeSpan _overlayAnimDuration;
+    private Easing? _overlayAnimEasing;
 
     static LoadingOverlay()
     {
         ServiceProperty.Changed.AddClassHandler<LoadingOverlay>((overlay, _) => overlay.UpdateServiceRegistration());
         HostIdProperty.Changed.AddClassHandler<LoadingOverlay>((overlay, _) => overlay.UpdateServiceRegistration());
         IsOpenProperty.Changed.AddClassHandler<LoadingOverlay>((overlay, args) => overlay.OnIsOpenChanged(args));
+        IsOverlayVisibleProperty.Changed.AddClassHandler<LoadingOverlay>((overlay, _) => overlay.ApplyOverlayBackdropVisibility());
+        OverlayTransitionProperty.Changed.AddClassHandler<LoadingOverlay>((overlay, _) => overlay.CancelActiveCustomTransition());
     }
 
     /// <summary>Gets or sets whether the overlay is visible.</summary>
@@ -131,6 +184,13 @@ public class LoadingOverlay : ContentControl, ILoadingHost
 
     /// <summary>Gets or sets the identifier used to route loading requests.</summary>
     public string HostId { get => GetValue(HostIdProperty); set => SetValue(HostIdProperty, value); }
+
+    /// <summary>Gets or sets whether the dimming backdrop brush is painted behind the indicator.</summary>
+    public bool IsOverlayVisible
+    {
+        get => GetValue(IsOverlayVisibleProperty);
+        set => SetValue(IsOverlayVisibleProperty, value);
+    }
 
     /// <summary>Gets or sets the brush that blocks and dims the hosted page.</summary>
     public IBrush? OverlayBrush { get => GetValue(OverlayBrushProperty); set => SetValue(OverlayBrushProperty, value); }
@@ -169,6 +229,34 @@ public class LoadingOverlay : ContentControl, ILoadingHost
         set => IndicatorAnimationDuration = value;
     }
 
+    /// <summary>Gets or sets whether overlay fade transitions are enabled.</summary>
+    public bool IsAnimationEnabled
+    {
+        get => GetValue(IsAnimationEnabledProperty);
+        set => SetValue(IsAnimationEnabledProperty, value);
+    }
+
+    /// <summary>Gets or sets the duration of the overlay fade transition.</summary>
+    public TimeSpan OverlayAnimationDuration
+    {
+        get => GetValue(OverlayAnimationDurationProperty);
+        set => SetValue(OverlayAnimationDurationProperty, value);
+    }
+
+    /// <summary>Gets or sets the easing curve used by the overlay fade transition.</summary>
+    public Easing OverlayAnimationEasing
+    {
+        get => GetValue(OverlayAnimationEasingProperty);
+        set => SetValue(OverlayAnimationEasingProperty, value);
+    }
+
+    /// <summary>Gets or sets an optional custom enter/exit transition strategy.</summary>
+    public IOverlayTransition? OverlayTransition
+    {
+        get => GetValue(OverlayTransitionProperty);
+        set => SetValue(OverlayTransitionProperty, value);
+    }
+
     /// <summary>Gets or sets how long a service request must remain active before the overlay opens.</summary>
     public TimeSpan ShowDelay { get => GetValue(ShowDelayProperty); set => SetValue(ShowDelayProperty, value); }
 
@@ -182,6 +270,18 @@ public class LoadingOverlay : ContentControl, ILoadingHost
     /// <summary>Gets or sets how long the overlay remains visible after the final presentation closes.</summary>
     public TimeSpan CloseDelay { get => GetValue(CloseDelayProperty); set => SetValue(CloseDelayProperty, value); }
 
+    /// <summary>Occurs when the overlay begins opening.</summary>
+    public event EventHandler? Opening;
+
+    /// <summary>Occurs after the overlay has entered the open state.</summary>
+    public event EventHandler? Opened;
+
+    /// <summary>Occurs when the overlay begins closing.</summary>
+    public event EventHandler? Closing;
+
+    /// <summary>Occurs after the overlay has finished closing.</summary>
+    public event EventHandler? Closed;
+
     /// <inheritdoc />
     public void Synchronize(IReadOnlyList<LoadingPresentation> presentations)
     {
@@ -191,7 +291,12 @@ public class LoadingOverlay : ContentControl, ILoadingHost
         if (_hasPresentations)
         {
             CancelCloseTimer();
-            SetCurrentValue(LoadingContentProperty, presentations[^1].Request.Content);
+            LoadingPresentation latest = presentations[^1];
+            CaptureHostOptionsIfNeeded();
+            ApplyRequestOverrides(latest.Request.Options);
+            SetCurrentValue(LoadingContentProperty, latest.Content);
+
+            TimeSpan effectiveShowDelay = latest.Request.Options?.ShowDelay ?? _hostOptions?.ShowDelay ?? ShowDelay;
             if (IsOpen)
             {
                 CancelShowTimer();
@@ -199,7 +304,7 @@ public class LoadingOverlay : ContentControl, ILoadingHost
                 return;
             }
 
-            if (ShowDelay == TimeSpan.Zero)
+            if (effectiveShowDelay == TimeSpan.Zero)
             {
                 CancelShowTimer();
                 int version = ++_transitionVersion;
@@ -216,7 +321,7 @@ public class LoadingOverlay : ContentControl, ILoadingHost
                     }
 
                     Open(version);
-                }, ShowDelay, DispatcherPriority.Normal);
+                }, effectiveShowDelay, DispatcherPriority.Normal);
             }
 
             return;
@@ -228,13 +333,16 @@ public class LoadingOverlay : ContentControl, ILoadingHost
         {
             CancelCloseTimer();
             SetCurrentValue(LoadingContentProperty, null);
+            RestoreHostOptions();
             return;
         }
 
         CancelCloseTimer();
         TimeSpan elapsed = Stopwatch.GetElapsedTime(_openedTimestamp);
-        TimeSpan minimumDurationRemaining = MinimumShowDuration - elapsed;
-        TimeSpan remaining = CloseDelay > minimumDurationRemaining ? CloseDelay : minimumDurationRemaining;
+        TimeSpan effectiveMinimum = _activeMinimumShowDuration ?? _hostOptions?.MinimumShowDuration ?? MinimumShowDuration;
+        TimeSpan effectiveCloseDelay = _activeCloseDelay ?? _hostOptions?.CloseDelay ?? CloseDelay;
+        TimeSpan minimumDurationRemaining = effectiveMinimum - elapsed;
+        TimeSpan remaining = effectiveCloseDelay > minimumDurationRemaining ? effectiveCloseDelay : minimumDurationRemaining;
         if (remaining <= TimeSpan.Zero)
         {
             Close(closeVersion);
@@ -254,6 +362,63 @@ public class LoadingOverlay : ContentControl, ILoadingHost
     }
 
     /// <inheritdoc />
+    protected override Type StyleKeyOverride => typeof(LoadingOverlay);
+
+    /// <summary>Raises the <see cref="Opening"/> event.</summary>
+    protected virtual void OnOpening() => Opening?.Invoke(this, EventArgs.Empty);
+
+    /// <summary>Raises the <see cref="Opened"/> event.</summary>
+    protected virtual void OnOpened() => Opened?.Invoke(this, EventArgs.Empty);
+
+    /// <summary>Raises the <see cref="Closing"/> event.</summary>
+    protected virtual void OnClosing() => Closing?.Invoke(this, EventArgs.Empty);
+
+    /// <summary>Raises the <see cref="Closed"/> event.</summary>
+    protected virtual void OnClosed() => Closed?.Invoke(this, EventArgs.Empty);
+
+    /// <inheritdoc />
+    protected override void OnApplyTemplate(TemplateAppliedEventArgs e)
+    {
+        CancelFadeTimer();
+        CancelActiveCustomTransition();
+        StopOverlayComposition();
+        RestoreBackgroundTabNavigation();
+
+        base.OnApplyTemplate(e);
+
+        _overlay = e.NameScope.Find<Border>(OverlayPartName);
+        _contentPresenter = e.NameScope.Find<ContentPresenter>(ContentPresenterPartName)
+            ?? this.GetTemplateDescendants().OfType<ContentPresenter>().FirstOrDefault();
+
+        ApplyOverlayBackdropVisibility();
+
+        if (_overlay is not null)
+        {
+            _overlay.IsVisible = IsOpen;
+            _overlay.IsHitTestVisible = IsOpen;
+            if (OverlayTransition is null)
+            {
+                _overlay.Opacity = IsOpen ? 1.0 : 0.0;
+            }
+        }
+
+        if (IsOpen)
+        {
+            SuppressBackgroundTabNavigation();
+        }
+    }
+
+    /// <inheritdoc />
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        if (!e.Handled && IsOpen && e.Key == Key.Tab)
+        {
+            e.Handled = true;
+        }
+    }
+
+    /// <inheritdoc />
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
@@ -265,6 +430,11 @@ public class LoadingOverlay : ContentControl, ILoadingHost
     {
         CancelShowTimer();
         CancelCloseTimer();
+        CancelFadeTimer();
+        CancelActiveCustomTransition();
+        StopOverlayComposition();
+        RestoreBackgroundTabNavigation();
+
         ILoadingHostService? attachedService = _attachedService;
         string? attachedHostId = _attachedHostId;
         _attachedService = null;
@@ -276,8 +446,10 @@ public class LoadingOverlay : ContentControl, ILoadingHost
 
         _hasPresentations = false;
         _transitionVersion++;
+        _visualVersion++;
         SetCurrentValue(IsOpenProperty, false);
         SetCurrentValue(LoadingContentProperty, null);
+        RestoreHostOptions();
         base.OnDetachedFromVisualTree(e);
     }
 
@@ -291,6 +463,12 @@ public class LoadingOverlay : ContentControl, ILoadingHost
     {
         _closeTimer?.Dispose();
         _closeTimer = null;
+    }
+
+    private void CancelFadeTimer()
+    {
+        _fadeTimer?.Dispose();
+        _fadeTimer = null;
     }
 
     private void UpdateServiceRegistration()
@@ -352,18 +530,388 @@ public class LoadingOverlay : ContentControl, ILoadingHost
 
         SetCurrentValue(IsOpenProperty, false);
         SetCurrentValue(LoadingContentProperty, null);
+        RestoreHostOptions();
     }
 
     private void OnIsOpenChanged(AvaloniaPropertyChangedEventArgs args)
     {
-        if (args.GetNewValue<bool>())
+        bool isOpen = args.GetNewValue<bool>();
+        PseudoClasses.Set(":open", isOpen);
+        int visualVersion = ++_visualVersion;
+        CancelFadeTimer();
+        CancelActiveCustomTransition();
+
+        if (isOpen)
         {
             CancelShowTimer();
             _openedTimestamp = Stopwatch.GetTimestamp();
+            SuppressBackgroundTabNavigation();
+            OnOpening();
+            if (!IsOpen || visualVersion != _visualVersion)
+            {
+                return;
+            }
+
+            BeginOpenVisual(visualVersion);
         }
         else
         {
             CancelCloseTimer();
+            OnClosing();
+            if (IsOpen || visualVersion != _visualVersion)
+            {
+                return;
+            }
+
+            BeginCloseVisual(visualVersion);
         }
     }
+
+    private void BeginOpenVisual(int visualVersion)
+    {
+        if (OverlayTransition is { } customTransition)
+        {
+            if (_overlay is not null)
+            {
+                _overlay.IsVisible = true;
+                _overlay.IsHitTestVisible = true;
+            }
+
+            Visual? surface = _overlay?.Child;
+            customTransition.PrepareOpen(this, _overlay, surface);
+            if (!IsAnimationEnabled)
+            {
+                OnOpened();
+                return;
+            }
+
+            _activeCustomTransition = customTransition;
+            TimeSpan customDuration = customTransition.GetOpenDuration(this);
+            if (customDuration <= TimeSpan.Zero)
+            {
+                customTransition.RunOpen(this, _overlay, surface, () => OnCustomOpenCompleted(visualVersion, customTransition));
+                return;
+            }
+
+            PresentationFrameScheduler.ScheduleAfterFirstFrame(this, () =>
+            {
+                if (!IsOpen || visualVersion != _visualVersion)
+                {
+                    return;
+                }
+
+                customTransition.RunOpen(this, _overlay, _overlay?.Child, () => OnCustomOpenCompleted(visualVersion, customTransition));
+            });
+            return;
+        }
+
+        if (_overlay is null)
+        {
+            OnOpened();
+            return;
+        }
+
+        _overlay.IsVisible = true;
+        _overlay.IsHitTestVisible = true;
+
+        TimeSpan duration = IsAnimationEnabled ? OverlayAnimationDuration : TimeSpan.Zero;
+        if (duration <= TimeSpan.Zero)
+        {
+            StopOverlayComposition(1.0f);
+            OverlayCompositionAnimator.SetOpacityWithoutTransition(_overlay, 1.0);
+            OnOpened();
+            return;
+        }
+
+        float fromOpacity = GetCurrentOverlayOpacity();
+        if (Math.Abs(1.0f - fromOpacity) <= 0.001f)
+        {
+            StopOverlayComposition(1.0f);
+            OverlayCompositionAnimator.SetOpacityWithoutTransition(_overlay, 1.0);
+            OnOpened();
+            return;
+        }
+
+        if (OverlayCompositionAnimator.TryAnimateOpacity(_overlay, fromOpacity, 1.0f, duration, OverlayAnimationEasing))
+        {
+            _isOverlayCompositionActive = true;
+            _overlayFromOpacity = fromOpacity;
+            _overlayToOpacity = 1.0f;
+            _overlayAnimStartTimestamp = Stopwatch.GetTimestamp();
+            _overlayAnimDuration = duration;
+            _overlayAnimEasing = OverlayAnimationEasing;
+            _fadeTimer = DispatcherTimer.RunOnce(() =>
+            {
+                if (visualVersion != _visualVersion)
+                {
+                    return;
+                }
+
+                _fadeTimer = null;
+                StopOverlayComposition(1.0f);
+                if (_overlay is not null)
+                {
+                    OverlayCompositionAnimator.SetOpacityWithoutTransition(_overlay, 1.0);
+                }
+
+                if (IsOpen)
+                {
+                    OnOpened();
+                }
+            }, duration, DispatcherPriority.Render);
+            return;
+        }
+
+        StopOverlayComposition(1.0f);
+        OverlayCompositionAnimator.SetOpacityWithoutTransition(_overlay, 1.0);
+        OnOpened();
+    }
+
+    private void BeginCloseVisual(int visualVersion)
+    {
+        if (OverlayTransition is { } customTransition)
+        {
+            if (_overlay is not null)
+            {
+                _overlay.IsHitTestVisible = false;
+            }
+
+            if (!IsAnimationEnabled || _overlay is null)
+            {
+                if (_overlay is not null)
+                {
+                    _overlay.IsVisible = false;
+                }
+
+                RestoreBackgroundTabNavigation();
+                OnClosed();
+                return;
+            }
+
+            _activeCustomTransition = customTransition;
+            customTransition.RunClose(
+                this,
+                _overlay,
+                _overlay.Child,
+                () => OnCustomCloseCompleted(visualVersion, customTransition));
+            return;
+        }
+
+        if (_overlay is null)
+        {
+            RestoreBackgroundTabNavigation();
+            OnClosed();
+            return;
+        }
+
+        _overlay.IsHitTestVisible = false;
+
+        TimeSpan duration = IsAnimationEnabled ? OverlayAnimationDuration : TimeSpan.Zero;
+        float fromOpacity = GetCurrentOverlayOpacity();
+        if (duration <= TimeSpan.Zero || fromOpacity <= 0.001f)
+        {
+            StopOverlayComposition(0.0f);
+            OverlayCompositionAnimator.SetOpacityWithoutTransition(_overlay, 0.0);
+            _overlay.IsVisible = false;
+            RestoreBackgroundTabNavigation();
+            OnClosed();
+            return;
+        }
+
+        if (OverlayCompositionAnimator.TryAnimateOpacity(_overlay, fromOpacity, 0.0f, duration, OverlayAnimationEasing))
+        {
+            _isOverlayCompositionActive = true;
+            _overlayFromOpacity = fromOpacity;
+            _overlayToOpacity = 0.0f;
+            _overlayAnimStartTimestamp = Stopwatch.GetTimestamp();
+            _overlayAnimDuration = duration;
+            _overlayAnimEasing = OverlayAnimationEasing;
+            _fadeTimer = DispatcherTimer.RunOnce(() =>
+            {
+                if (visualVersion != _visualVersion)
+                {
+                    return;
+                }
+
+                _fadeTimer = null;
+                StopOverlayComposition(0.0f);
+                if (_overlay is not null)
+                {
+                    OverlayCompositionAnimator.SetOpacityWithoutTransition(_overlay, 0.0);
+                    _overlay.IsVisible = false;
+                }
+
+                RestoreBackgroundTabNavigation();
+                OnClosed();
+            }, duration, DispatcherPriority.Render);
+            return;
+        }
+
+        StopOverlayComposition(0.0f);
+        OverlayCompositionAnimator.SetOpacityWithoutTransition(_overlay, 0.0);
+        _overlay.IsVisible = false;
+        RestoreBackgroundTabNavigation();
+        OnClosed();
+    }
+
+    private void OnCustomOpenCompleted(int visualVersion, IOverlayTransition transition)
+    {
+        if (visualVersion != _visualVersion)
+        {
+            return;
+        }
+
+        if (ReferenceEquals(_activeCustomTransition, transition))
+        {
+            _activeCustomTransition = null;
+        }
+
+        if (IsOpen)
+        {
+            OnOpened();
+        }
+    }
+
+    private void OnCustomCloseCompleted(int visualVersion, IOverlayTransition transition)
+    {
+        if (visualVersion != _visualVersion)
+        {
+            return;
+        }
+
+        if (ReferenceEquals(_activeCustomTransition, transition))
+        {
+            _activeCustomTransition = null;
+        }
+
+        if (_overlay is not null)
+        {
+            _overlay.IsVisible = false;
+            _overlay.IsHitTestVisible = false;
+        }
+
+        RestoreBackgroundTabNavigation();
+        OnClosed();
+    }
+
+    private void CancelActiveCustomTransition()
+    {
+        if (_activeCustomTransition is not null)
+        {
+            IOverlayTransition active = _activeCustomTransition;
+            _activeCustomTransition = null;
+            active.Cancel(this, _overlay, _overlay?.Child);
+        }
+    }
+
+    private float GetCurrentOverlayOpacity()
+    {
+        if (!_isOverlayCompositionActive)
+        {
+            return (float)Math.Clamp(_overlay?.Opacity ?? (IsOpen ? 1.0 : 0.0), 0.0, 1.0);
+        }
+
+        double progress = OverlayCompositionAnimator.EvaluateProgress(
+            _overlayAnimStartTimestamp,
+            _overlayAnimDuration,
+            _overlayAnimEasing,
+            Stopwatch.GetTimestamp());
+        return (float)Math.Clamp(_overlayFromOpacity + ((_overlayToOpacity - _overlayFromOpacity) * progress), 0.0, 1.0);
+    }
+
+    private void StopOverlayComposition(float? finalOpacity = null)
+    {
+        _isOverlayCompositionActive = false;
+        OverlayCompositionAnimator.StopOpacity(_overlay, finalOpacity);
+    }
+
+    private void ApplyOverlayBackdropVisibility()
+    {
+        if (_overlay is null)
+        {
+            return;
+        }
+
+        if (IsOverlayVisible)
+        {
+            _overlay.ClearValue(Border.BackgroundProperty);
+        }
+        else
+        {
+            _overlay.Background = Brushes.Transparent;
+        }
+    }
+
+    private void CaptureHostOptionsIfNeeded()
+    {
+        _hostOptions ??= new HostOptions(
+            IndicatorStyle,
+            IsOverlayVisible,
+            ShowDelay,
+            MinimumShowDuration,
+            CloseDelay);
+    }
+
+    private void ApplyRequestOverrides(LoadingRequestOptions? options)
+    {
+        if (_hostOptions is not { } baseline)
+        {
+            return;
+        }
+
+        LoadingIndicatorStyle targetStyle = baseline.IndicatorStyle;
+        if (options?.IndicatorStyle is { } styleName &&
+            Enum.TryParse<LoadingIndicatorStyle>(styleName, ignoreCase: true, out LoadingIndicatorStyle parsedStyle))
+        {
+            targetStyle = parsedStyle;
+        }
+
+        SetCurrentValue(IndicatorStyleProperty, targetStyle);
+        SetCurrentValue(IsOverlayVisibleProperty, options?.IsOverlayVisible ?? baseline.IsOverlayVisible);
+        _activeMinimumShowDuration = options?.MinimumDisplayDuration;
+        _activeCloseDelay = options?.CloseDelay;
+    }
+
+    private void RestoreHostOptions()
+    {
+        _activeMinimumShowDuration = null;
+        _activeCloseDelay = null;
+        if (_hostOptions is not { } baseline)
+        {
+            return;
+        }
+
+        _hostOptions = null;
+        SetCurrentValue(IndicatorStyleProperty, baseline.IndicatorStyle);
+        SetCurrentValue(IsOverlayVisibleProperty, baseline.IsOverlayVisible);
+    }
+
+    private void SuppressBackgroundTabNavigation()
+    {
+        if (_contentPresenter is not null && !_isBackgroundTabNavigationSuppressed)
+        {
+            _savedBackgroundTabNavigation = KeyboardNavigation.GetTabNavigation(_contentPresenter);
+            KeyboardNavigation.SetTabNavigation(_contentPresenter, KeyboardNavigationMode.None);
+            _isBackgroundTabNavigationSuppressed = true;
+        }
+    }
+
+    private void RestoreBackgroundTabNavigation()
+    {
+        if (_isBackgroundTabNavigationSuppressed)
+        {
+            _isBackgroundTabNavigationSuppressed = false;
+            if (_contentPresenter is not null)
+            {
+                KeyboardNavigation.SetTabNavigation(_contentPresenter, _savedBackgroundTabNavigation);
+            }
+        }
+    }
+
+    private sealed record HostOptions(
+        LoadingIndicatorStyle IndicatorStyle,
+        bool IsOverlayVisible,
+        TimeSpan ShowDelay,
+        TimeSpan MinimumShowDuration,
+        TimeSpan CloseDelay);
 }

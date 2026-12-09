@@ -163,6 +163,57 @@ public class ThermometerTests
     }
 
     [AvaloniaFact]
+    public void Thermometer_inherits_RangeBase_and_renders_horizontal_with_zones_and_both_ticks()
+    {
+        var thermometer = new Thermometer
+        {
+            Orientation = Avalonia.Layout.Orientation.Horizontal,
+            TickPlacement = ThermometerTickPlacement.Both,
+            ShowTicks = true,
+            ShowTickLabels = true,
+            Minimum = 0,
+            Maximum = 100,
+            Value = 72,
+            LiquidBrushMappingMode = LiquidBrushMappingMode.FullRange,
+        };
+        thermometer.Zones.Add(new GaugeZone { From = 0, To = 60, Brush = Brushes.DodgerBlue });
+        thermometer.Zones.Add(new GaugeZone { From = 60, To = 100, Brush = Brushes.OrangeRed });
+
+        Assert.IsAssignableFrom<Avalonia.Controls.Primitives.RangeBase>(thermometer);
+        bool valueChangedFired = false;
+        thermometer.ValueChanged += (_, _) => valueChangedFired = true;
+        thermometer.Value = 80;
+        Assert.True(valueChangedFired);
+
+        const int width = 220;
+        const int height = 80;
+        thermometer.Measure(new Size(width, height));
+        thermometer.Arrange(new Rect(0, 0, width, height));
+
+        using var target = new RenderTargetBitmap(new PixelSize(width, height));
+        target.Render(thermometer);
+        using var wb = new WriteableBitmap(
+            new PixelSize(width, height),
+            new Vector(96, 96),
+            PixelFormat.Bgra8888,
+            AlphaFormat.Unpremul);
+        using ILockedFramebuffer fb = wb.Lock();
+        target.CopyPixels(fb);
+        var bytes = new byte[fb.RowBytes * fb.Size.Height];
+        Marshal.Copy(fb.Address, bytes, 0, bytes.Length);
+        int visible = 0;
+        for (int i = 3; i < bytes.Length; i += 4)
+        {
+            if (bytes[i] != 0)
+            {
+                visible++;
+            }
+        }
+
+        Assert.True(visible > 200);
+    }
+
+    [AvaloniaFact]
     public void Tick_labels_expand_the_requested_width()
     {
         var withoutLabels = new Thermometer();

@@ -29,7 +29,7 @@ internal sealed class ColumnChartRenderer : CartesianChartRenderer<ColumnChart>
 
     protected override int ResolveCategoryCount(ColumnChart chart, IReadOnlyList<IChartDataPoint> items)
     {
-        if (chart.Series == null)
+        if (chart.Series.Count == 0)
         {
             return base.ResolveCategoryCount(chart, items);
         }
@@ -47,7 +47,7 @@ internal sealed class ColumnChartRenderer : CartesianChartRenderer<ColumnChart>
 
         if (!hasSeries)
         {
-            foreach (ColumnChartSeries? series in chart.Series)
+            foreach (ChartSeries? series in chart.Series)
             {
                 if (series == null)
                 {
@@ -81,6 +81,37 @@ internal sealed class ColumnChartRenderer : CartesianChartRenderer<ColumnChart>
         }
 
         return labels.Count > 0 ? labels.Values.ToList() : base.GetDefaultXAxisLabels(items);
+    }
+
+    protected override ChartAxisScale ResolveCustomAxisScale(
+        ColumnChart chart,
+        ChartAxis axis,
+        bool isPrimary,
+        IEnumerable<double> values,
+        IReadOnlyList<IChartDataPoint> items)
+    {
+        if (isPrimary && HasSeriesDataPoints(items) && axis.AutoRange)
+        {
+            if (chart.SeriesLayoutMode == ColumnSeriesLayoutMode.Stacked100)
+            {
+                (double min, double max) = ResolveStacked100Bounds(items);
+                return ChartAxisCalculator.Calculate(
+                    [min, max],
+                    autoRange: false,
+                    min,
+                    max,
+                    axis.TickCount,
+                    paddingRatio: 0,
+                    includeZero: true);
+            }
+
+            if (chart.SeriesLayoutMode == ColumnSeriesLayoutMode.Stacked)
+            {
+                values = GetScaleValues(chart, items);
+            }
+        }
+
+        return base.ResolveCustomAxisScale(chart, axis, isPrimary, values, items);
     }
 
     protected override ChartAxisScale ResolveAxisScale(ColumnChart chart, IReadOnlyList<IChartDataPoint> items)
@@ -153,14 +184,14 @@ internal sealed class ColumnChartRenderer : CartesianChartRenderer<ColumnChart>
 
         int[]? visibleIndices = GetOrResolveColumnIndices(chart, state);
         int categoryIndex = visibleIndices != null
-            ? FindNearestRenderedCategory(state.Layout, visibleIndices, point.X)
-            : ChartLayoutCalculator.HitTest(state.Layout, point, state.CategoryCount);
+            ? FindNearestRenderedCategory(state.Layout, visibleIndices, point.X, state.IsXAxisInverted)
+            : ChartLayoutCalculator.HitTest(state.Layout, point, state.CategoryCount, state.IsXAxisInverted);
         if (categoryIndex < 0)
         {
             return -1;
         }
 
-        if (chart.Series == null || !state.IsMultiSeries)
+        if (chart.Series.Count == 0 || !state.IsMultiSeries)
         {
             return categoryIndex < items.Count ? categoryIndex : -1;
         }
@@ -186,7 +217,7 @@ internal sealed class ColumnChartRenderer : CartesianChartRenderer<ColumnChart>
                     state.Layout,
                     visibleIndices?.Length ?? 0,
                     visibleSeriesOrder.Length);
-            double groupLeft = GetItemCenterX(state.Layout, categoryIndex) - (actualGroupWidth / 2.0);
+            double groupLeft = GetItemCenterX(state.Layout, categoryIndex, state.IsXAxisInverted) - (actualGroupWidth / 2.0);
 
             double bestDistance = double.PositiveInfinity;
             int bestItemIndex = categoryItemIndices[0];
@@ -223,7 +254,7 @@ internal sealed class ColumnChartRenderer : CartesianChartRenderer<ColumnChart>
         double stackWidth = visibleIndices != null
             ? ComputeDownsampledBarWidth(chart, state.Layout, visibleIndices.Length)
             : ClampBarWidth(state.Layout.BarWidth, chart.MinBarWidth, chart.MaxBarWidth);
-        double barLeft = GetSlotBarLeft(state.Layout, categoryIndex, stackWidth);
+        double barLeft = GetSlotBarLeft(state.Layout, categoryIndex, stackWidth, state.IsXAxisInverted);
         if (point.X < barLeft || point.X > barLeft + stackWidth)
         {
             return -1;
@@ -294,13 +325,15 @@ internal sealed class ColumnChartRenderer : CartesianChartRenderer<ColumnChart>
             int[]? visibleIndices = GetOrResolveColumnIndices(chart, state);
             (double subWidth, double gap, double actualGroupWidth) =
                 ComputeGroupedGeometryForWidth(chart, state.Layout, visibleIndices?.Length ?? 0, visibleSeries.Length);
-            double groupLeft = GetItemCenterX(state.Layout, categoryIndex) - (actualGroupWidth / 2.0);
+            double groupLeft = GetItemCenterX(state.Layout, categoryIndex, state.IsXAxisInverted) - (actualGroupWidth / 2.0);
             double x = groupLeft + (ordinal * (subWidth + gap)) + (subWidth / 2.0);
-            double y = MapY(Math.Clamp(val, state.Scale.Minimum, state.Scale.Maximum), state);
+            ResolvedYAxis seriesAxis = state.ResolveYAxis(seriesPoint.YAxisKey);
+            double y = seriesAxis.MapY(seriesAxis.ClampValue(val), state.Layout.Plot);
             return new Point(x, y);
         }
 
         bool is100 = chart.SeriesLayoutMode == ColumnSeriesLayoutMode.Stacked100;
+        ResolvedYAxis primaryAxis = state.ResolveYAxis(null);
         if (!chart.IsAnimationRunning)
         {
             ReadOnlySpan<StackedBarInterval> intervals = state.GetStackedIntervals(categoryIndex, is100);
@@ -308,8 +341,8 @@ internal sealed class ColumnChartRenderer : CartesianChartRenderer<ColumnChart>
             {
                 if (intervals[i].ItemIndex == hoveredItemIndex && double.IsFinite(intervals[i].CumulativeTopValue))
                 {
-                    double x = GetItemCenterX(state.Layout, categoryIndex);
-                    double y = MapY(Math.Clamp(intervals[i].CumulativeTopValue, state.Scale.Minimum, state.Scale.Maximum), state);
+                    double x = GetItemCenterX(state.Layout, categoryIndex, state.IsXAxisInverted);
+                    double y = primaryAxis.MapY(primaryAxis.ClampValue(intervals[i].CumulativeTopValue), state.Layout.Plot);
                     return new Point(x, y);
                 }
             }
@@ -349,8 +382,8 @@ internal sealed class ColumnChartRenderer : CartesianChartRenderer<ColumnChart>
 
             if (index == hoveredItemIndex)
             {
-                double x = GetItemCenterX(state.Layout, categoryIndex);
-                double y = MapY(Math.Clamp(topVal, state.Scale.Minimum, state.Scale.Maximum), state);
+                double x = GetItemCenterX(state.Layout, categoryIndex, state.IsXAxisInverted);
+                double y = primaryAxis.MapY(primaryAxis.ClampValue(topVal), state.Layout.Plot);
                 return new Point(x, y);
             }
         }
@@ -371,7 +404,9 @@ internal sealed class ColumnChartRenderer : CartesianChartRenderer<ColumnChart>
             chart.HoveredCategoryIndex >= start &&
             chart.HoveredCategoryIndex < end)
         {
-            double hoverLeft = state.Layout.Plot.Left + ((chart.HoveredCategoryIndex - start) * state.Layout.SlotWidth);
+            double hoverLeft = state.IsXAxisInverted
+                ? state.Layout.Plot.Right - ((chart.HoveredCategoryIndex - start + 1) * state.Layout.SlotWidth)
+                : state.Layout.Plot.Left + ((chart.HoveredCategoryIndex - start) * state.Layout.SlotWidth);
             context.DrawRectangle(
                 chart.HoverSlotBrush,
                 null,
@@ -407,7 +442,7 @@ internal sealed class ColumnChartRenderer : CartesianChartRenderer<ColumnChart>
                 double downsampledWidth = ComputeDownsampledBarWidth(chart, state.Layout, visibleIndices.Length);
                 for (int pos = 0; pos < visibleIndices.Length; pos++)
                 {
-                    double x = GetSlotBarLeft(state.Layout, visibleIndices[pos], downsampledWidth);
+                    double x = GetSlotBarLeft(state.Layout, visibleIndices[pos], downsampledWidth, state.IsXAxisInverted);
                     context.DrawRectangle(
                         chart.ColumnBackgroundBrush,
                         null,
@@ -420,7 +455,7 @@ internal sealed class ColumnChartRenderer : CartesianChartRenderer<ColumnChart>
             double trackWidth = ClampBarWidth(state.Layout.BarWidth, chart.MinBarWidth, chart.MaxBarWidth);
             for (int category = start; category < end; category++)
             {
-                double x = GetSlotBarLeft(state.Layout, category, trackWidth);
+                double x = GetSlotBarLeft(state.Layout, category, trackWidth, state.IsXAxisInverted);
                 context.DrawRectangle(
                     chart.ColumnBackgroundBrush,
                     null,
@@ -442,7 +477,7 @@ internal sealed class ColumnChartRenderer : CartesianChartRenderer<ColumnChart>
                     continue;
                 }
 
-                double x = GetSlotBarLeft(state.Layout, itemIndex, downsampledWidth);
+                double x = GetSlotBarLeft(state.Layout, itemIndex, downsampledWidth, state.IsXAxisInverted);
                 context.DrawRectangle(brush, null, new Rect(x, state.Layout.Plot.Top, downsampledWidth, state.Layout.Plot.Height));
             }
 
@@ -459,7 +494,7 @@ internal sealed class ColumnChartRenderer : CartesianChartRenderer<ColumnChart>
                 continue;
             }
 
-            double x = GetSlotBarLeft(state.Layout, index, barWidth);
+            double x = GetSlotBarLeft(state.Layout, index, barWidth, state.IsXAxisInverted);
             context.DrawRectangle(
                 brush,
                 null,
@@ -479,7 +514,11 @@ internal sealed class ColumnChartRenderer : CartesianChartRenderer<ColumnChart>
             return;
         }
 
-        double baseline = MapY(Math.Clamp(0, state.Scale.Minimum, state.Scale.Maximum), state);
+        ResolvedYAxis primaryAxis = state.ResolveYAxis(null);
+        double primaryBaselineVal = primaryAxis.ScaleMode == ChartAxisScaleMode.Logarithmic
+            ? primaryAxis.Scale.Minimum
+            : primaryAxis.ClampValue(0);
+        double baseline = primaryAxis.MapY(primaryBaselineVal, state.Layout.Plot);
         int[]? visibleIndices = GetOrResolveColumnIndices(chart, state);
         if (visibleIndices != null)
         {
@@ -498,7 +537,7 @@ internal sealed class ColumnChartRenderer : CartesianChartRenderer<ColumnChart>
                         index,
                         dsBarWidth,
                         baseline,
-                        GetSlotBarLeft(state.Layout, index, dsBarWidth));
+                        GetSlotBarLeft(state.Layout, index, dsBarWidth, state.IsXAxisInverted));
                 }
             }
 
@@ -513,7 +552,7 @@ internal sealed class ColumnChartRenderer : CartesianChartRenderer<ColumnChart>
         {
             for (int index = start; index < end; index++)
             {
-                double x = GetSlotBarLeft(state.Layout, index, barWidth);
+                double x = GetSlotBarLeft(state.Layout, index, barWidth, state.IsXAxisInverted);
                 DrawSingleBar(context, chart, state, animatedValues, index, index, barWidth, baseline, x);
             }
         }
@@ -657,7 +696,7 @@ internal sealed class ColumnChartRenderer : CartesianChartRenderer<ColumnChart>
             return;
         }
 
-        double groupLeft = GetItemCenterX(state.Layout, category) - (actualGroupWidth / 2.0);
+        double groupLeft = GetItemCenterX(state.Layout, category, state.IsXAxisInverted) - (actualGroupWidth / 2.0);
         for (int i = 0; i < catItems.Length; i++)
         {
             int itemIndex = catItems[i];
@@ -690,7 +729,7 @@ internal sealed class ColumnChartRenderer : CartesianChartRenderer<ColumnChart>
         bool usePrecomputedIntervals,
         double[]? absTotals)
     {
-        double x = GetSlotBarLeft(state.Layout, category, stackWidth);
+        double x = GetSlotBarLeft(state.Layout, category, stackWidth, state.IsXAxisInverted);
 
         if (usePrecomputedIntervals)
         {
@@ -745,8 +784,9 @@ internal sealed class ColumnChartRenderer : CartesianChartRenderer<ColumnChart>
                 negAccum = topVal;
             }
 
-            double yBase = MapY(Math.Clamp(baseVal, state.Scale.Minimum, state.Scale.Maximum), state);
-            double yTop = MapY(Math.Clamp(topVal, state.Scale.Minimum, state.Scale.Maximum), state);
+            ResolvedYAxis stackAxis = state.ResolveYAxis(null);
+            double yBase = stackAxis.MapY(stackAxis.ClampValue(baseVal), state.Layout.Plot);
+            double yTop = stackAxis.MapY(stackAxis.ClampValue(topVal), state.Layout.Plot);
             var rect = new Rect(x, Math.Min(yTop, yBase), stackWidth, Math.Abs(yTop - yBase));
             DrawBarShapeAndSelection(context, chart, state, item, itemIndex, rect, val < 0, val);
         }
@@ -770,14 +810,18 @@ internal sealed class ColumnChartRenderer : CartesianChartRenderer<ColumnChart>
         }
 
         double animatedVal = animatedValues[itemIndex];
-        double valueY = MapY(
-            Math.Clamp(animatedVal, state.Scale.Minimum, state.Scale.Maximum),
-            state);
+        ResolvedYAxis axis = state.ResolveYAxis((item as ChartDataPipeline.SeriesDataPoint)?.YAxisKey);
+        double effectiveBaseline = axis.ScaleMode == ChartAxisScaleMode.Logarithmic
+            ? axis.MapY(axis.Scale.Minimum, state.Layout.Plot)
+            : ReferenceEquals(axis, state.PrimaryYAxis)
+                ? baseline
+                : axis.MapY(axis.ClampValue(0), state.Layout.Plot);
+        double valueY = axis.MapY(axis.ClampValue(animatedVal), state.Layout.Plot);
         var rect = new Rect(
             x,
-            Math.Min(valueY, baseline),
+            Math.Min(valueY, effectiveBaseline),
             barWidth,
-            Math.Abs(valueY - baseline));
+            Math.Abs(valueY - effectiveBaseline));
         DrawBarShapeAndSelection(context, chart, state, item, itemIndex, rect, animatedVal < 0, animatedVal);
         _ = categoryIndex;
     }
@@ -798,11 +842,12 @@ internal sealed class ColumnChartRenderer : CartesianChartRenderer<ColumnChart>
             ? seriesSelectedBrush ?? chart.SelectedBarBrush!
             : ResolveBarBrush(chart, state, item);
 
-        DrawRect(context, barBrush, null, rect, chart.BarCornerRadius, isNegative);
+        CornerRadius cornerRadius = (item as ChartDataPipeline.SeriesDataPoint)?.ColumnSeries?.CornerRadius ?? chart.BarCornerRadius;
+        DrawRect(context, barBrush, null, rect, cornerRadius, isNegative);
 
         if (isSelected && chart.SelectionOverlayBrush != null)
         {
-            DrawRect(context, chart.SelectionOverlayBrush, null, rect, chart.BarCornerRadius, isNegative);
+            DrawRect(context, chart.SelectionOverlayBrush, null, rect, cornerRadius, isNegative);
         }
 
         if (isSelected && chart.SelectionStrokeThickness > 0)
@@ -810,7 +855,7 @@ internal sealed class ColumnChartRenderer : CartesianChartRenderer<ColumnChart>
             double strokeThickness = Math.Max(0, chart.SelectionStrokeThickness);
             double inset = Math.Min(strokeThickness / 2, Math.Min(rect.Width, rect.Height) / 2);
             Pen pen = GetOrCreateSelectionPen(chart.SelectionStrokeBrush, strokeThickness);
-            DrawRect(context, null, pen, rect.Deflate(inset), chart.BarCornerRadius, isNegative);
+            DrawRect(context, null, pen, rect.Deflate(inset), cornerRadius, isNegative);
         }
 
         if (chart.ShowDataLabels)
@@ -1018,7 +1063,7 @@ internal sealed class ColumnChartRenderer : CartesianChartRenderer<ColumnChart>
         return localIndices;
     }
 
-    private static int FindNearestRenderedCategory(ChartLayout layout, int[] visibleIndices, double targetX)
+    private static int FindNearestRenderedCategory(ChartLayout layout, int[] visibleIndices, double targetX, bool isInverted = false)
     {
         int count = visibleIndices.Length;
         if (count == 0)
@@ -1031,7 +1076,9 @@ internal sealed class ColumnChartRenderer : CartesianChartRenderer<ColumnChart>
         while (low < high)
         {
             int mid = low + ((high - low) / 2);
-            if (GetItemCenterX(layout, visibleIndices[mid]) < targetX)
+            double centerX = GetItemCenterX(layout, visibleIndices[mid], isInverted);
+            bool moveRight = isInverted ? centerX > targetX : centerX < targetX;
+            if (moveRight)
             {
                 low = mid + 1;
             }
@@ -1045,7 +1092,7 @@ internal sealed class ColumnChartRenderer : CartesianChartRenderer<ColumnChart>
         double bestDist = double.PositiveInfinity;
         if (low < count)
         {
-            double dist = Math.Abs(GetItemCenterX(layout, visibleIndices[low]) - targetX);
+            double dist = Math.Abs(GetItemCenterX(layout, visibleIndices[low], isInverted) - targetX);
             if (dist < bestDist)
             {
                 bestDist = dist;
@@ -1055,7 +1102,7 @@ internal sealed class ColumnChartRenderer : CartesianChartRenderer<ColumnChart>
 
         if (low > 0)
         {
-            double dist = Math.Abs(GetItemCenterX(layout, visibleIndices[low - 1]) - targetX);
+            double dist = Math.Abs(GetItemCenterX(layout, visibleIndices[low - 1], isInverted) - targetX);
             if (dist < bestDist)
             {
                 bestIndex = visibleIndices[low - 1];
@@ -1141,10 +1188,8 @@ internal sealed class ColumnChartRenderer : CartesianChartRenderer<ColumnChart>
         return Math.Clamp(width, min, max);
     }
 
-    private static double GetSlotBarLeft(ChartLayout layout, int categoryIndex, double barWidth) =>
-        layout.Plot.Left +
-        ((categoryIndex - layout.ViewportStartIndex) * layout.SlotWidth) +
-        ((layout.SlotWidth - barWidth) / 2);
+    private static double GetSlotBarLeft(ChartLayout layout, int categoryIndex, double barWidth, bool isInverted = false) =>
+        GetItemCenterX(layout, categoryIndex, isInverted) - (barWidth / 2);
 
     private static IBrush ResolveBarBrush(
         ColumnChart chart,

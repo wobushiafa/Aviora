@@ -19,6 +19,7 @@ namespace Aviora.Controls;
 /// </summary>
 [TemplatePart(OutgoingSnapshotPartName, typeof(Image))]
 [TemplatePart(ContentPresenterPartName, typeof(ContentControl))]
+[PseudoClasses(":transitioning")]
 public class HeroTransitionControl : ContentControl
 {
     internal const string OutgoingSnapshotPartName = "PART_OutgoingSnapshot";
@@ -106,6 +107,9 @@ public class HeroTransitionControl : ContentControl
     internal PixelSize? LastSnapshotPixelSize { get; private set; }
 
     /// <inheritdoc />
+    protected override Type StyleKeyOverride => typeof(HeroTransitionControl);
+
+    /// <inheritdoc />
     protected override void OnApplyTemplate(TemplateAppliedEventArgs e)
     {
         base.OnApplyTemplate(e);
@@ -188,6 +192,7 @@ public class HeroTransitionControl : ContentControl
         _outgoingImage.IsVisible = true;
 
         _isTransitioning = true;
+        PseudoClasses.Set(":transitioning", true);
         _startTimestamp = Stopwatch.GetTimestamp();
 
         if (OverlayCompositionAnimator.TryGetVisual(_outgoingImage, out CompositionVisual? outgoingVisual) &&
@@ -407,6 +412,7 @@ public class HeroTransitionControl : ContentControl
     private void StopTransition()
     {
         _isTransitioning = false;
+        PseudoClasses.Set(":transitioning", false);
         _completionTimer?.Stop();
         _completionTimer = null;
 

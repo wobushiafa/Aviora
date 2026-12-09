@@ -1,0 +1,53 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:controls="https://github.com/wobushiafa/Aviora">
+  <ControlTheme x:Key="{x:Type controls:Thermometer}"
+                TargetType="controls:Thermometer">
+    <Setter Property="TubeBrush" Value="{DynamicResource AvioraSubtleBrush}" />
+    <Setter Property="TickBrush" Value="{DynamicResource AvioraMutedBrush}" />
+    <Setter Property="TickLabelBrush" Value="{DynamicResource AvioraTextMutedBrush}" />
+    <Setter Property="LiquidBrush" Value="{DynamicResource AvioraAccentBrush}" />
+    <Setter Property="GlareBrush" Value="{DynamicResource AvioraHighlightBrush}" />
+  </ControlTheme>
+
+  <ControlTheme x:Key="{x:Type controls:DialGauge}"
+                TargetType="controls:DialGauge">
+    <Setter Property="TickBrush" Value="{DynamicResource AvioraAccentBrush}" />
+    <Setter Property="LowRangeBrush" Value="{DynamicResource AvioraAccentBrush}" />
+    <Setter Property="MediumRangeBrush" Value="{DynamicResource AvioraWarningBrush}" />
+    <Setter Property="HighRangeBrush" Value="{DynamicResource AvioraDangerBrush}" />
+    <Setter Property="TickLabelBrush" Value="{DynamicResource AvioraTextMutedBrush}" />
+    <Setter Property="NeedleBrush" Value="{DynamicResource AvioraAccentStrongBrush}" />
+    <Setter Property="PivotBrush" Value="{DynamicResource AvioraAccentStrongBrush}" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <ContentPresenter Name="PART_ContentPresenter"
+                          Content="{TemplateBinding Content}"
+                          ContentTemplate="{TemplateBinding ContentTemplate}"
+                          HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                          VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
+      </ControlTemplate>
+    </Setter>
+  </ControlTheme>
+
+  <ControlTheme x:Key="{x:Type controls:AngleGauge}"
+                TargetType="controls:AngleGauge">
+    <Setter Property="TickBrush" Value="{DynamicResource AvioraAccentBrush}" />
+    <Setter Property="TickLabelBrush" Value="{DynamicResource AvioraTextMutedBrush}" />
+    <Setter Property="NeedleBrush" Value="{DynamicResource AvioraDangerBrush}" />
+    <Setter Property="PivotBrush" Value="{DynamicResource AvioraAccentStrongBrush}" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <ContentPresenter Name="PART_ContentPresenter"
+                          Content="{TemplateBinding Content}"
+                          ContentTemplate="{TemplateBinding ContentTemplate}"
+                          HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                          VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
+      </ControlTemplate>
+    </Setter>
+  </ControlTheme>
+</ResourceDictionary>

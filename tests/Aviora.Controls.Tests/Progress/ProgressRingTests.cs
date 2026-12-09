@@ -93,6 +93,42 @@ public class ProgressRingTests
         Assert.Throws<ArgumentException>(() => progress.StrokeThickness = double.PositiveInfinity);
     }
 
+    [AvaloniaFact]
+    public void ProgressRing_updates_pseudo_classes_and_supports_counterclockwise_linecap_track_thickness_and_content()
+    {
+        var progress = new ProgressRing
+        {
+            Minimum = 0,
+            Maximum = 100,
+            Value = 40,
+            LineCap = PenLineCap.Flat,
+            SweepDirection = SweepDirection.CounterClockwise,
+            TrackThickness = 2,
+            StrokeThickness = 6,
+            Content = new TextBlock { Text = "40%" },
+            IndicatorBrush = Brushes.Magenta,
+            TrackBrush = Brushes.Gray,
+        };
+
+        Assert.Contains(":determinate", progress.Classes);
+        Assert.DoesNotContain(":indeterminate", progress.Classes);
+        Assert.DoesNotContain(":completed", progress.Classes);
+
+        progress.Value = 100;
+        Assert.Contains(":completed", progress.Classes);
+
+        progress.IsIndeterminate = true;
+        Assert.Contains(":indeterminate", progress.Classes);
+        Assert.DoesNotContain(":determinate", progress.Classes);
+        Assert.DoesNotContain(":completed", progress.Classes);
+
+        progress.IsIndeterminate = false;
+        progress.Value = 25;
+        progress.Measure(new Size(48, 48));
+        progress.Arrange(new Rect(0, 0, 48, 48));
+        Assert.True(CountVisiblePixels(progress) > 30);
+    }
+
     private static int CountVisiblePixels(Control control)
     {
         const int size = 48;

@@ -3,11 +3,14 @@ using System.Windows.Input;
 using Avalonia;
 using Avalonia.Animation;
 using Avalonia.Animation.Easings;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Metadata;
+using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
+using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Immutable;
 using Avalonia.Threading;
@@ -19,14 +22,17 @@ using Aviora.Presentation.Dialogs;
 namespace Aviora.Controls;
 
 /// <summary>Hosts primary content and presents modal content above it.</summary>
+[TemplatePart(ContentPresenterPartName, typeof(ContentPresenter))]
 [TemplatePart(OverlayPartName, typeof(Border))]
 [TemplatePart(SurfacePartName, typeof(Border))]
 [TemplatePart(PresenterPartName, typeof(ContentControl))]
 [TemplatePart(LayerHostPartName, typeof(Panel))]
+[PseudoClasses(":open")]
 public class Dialog : ContentControl, IDialogHost
 {
     /// <summary>The default identifier used to match service requests to a host.</summary>
     public const string DefaultHostId = DialogHost.DefaultId;
+    internal const string ContentPresenterPartName = "PART_ContentPresenter";
     internal const string OverlayPartName = "PART_DialogOverlay";
     internal const string SurfacePartName = "PART_DialogSurface";
     internal const string PresenterPartName = "PART_DialogPresenter";
@@ -160,13 +166,44 @@ public class Dialog : ContentControl, IDialogHost
     public static readonly StyledProperty<BoxShadows> SurfaceBoxShadowProperty =
         AvaloniaProperty.Register<Dialog, BoxShadows>(nameof(SurfaceBoxShadow));
 
+    /// <summary>Defines the <see cref="ScaleFrom"/> property.</summary>
+    public static readonly StyledProperty<double> ScaleFromProperty =
+        AvaloniaProperty.Register<Dialog, double>(
+            nameof(ScaleFrom),
+            0.94,
+            validate: value => double.IsFinite(value) && value > 0);
+
+    /// <summary>Defines the <see cref="HorizontalDialogAlignment"/> property.</summary>
+    public static readonly StyledProperty<HorizontalAlignment> HorizontalDialogAlignmentProperty =
+        AvaloniaProperty.Register<Dialog, HorizontalAlignment>(
+            nameof(HorizontalDialogAlignment),
+            HorizontalAlignment.Center);
+
+    /// <summary>Defines the <see cref="VerticalDialogAlignment"/> property.</summary>
+    public static readonly StyledProperty<VerticalAlignment> VerticalDialogAlignmentProperty =
+        AvaloniaProperty.Register<Dialog, VerticalAlignment>(
+            nameof(VerticalDialogAlignment),
+            VerticalAlignment.Center);
+
+    /// <summary>Defines the <see cref="CloseOverlayAutomationName"/> property.</summary>
+    public static readonly StyledProperty<string> CloseOverlayAutomationNameProperty =
+        AvaloniaProperty.Register<Dialog, string>(nameof(CloseOverlayAutomationName), "Close dialog");
+
+    /// <summary>Defines the <see cref="OverlayTransition"/> property.</summary>
+    public static readonly StyledProperty<IOverlayTransition?> OverlayTransitionProperty =
+        AvaloniaProperty.Register<Dialog, IOverlayTransition?>(nameof(OverlayTransition));
+
     private readonly CloseDialogCommand _closeCommand;
     private readonly List<Dialog> _nestedDialogs = [];
+    private ContentPresenter? _contentPresenter;
     private Border? _overlay;
     private Border? _surface;
     private ContentControl? _presenter;
     private Panel? _layerHost;
     private ScaleTransform? _scaleTransform;
+    private IOverlayTransition? _activeCustomTransition;
+    private bool _isBackgroundTabNavigationSuppressed;
+    private KeyboardNavigationMode _savedBackgroundTabNavigation;
     private IDisposable? _openedTimer;
     private IDisposable? _closeTimer;
     private IInputElement? _previousFocus;
@@ -203,6 +240,11 @@ public class Dialog : ContentControl, IDialogHost
         AnimationEasingProperty.Changed.AddClassHandler<Dialog>((dialog, _) => dialog.ConfigureTransitions());
         IsOverlayVisibleProperty.Changed.AddClassHandler<Dialog>((dialog, _) => dialog.ApplyVisualState(dialog._isVisualOpen));
         IsLightDismissEnabledProperty.Changed.AddClassHandler<Dialog>((dialog, _) => dialog.ApplyVisualState(dialog._isVisualOpen));
+        ScaleFromProperty.Changed.AddClassHandler<Dialog>((dialog, _) => dialog.OnScaleFromChanged());
+        HorizontalDialogAlignmentProperty.Changed.AddClassHandler<Dialog>((dialog, _) => dialog.ApplySurfaceAlignment());
+        VerticalDialogAlignmentProperty.Changed.AddClassHandler<Dialog>((dialog, _) => dialog.ApplySurfaceAlignment());
+        CloseOverlayAutomationNameProperty.Changed.AddClassHandler<Dialog>((dialog, _) => dialog.ApplyOverlayAutomationName());
+        OverlayTransitionProperty.Changed.AddClassHandler<Dialog>((dialog, args) => dialog.OnOverlayTransitionChanged(args));
     }
 
     /// <summary>Gets or sets the content displayed in the dialog.</summary>
@@ -296,6 +338,37 @@ public class Dialog : ContentControl, IDialogHost
     /// <summary>Gets or sets the shadow of the dialog surface.</summary>
     public BoxShadows SurfaceBoxShadow { get => GetValue(SurfaceBoxShadowProperty); set => SetValue(SurfaceBoxShadowProperty, value); }
 
+    /// <summary>Gets or sets the starting and closing scale factor applied to the dialog surface.</summary>
+    public double ScaleFrom { get => GetValue(ScaleFromProperty); set => SetValue(ScaleFromProperty, value); }
+
+    /// <summary>Gets or sets the horizontal alignment of the dialog surface within the host.</summary>
+    public HorizontalAlignment HorizontalDialogAlignment
+    {
+        get => GetValue(HorizontalDialogAlignmentProperty);
+        set => SetValue(HorizontalDialogAlignmentProperty, value);
+    }
+
+    /// <summary>Gets or sets the vertical alignment of the dialog surface within the host.</summary>
+    public VerticalAlignment VerticalDialogAlignment
+    {
+        get => GetValue(VerticalDialogAlignmentProperty);
+        set => SetValue(VerticalDialogAlignmentProperty, value);
+    }
+
+    /// <summary>Gets or sets the automation name assigned to the modal backdrop overlay.</summary>
+    public string CloseOverlayAutomationName
+    {
+        get => GetValue(CloseOverlayAutomationNameProperty);
+        set => SetValue(CloseOverlayAutomationNameProperty, value);
+    }
+
+    /// <summary>Gets or sets an optional custom enter/exit transition strategy.</summary>
+    public IOverlayTransition? OverlayTransition
+    {
+        get => GetValue(OverlayTransitionProperty);
+        set => SetValue(OverlayTransitionProperty, value);
+    }
+
     /// <summary>Gets a command that closes the dialog and uses its parameter as the result.</summary>
     public ICommand CloseCommand { get; }
 
@@ -332,7 +405,7 @@ public class Dialog : ContentControl, IDialogHost
         }
 
         var args = new DialogClosingEventArgs(reason, result);
-        Closing?.Invoke(this, args);
+        OnClosing(args);
         if (args.Cancel)
         {
             return false;
@@ -353,15 +426,80 @@ public class Dialog : ContentControl, IDialogHost
     }
 
     /// <inheritdoc />
+    protected override Type StyleKeyOverride => typeof(Dialog);
+
+    /// <summary>Raises the <see cref="Opening"/> event.</summary>
+    protected virtual void OnOpening(DialogOpeningEventArgs e) => Opening?.Invoke(this, e);
+
+    /// <summary>Raises the <see cref="Opened"/> event.</summary>
+    protected virtual void OnOpened() => Opened?.Invoke(this, EventArgs.Empty);
+
+    /// <summary>Raises the <see cref="Closing"/> event.</summary>
+    protected virtual void OnClosing(DialogClosingEventArgs e) => Closing?.Invoke(this, e);
+
+    /// <summary>Raises the <see cref="Closed"/> event.</summary>
+    protected virtual void OnClosed(DialogClosedEventArgs e) => Closed?.Invoke(this, e);
+
+    /// <summary>Creates a nested dialog instance used for stacked modal presentations.</summary>
+    protected virtual Dialog CreateNestedDialog(DialogRequest request, object? content)
+    {
+        HostOptions? baseline = _hostOptions;
+        var nested = new Dialog
+        {
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalContentAlignment,
+            VerticalContentAlignment = VerticalContentAlignment,
+            HorizontalDialogAlignment = HorizontalDialogAlignment,
+            VerticalDialogAlignment = VerticalDialogAlignment,
+            DialogWidth = baseline?.Width ?? DialogWidth,
+            DialogHeight = baseline?.Height ?? DialogHeight,
+            MinDialogWidth = MinDialogWidth,
+            MaxDialogWidth = MaxDialogWidth,
+            MinDialogHeight = MinDialogHeight,
+            MaxDialogHeight = MaxDialogHeight,
+            IsLightDismissEnabled = baseline?.IsLightDismissEnabled ?? IsLightDismissEnabled,
+            IsEscapeKeyEnabled = baseline?.IsEscapeKeyEnabled ?? IsEscapeKeyEnabled,
+            IsOverlayVisible = baseline?.IsOverlayVisible ?? IsOverlayVisible,
+            InitialFocus = InitialFocus,
+            RestoreFocusTarget = RestoreFocusTarget,
+            OverlayBrush = OverlayBrush,
+            CloseOverlayAutomationName = CloseOverlayAutomationName,
+            SurfaceBackground = SurfaceBackground,
+            SurfaceBorderBrush = SurfaceBorderBrush,
+            SurfaceBorderThickness = SurfaceBorderThickness,
+            SurfacePadding = SurfacePadding,
+            SurfaceMargin = SurfaceMargin,
+            DialogContentTemplate = DialogContentTemplate,
+            SurfaceCornerRadius = SurfaceCornerRadius,
+            SurfaceBoxShadow = SurfaceBoxShadow,
+            ScaleFrom = ScaleFrom,
+            OverlayTransition = OverlayTransition,
+            IsAnimationEnabled = baseline?.IsAnimationEnabled ?? IsAnimationEnabled,
+            AnimationDuration = baseline?.AnimationDuration ?? AnimationDuration,
+            AnimationEasing = AnimationEasing,
+        };
+        if (Theme is not null)
+        {
+            nested.Theme = Theme;
+        }
+
+        return nested;
+    }
+
+    /// <inheritdoc />
     protected override void OnApplyTemplate(TemplateAppliedEventArgs e)
     {
+        CancelActiveCustomTransition();
         StopCompositionAnimations();
+        RestoreBackgroundTabNavigation();
         if (_overlay is not null)
         {
             _overlay.PointerReleased -= OnOverlayPointerReleased;
         }
 
         base.OnApplyTemplate(e);
+        _contentPresenter = e.NameScope.Find<ContentPresenter>(ContentPresenterPartName);
         _overlay = e.NameScope.Find<Border>(OverlayPartName);
         _surface = e.NameScope.Find<Border>(SurfacePartName);
         _presenter = e.NameScope.Find<ContentControl>(PresenterPartName);
@@ -371,11 +509,21 @@ public class Dialog : ContentControl, IDialogHost
             _overlay.PointerReleased += OnOverlayPointerReleased;
         }
 
-        _scaleTransform = new ScaleTransform(0.96, 0.96);
-        if (_surface is not null)
+        ApplyOverlayAutomationName();
+        ApplySurfaceAlignment();
+
+        if (OverlayTransition is null)
         {
-            _surface.RenderTransform = _scaleTransform;
-            _surface.RenderTransformOrigin = RelativePoint.Center;
+            EnsureBuiltInSurfaceTransform();
+        }
+        else
+        {
+            _scaleTransform = null;
+        }
+
+        if (IsOpen)
+        {
+            SuppressBackgroundTabNavigation();
         }
 
         if (_isOpenTransitionPending)
@@ -402,7 +550,9 @@ public class Dialog : ContentControl, IDialogHost
     {
         _transitionVersion++;
         CancelPendingTimers();
+        CancelActiveCustomTransition();
         StopCompositionAnimations();
+        RestoreBackgroundTabNavigation();
         _isOpenTransitionPending = false;
         _previousFocus = null;
         _activeRequest = null;
@@ -519,42 +669,8 @@ public class Dialog : ContentControl, IDialogHost
 
     private void PresentNested(DialogRequest request, object? content)
     {
-        HostOptions? baseline = _hostOptions;
-        var nested = new Dialog
-        {
-            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
-            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Stretch,
-            HorizontalContentAlignment = HorizontalContentAlignment,
-            VerticalContentAlignment = VerticalContentAlignment,
-            DialogWidth = baseline?.Width ?? DialogWidth,
-            DialogHeight = baseline?.Height ?? DialogHeight,
-            MinDialogWidth = MinDialogWidth,
-            MaxDialogWidth = MaxDialogWidth,
-            MinDialogHeight = MinDialogHeight,
-            MaxDialogHeight = MaxDialogHeight,
-            IsLightDismissEnabled = baseline?.IsLightDismissEnabled ?? IsLightDismissEnabled,
-            IsEscapeKeyEnabled = baseline?.IsEscapeKeyEnabled ?? IsEscapeKeyEnabled,
-            IsOverlayVisible = baseline?.IsOverlayVisible ?? IsOverlayVisible,
-            InitialFocus = InitialFocus,
-            RestoreFocusTarget = RestoreFocusTarget,
-            OverlayBrush = OverlayBrush,
-            SurfaceBackground = SurfaceBackground,
-            SurfaceBorderBrush = SurfaceBorderBrush,
-            SurfaceBorderThickness = SurfaceBorderThickness,
-            SurfacePadding = SurfacePadding,
-            SurfaceMargin = SurfaceMargin,
-            DialogContentTemplate = DialogContentTemplate,
-            SurfaceCornerRadius = SurfaceCornerRadius,
-            SurfaceBoxShadow = SurfaceBoxShadow,
-            IsAnimationEnabled = baseline?.IsAnimationEnabled ?? IsAnimationEnabled,
-            AnimationDuration = baseline?.AnimationDuration ?? AnimationDuration,
-            AnimationEasing = AnimationEasing,
-        };
-        if (Theme is not null)
-        {
-            nested.Theme = Theme;
-        }
-
+        Dialog nested = CreateNestedDialog(request, content)
+            ?? throw new InvalidOperationException("CreateNestedDialog cannot return null.");
         nested.Closed += OnNestedDialogClosed;
         _nestedDialogs.Add(nested);
         _layerHost!.Children.Add(nested);
@@ -606,7 +722,7 @@ public class Dialog : ContentControl, IDialogHost
         if (isOpen)
         {
             _previousFocus = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement();
-            Opening?.Invoke(this, new DialogOpeningEventArgs(_activeRequest));
+            OnOpening(new DialogOpeningEventArgs(_activeRequest));
             if (!IsOpen)
             {
                 return;
@@ -617,7 +733,7 @@ public class Dialog : ContentControl, IDialogHost
         else
         {
             var closing = new DialogClosingEventArgs(DialogCloseReason.Programmatic, null);
-            Closing?.Invoke(this, closing);
+            OnClosing(closing);
             if (closing.Cancel)
             {
                 _internalChange = true;
@@ -641,6 +757,8 @@ public class Dialog : ContentControl, IDialogHost
     {
         _transitionVersion++;
         CancelPendingTimers();
+        CancelActiveCustomTransition();
+        SuppressBackgroundTabNavigation();
         if (_clearedNestedCount > 0)
         {
             int clearedNestedCount = _clearedNestedCount;
@@ -655,6 +773,12 @@ public class Dialog : ContentControl, IDialogHost
         }
 
         var version = _transitionVersion;
+        if (OverlayTransition is { } customTransition)
+        {
+            BeginCustomOpen(version, customTransition);
+            return;
+        }
+
         TimeSpan openDuration = GetEffectiveAnimationDuration();
 
         if (openDuration <= TimeSpan.Zero)
@@ -667,7 +791,7 @@ public class Dialog : ContentControl, IDialogHost
             ApplyVisualState(true);
             ConfigureTransitions();
             FocusDialogContent();
-            Opened?.Invoke(this, EventArgs.Empty);
+            OnOpened();
             return;
         }
 
@@ -692,6 +816,82 @@ public class Dialog : ContentControl, IDialogHost
         ApplyVisualState(false);
 
         PresentationFrameScheduler.ScheduleAfterFirstFrame(this, () => StartOpenTransition(version));
+    }
+
+    private void BeginCustomOpen(int version, IOverlayTransition transition)
+    {
+        _isPresented = true;
+        if (_overlay is not null)
+        {
+            _overlay.IsVisible = true;
+            _overlay.IsHitTestVisible = true;
+            if (!IsOverlayVisible)
+            {
+                _overlay.Opacity = 0;
+            }
+        }
+
+        if (_surface is not null)
+        {
+            _surface.IsVisible = true;
+            _surface.IsHitTestVisible = true;
+        }
+
+        Visual? overlayVisual = IsOverlayVisible ? _overlay : null;
+        transition.PrepareOpen(this, overlayVisual, _surface);
+
+        TimeSpan openDuration = IsAnimationEnabled ? transition.GetOpenDuration(this) : TimeSpan.Zero;
+        if (!IsAnimationEnabled)
+        {
+            _isOpenTransitionPending = false;
+            _isVisualOpen = true;
+            FocusDialogContent();
+            OnOpened();
+            return;
+        }
+
+        _activeCustomTransition = transition;
+        if (openDuration <= TimeSpan.Zero)
+        {
+            _isOpenTransitionPending = false;
+            _isVisualOpen = true;
+            FocusDialogContent();
+            transition.RunOpen(this, overlayVisual, _surface, () => OnCustomOpenCompleted(version, transition));
+            return;
+        }
+
+        _isOpenTransitionPending = true;
+        _isVisualOpen = false;
+        PresentationFrameScheduler.ScheduleAfterFirstFrame(this, () =>
+        {
+            if (!IsOpen || version != _transitionVersion)
+            {
+                return;
+            }
+
+            _isOpenTransitionPending = false;
+            _isVisualOpen = true;
+            FocusDialogContent();
+            transition.RunOpen(this, IsOverlayVisible ? _overlay : null, _surface, () => OnCustomOpenCompleted(version, transition));
+        });
+    }
+
+    private void OnCustomOpenCompleted(int version, IOverlayTransition transition)
+    {
+        if (version != _transitionVersion)
+        {
+            return;
+        }
+
+        if (ReferenceEquals(_activeCustomTransition, transition))
+        {
+            _activeCustomTransition = null;
+        }
+
+        if (IsOpen)
+        {
+            OnOpened();
+        }
     }
 
     private void StartOpenTransition(int version)
@@ -721,7 +921,7 @@ public class Dialog : ContentControl, IDialogHost
             if (version == _transitionVersion && IsOpen)
             {
                 CompleteOverlayComposition(IsOverlayVisible ? 1.0f : 0.0f);
-                Opened?.Invoke(this, EventArgs.Empty);
+                OnOpened();
             }
 
             return;
@@ -735,7 +935,7 @@ public class Dialog : ContentControl, IDialogHost
                 if (IsOpen)
                 {
                     CompleteOverlayComposition(IsOverlayVisible ? 1.0f : 0.0f);
-                    Opened?.Invoke(this, EventArgs.Empty);
+                    OnOpened();
                 }
             }
         }, duration, DispatcherPriority.Render);
@@ -748,6 +948,7 @@ public class Dialog : ContentControl, IDialogHost
     {
         _transitionVersion++;
         CancelPendingTimers();
+        CancelActiveCustomTransition();
         if (_nestedDialogs.Count > 0)
         {
             _clearedNestedCount += _nestedDialogs.Count;
@@ -758,6 +959,29 @@ public class Dialog : ContentControl, IDialogHost
         bool wasOpenTransitionPending = _isOpenTransitionPending;
         _isOpenTransitionPending = false;
         _isVisualOpen = false;
+
+        if (OverlayTransition is { } customTransition)
+        {
+            if (_surface is not null)
+            {
+                _surface.IsHitTestVisible = false;
+            }
+
+            if (wasOpenTransitionPending || !_isPresented || !IsAnimationEnabled)
+            {
+                FinishClose(version, reason, result);
+                return;
+            }
+
+            _activeCustomTransition = customTransition;
+            Visual? overlayVisual = IsOverlayVisible ? _overlay : null;
+            customTransition.RunClose(
+                this,
+                overlayVisual,
+                _surface,
+                () => OnCustomCloseCompleted(version, customTransition, reason, result));
+            return;
+        }
 
         float currentOverlayOpacity = GetCurrentOverlayOpacity();
         (float currentSurfaceOpacity, double currentSurfaceScale) = GetCurrentSurfaceState();
@@ -788,6 +1012,21 @@ public class Dialog : ContentControl, IDialogHost
         }, duration, DispatcherPriority.Render);
     }
 
+    private void OnCustomCloseCompleted(int version, IOverlayTransition transition, DialogCloseReason reason, object? result)
+    {
+        if (version != _transitionVersion)
+        {
+            return;
+        }
+
+        if (ReferenceEquals(_activeCustomTransition, transition))
+        {
+            _activeCustomTransition = null;
+        }
+
+        FinishClose(version, reason, result);
+    }
+
     private void FinishClose(int version, DialogCloseReason reason, object? result)
     {
         if (version != _transitionVersion)
@@ -795,7 +1034,11 @@ public class Dialog : ContentControl, IDialogHost
             return;
         }
 
-        StopCompositionAnimations(finalOverlayOpacity: 0.0f, finalSurfaceOpacity: 0.0f);
+        bool hasCustomTransition = OverlayTransition is not null;
+        if (!hasCustomTransition)
+        {
+            StopCompositionAnimations(finalOverlayOpacity: 0.0f, finalSurfaceOpacity: 0.0f);
+        }
 
         bool hadActiveRequest = _activeRequest is not null;
         int clearedNestedCount = _clearedNestedCount;
@@ -807,22 +1050,30 @@ public class Dialog : ContentControl, IDialogHost
         {
             _overlay.IsVisible = false;
             _overlay.IsHitTestVisible = false;
-            OverlayCompositionAnimator.SetOpacityWithoutTransition(_overlay, 0);
+            if (!hasCustomTransition)
+            {
+                OverlayCompositionAnimator.SetOpacityWithoutTransition(_overlay, 0);
+            }
         }
 
         if (_surface is not null)
         {
             _surface.IsVisible = false;
             _surface.IsHitTestVisible = false;
-            OverlayCompositionAnimator.SetOpacityWithoutTransition(_surface, 0);
+            if (!hasCustomTransition)
+            {
+                OverlayCompositionAnimator.SetOpacityWithoutTransition(_surface, 0);
+            }
         }
 
-        if (_scaleTransform is not null)
+        if (!hasCustomTransition && _scaleTransform is not null)
         {
-            OverlayCompositionAnimator.SetScaleWithoutTransition(_scaleTransform, 0.96, 0.96);
+            double closedScale = ScaleFrom;
+            OverlayCompositionAnimator.SetScaleWithoutTransition(_scaleTransform, closedScale, closedScale);
         }
 
-        Closed?.Invoke(this, new DialogClosedEventArgs(reason, result));
+        RestoreBackgroundTabNavigation();
+        OnClosed(new DialogClosedEventArgs(reason, result));
         if (!IsOpen)
         {
             RestoreHostOptions();
@@ -910,7 +1161,10 @@ public class Dialog : ContentControl, IDialogHost
 
             _overlay.IsVisible = _isPresented;
             _overlay.IsHitTestVisible = _isPresented;
-            _overlay.Opacity = targetOverlayOpacity;
+            if (OverlayTransition is null || !IsOverlayVisible)
+            {
+                _overlay.Opacity = targetOverlayOpacity;
+            }
         }
 
         ApplySurfaceVisualState(open);
@@ -922,12 +1176,15 @@ public class Dialog : ContentControl, IDialogHost
         {
             _surface.IsVisible = _isPresented;
             _surface.IsHitTestVisible = open;
-            _surface.Opacity = open ? 1 : 0;
+            if (OverlayTransition is null)
+            {
+                _surface.Opacity = open ? 1 : 0;
+            }
         }
 
-        if (_scaleTransform is not null)
+        if (OverlayTransition is null && _scaleTransform is not null)
         {
-            var scale = open ? 1 : 0.96;
+            var scale = open ? 1 : ScaleFrom;
             _scaleTransform.ScaleX = scale;
             _scaleTransform.ScaleY = scale;
         }
@@ -988,10 +1245,11 @@ public class Dialog : ContentControl, IDialogHost
                 0.0f,
                 duration,
                 AnimationEasing);
+            double closedScale = ScaleFrom;
             bool scaleAnimated = OverlayCompositionAnimator.TryAnimateScale(
                 _surface,
                 new Vector3D(fromScale, fromScale, 1.0),
-                new Vector3D(0.96, 0.96, 1.0),
+                new Vector3D(closedScale, closedScale, 1.0),
                 OverlayCompositionAnimator.GetCenterPoint(_surface),
                 duration,
                 AnimationEasing);
@@ -1012,8 +1270,9 @@ public class Dialog : ContentControl, IDialogHost
         _surface.Opacity = 0;
         if (_scaleTransform is not null)
         {
-            _scaleTransform.ScaleX = 0.96;
-            _scaleTransform.ScaleY = 0.96;
+            double closedScale = ScaleFrom;
+            _scaleTransform.ScaleX = closedScale;
+            _scaleTransform.ScaleY = closedScale;
         }
     }
 
@@ -1079,7 +1338,7 @@ public class Dialog : ContentControl, IDialogHost
             _surfaceCloseEasing,
             Stopwatch.GetTimestamp());
         float opacity = (float)Math.Clamp(_surfaceCloseFromOpacity * (1.0 - progress), 0.0, 1.0);
-        double scale = _surfaceCloseFromScale + ((0.96 - _surfaceCloseFromScale) * progress);
+        double scale = _surfaceCloseFromScale + ((ScaleFrom - _surfaceCloseFromScale) * progress);
         return (opacity, scale);
     }
 
@@ -1093,6 +1352,11 @@ public class Dialog : ContentControl, IDialogHost
 
     private void OnAnimationConfigurationChanged()
     {
+        if (OverlayTransition is not null)
+        {
+            return;
+        }
+
         if (_isOpenTransitionPending && IsOpen && GetEffectiveAnimationDuration() <= TimeSpan.Zero)
         {
             _transitionVersion++;
@@ -1105,7 +1369,7 @@ public class Dialog : ContentControl, IDialogHost
             ApplyVisualState(true);
             ConfigureTransitions();
             FocusDialogContent();
-            Opened?.Invoke(this, EventArgs.Empty);
+            OnOpened();
             return;
         }
 
@@ -1114,7 +1378,7 @@ public class Dialog : ContentControl, IDialogHost
 
     private void ConfigureTransitions()
     {
-        if (_isOpenTransitionPending || _overlay is null || _surface is null || _scaleTransform is null)
+        if (OverlayTransition is not null || _isOpenTransitionPending || _overlay is null || _surface is null || _scaleTransform is null)
         {
             return;
         }
@@ -1157,6 +1421,11 @@ public class Dialog : ContentControl, IDialogHost
 
     private void ClearTransitions()
     {
+        if (OverlayTransition is not null)
+        {
+            return;
+        }
+
         if (_overlay is not null)
         {
             _overlay.Transitions = null;
@@ -1170,6 +1439,92 @@ public class Dialog : ContentControl, IDialogHost
         if (_scaleTransform is not null)
         {
             _scaleTransform.Transitions = null;
+        }
+    }
+
+    private void EnsureBuiltInSurfaceTransform()
+    {
+        if (_surface is null)
+        {
+            return;
+        }
+
+        double initialScale = _isVisualOpen ? 1.0 : ScaleFrom;
+        _scaleTransform ??= new ScaleTransform(initialScale, initialScale);
+        _surface.RenderTransform = _scaleTransform;
+        _surface.RenderTransformOrigin = RelativePoint.Center;
+    }
+
+    private void OnScaleFromChanged()
+    {
+        if (OverlayTransition is null && !_isVisualOpen && _scaleTransform is not null)
+        {
+            double closedScale = ScaleFrom;
+            OverlayCompositionAnimator.SetScaleWithoutTransition(_scaleTransform, closedScale, closedScale);
+        }
+    }
+
+    private void ApplySurfaceAlignment()
+    {
+        if (_surface is not null)
+        {
+            _surface.HorizontalAlignment = HorizontalDialogAlignment;
+            _surface.VerticalAlignment = VerticalDialogAlignment;
+        }
+    }
+
+    private void ApplyOverlayAutomationName()
+    {
+        if (_overlay is not null)
+        {
+            AutomationProperties.SetName(_overlay, CloseOverlayAutomationName);
+        }
+    }
+
+    private void OnOverlayTransitionChanged(AvaloniaPropertyChangedEventArgs args)
+    {
+        CancelActiveCustomTransition();
+        if (args.GetNewValue<IOverlayTransition?>() is null)
+        {
+            EnsureBuiltInSurfaceTransform();
+            ConfigureTransitions();
+        }
+        else
+        {
+            StopCompositionAnimations();
+            _scaleTransform = null;
+        }
+    }
+
+    private void CancelActiveCustomTransition()
+    {
+        if (_activeCustomTransition is not null)
+        {
+            IOverlayTransition active = _activeCustomTransition;
+            _activeCustomTransition = null;
+            active.Cancel(this, IsOverlayVisible ? _overlay : null, _surface);
+        }
+    }
+
+    private void SuppressBackgroundTabNavigation()
+    {
+        if (_contentPresenter is not null && !_isBackgroundTabNavigationSuppressed)
+        {
+            _savedBackgroundTabNavigation = KeyboardNavigation.GetTabNavigation(_contentPresenter);
+            KeyboardNavigation.SetTabNavigation(_contentPresenter, KeyboardNavigationMode.None);
+            _isBackgroundTabNavigationSuppressed = true;
+        }
+    }
+
+    private void RestoreBackgroundTabNavigation()
+    {
+        if (_isBackgroundTabNavigationSuppressed)
+        {
+            _isBackgroundTabNavigationSuppressed = false;
+            if (_contentPresenter is not null)
+            {
+                KeyboardNavigation.SetTabNavigation(_contentPresenter, _savedBackgroundTabNavigation);
+            }
         }
     }
 

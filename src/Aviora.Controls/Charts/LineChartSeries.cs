@@ -3,21 +3,9 @@ using Avalonia.Media;
 
 namespace Aviora.Controls;
 
-/// <summary>Describes one named data series in a <see cref="LineChart"/>.</summary>
-public sealed class LineChartSeries : AvaloniaObject
+/// <summary>Describes one named line data series in a <see cref="CartesianChart"/> or <see cref="LineChart"/>.</summary>
+public class LineChartSeries : ChartSeries
 {
-    /// <summary>Defines the <see cref="Title"/> property.</summary>
-    public static readonly StyledProperty<string?> TitleProperty =
-        AvaloniaProperty.Register<LineChartSeries, string?>(nameof(Title));
-
-    /// <summary>Defines the <see cref="ItemsSource"/> property.</summary>
-    public static readonly StyledProperty<IEnumerable<IChartDataPoint>?> ItemsSourceProperty =
-        AvaloniaProperty.Register<LineChartSeries, IEnumerable<IChartDataPoint>?>(nameof(ItemsSource));
-
-    /// <summary>Defines the <see cref="Values"/> property.</summary>
-    public static readonly StyledProperty<IEnumerable<double>?> ValuesProperty =
-        AvaloniaProperty.Register<LineChartSeries, IEnumerable<double>?>(nameof(Values));
-
     /// <summary>Defines the <see cref="LineBrush"/> property.</summary>
     public static readonly StyledProperty<IBrush?> LineBrushProperty =
         AvaloniaProperty.Register<LineChartSeries, IBrush?>(nameof(LineBrush));
@@ -29,10 +17,6 @@ public sealed class LineChartSeries : AvaloniaObject
     /// <summary>Defines the <see cref="PointBrush"/> property.</summary>
     public static readonly StyledProperty<IBrush?> PointBrushProperty =
         AvaloniaProperty.Register<LineChartSeries, IBrush?>(nameof(PointBrush));
-
-    /// <summary>Defines the <see cref="IsVisible"/> property.</summary>
-    public static readonly StyledProperty<bool> IsVisibleProperty =
-        AvaloniaProperty.Register<LineChartSeries, bool>(nameof(IsVisible), true);
 
     /// <summary>Defines the <see cref="LineThickness"/> property.</summary>
     public static readonly StyledProperty<double?> LineThicknessProperty =
@@ -66,27 +50,6 @@ public sealed class LineChartSeries : AvaloniaObject
     public static readonly StyledProperty<double?> PointStrokeThicknessProperty =
         AvaloniaProperty.Register<LineChartSeries, double?>(nameof(PointStrokeThickness));
 
-    /// <summary>Gets or sets the name used to identify this series.</summary>
-    public string? Title
-    {
-        get => GetValue(TitleProperty);
-        set => SetValue(TitleProperty, value);
-    }
-
-    /// <summary>Gets or sets the rich data points in this series.</summary>
-    public IEnumerable<IChartDataPoint>? ItemsSource
-    {
-        get => GetValue(ItemsSourceProperty);
-        set => SetValue(ItemsSourceProperty, value);
-    }
-
-    /// <summary>Gets or sets simple numeric values used when <see cref="ItemsSource"/> is not set.</summary>
-    public IEnumerable<double>? Values
-    {
-        get => GetValue(ValuesProperty);
-        set => SetValue(ValuesProperty, value);
-    }
-
     /// <summary>Gets or sets the line brush for this series.</summary>
     public IBrush? LineBrush
     {
@@ -106,13 +69,6 @@ public sealed class LineChartSeries : AvaloniaObject
     {
         get => GetValue(PointBrushProperty);
         set => SetValue(PointBrushProperty, value);
-    }
-
-    /// <summary>Gets or sets whether this series is visible.</summary>
-    public bool IsVisible
-    {
-        get => GetValue(IsVisibleProperty);
-        set => SetValue(IsVisibleProperty, value);
     }
 
     /// <summary>Gets or sets an optional line thickness override for this series.</summary>
@@ -170,4 +126,7 @@ public sealed class LineChartSeries : AvaloniaObject
         get => GetValue(PointStrokeThicknessProperty);
         set => SetValue(PointStrokeThicknessProperty, value);
     }
+
+    /// <inheritdoc />
+    public override IBrush? LegendBrush => LineBrush ?? Brush;
 }

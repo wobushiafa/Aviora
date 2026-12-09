@@ -1,24 +1,8 @@
 <ResourceDictionary xmlns="https://github.com/avaloniaui"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-  <!-- Fallback values also make the palette usable when no theme variant is resolved. -->
-  <SolidColorBrush x:Key="AvioraAccentBrush" Color="#0F766E" />
-  <SolidColorBrush x:Key="AvioraAccentStrongBrush" Color="#115E59" />
-  <SolidColorBrush x:Key="AvioraInfoBrush" Color="#2563EB" />
-  <SolidColorBrush x:Key="AvioraSuccessBrush" Color="#16A34A" />
-  <SolidColorBrush x:Key="AvioraWarningBrush" Color="#D97706" />
-  <SolidColorBrush x:Key="AvioraDangerBrush" Color="#DC2626" />
-  <SolidColorBrush x:Key="AvioraSurfaceBrush" Color="#FFFFFF" />
-  <SolidColorBrush x:Key="AvioraSurfaceRaisedBrush" Color="#F8FAFC" />
-  <SolidColorBrush x:Key="AvioraBorderBrush" Color="#CBD5E1" />
-  <SolidColorBrush x:Key="AvioraSubtleBrush" Color="#E2E8F0" />
-  <SolidColorBrush x:Key="AvioraMutedBrush" Color="#94A3B8" />
-  <SolidColorBrush x:Key="AvioraTextBrush" Color="#0F172A" />
-  <SolidColorBrush x:Key="AvioraTextMutedBrush" Color="#64748B" />
-  <SolidColorBrush x:Key="AvioraOverlayBrush" Color="#700F172A" />
-  <SolidColorBrush x:Key="AvioraHighlightBrush" Color="#CCFFFFFF" />
-
   <ResourceDictionary.ThemeDictionaries>
-    <ResourceDictionary x:Key="Light">
+    <!-- Default (also resolved for Light theme variant) ensures single shared brush instances and full Dark override support. -->
+    <ResourceDictionary x:Key="Default">
       <SolidColorBrush x:Key="AvioraAccentBrush" Color="#0F766E" />
       <SolidColorBrush x:Key="AvioraAccentStrongBrush" Color="#115E59" />
       <SolidColorBrush x:Key="AvioraInfoBrush" Color="#2563EB" />
@@ -33,6 +17,8 @@
       <SolidColorBrush x:Key="AvioraTextBrush" Color="#0F172A" />
       <SolidColorBrush x:Key="AvioraTextMutedBrush" Color="#64748B" />
       <SolidColorBrush x:Key="AvioraOverlayBrush" Color="#700F172A" />
+      <SolidColorBrush x:Key="AvioraOverlayForegroundBrush" Color="#FFFFFF" />
+      <SolidColorBrush x:Key="AvioraOverlayTrackBrush" Color="#66FFFFFF" />
       <SolidColorBrush x:Key="AvioraHighlightBrush" Color="#CCFFFFFF" />
     </ResourceDictionary>
 
@@ -51,6 +37,8 @@
       <SolidColorBrush x:Key="AvioraTextBrush" Color="#F8FAFC" />
       <SolidColorBrush x:Key="AvioraTextMutedBrush" Color="#CBD5E1" />
       <SolidColorBrush x:Key="AvioraOverlayBrush" Color="#99000000" />
+      <SolidColorBrush x:Key="AvioraOverlayForegroundBrush" Color="#F8FAFC" />
+      <SolidColorBrush x:Key="AvioraOverlayTrackBrush" Color="#55F8FAFC" />
       <SolidColorBrush x:Key="AvioraHighlightBrush" Color="#99FFFFFF" />
     </ResourceDictionary>
   </ResourceDictionary.ThemeDictionaries>

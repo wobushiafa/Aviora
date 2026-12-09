@@ -6,20 +6,40 @@ namespace Aviora.Controls;
 /// <summary>
 /// Default queued implementation of <see cref="IDrawerService"/>.
 /// </summary>
-public sealed class DrawerService : IDrawerHostService
+public class DrawerService : IDrawerHostService
 {
     private readonly object _syncRoot = new();
     private readonly Dictionary<string, HostState> _hosts = new(StringComparer.Ordinal);
+    private readonly DrawerServiceOptions? _options;
+
+    /// <summary>Initializes a drawer service that uses each host's configured defaults.</summary>
+    public DrawerService()
+        : this(null)
+    {
+    }
+
+    /// <summary>Initializes a drawer service with optional application-wide presentation defaults.</summary>
+    public DrawerService(DrawerServiceOptions? options)
+    {
+        _options = options;
+    }
+
+    /// <summary>Gets the application-wide options configured for this service, if any.</summary>
+    protected DrawerServiceOptions? Options => _options;
 
     /// <inheritdoc />
-    public Task<DrawerResult> ShowAsync(DrawerRequest request, CancellationToken cancellationToken = default)
+    public virtual Task<DrawerResult> ShowAsync(DrawerRequest request, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
+        ArgumentException.ThrowIfNullOrWhiteSpace(request.HostId);
 
         if (cancellationToken.IsCancellationRequested)
         {
             return Task.FromCanceled<DrawerResult>(cancellationToken);
         }
+
+        request = ApplyOptions(request);
+        ArgumentException.ThrowIfNullOrWhiteSpace(request.HostId);
 
         var operation = new DrawerOperation(this, request, cancellationToken);
         if (request.ContentFactory is null)
@@ -49,9 +69,36 @@ public sealed class DrawerService : IDrawerHostService
         return operation.Completion.Task;
     }
 
-    /// <inheritdoc />
-    public bool Close(string hostId = DrawerHost.DefaultId, object? result = null)
+    /// <summary>Applies service-level default options to an incoming drawer request.</summary>
+    protected virtual DrawerRequest ApplyOptions(DrawerRequest request)
     {
+        if (_options is null)
+        {
+            return request;
+        }
+
+        return new DrawerRequest(request.Content)
+        {
+            ContentFactory = request.ContentFactory,
+            HostId = request.HostId,
+            Placement = request.Placement ?? _options.DefaultPlacement,
+            DisplayMode = request.DisplayMode ?? _options.DefaultDisplayMode,
+            Size = request.Size ?? _options.DefaultSize,
+            IsLightDismissEnabled = request.IsLightDismissEnabled ?? _options.DefaultLightDismiss,
+            IsEscapeKeyEnabled = request.IsEscapeKeyEnabled ?? _options.DefaultEscapeKey,
+            IsOverlayVisible = request.IsOverlayVisible ?? _options.DefaultOverlayVisible,
+            IsAnimationEnabled = request.IsAnimationEnabled ?? _options.DefaultAnimationEnabled,
+            PaneAnimationDuration = request.PaneAnimationDuration ?? _options.DefaultPaneAnimationDuration,
+            OverlayAnimationDuration = request.OverlayAnimationDuration ?? _options.DefaultOverlayAnimationDuration,
+            Tag = request.Tag,
+        };
+    }
+
+    /// <inheritdoc />
+    public virtual bool Close(string hostId = DrawerHost.DefaultId, object? result = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(hostId);
+
         DrawerOperation? operation;
         lock (_syncRoot)
         {
@@ -67,9 +114,10 @@ public sealed class DrawerService : IDrawerHostService
     }
 
     /// <inheritdoc />
-    public void Attach(IDrawerHost host, string hostId)
+    public virtual void Attach(IDrawerHost host, string hostId)
     {
         ArgumentNullException.ThrowIfNull(host);
+        ArgumentException.ThrowIfNullOrWhiteSpace(hostId);
 
         lock (_syncRoot)
         {
@@ -86,8 +134,11 @@ public sealed class DrawerService : IDrawerHostService
     }
 
     /// <inheritdoc />
-    public void Detach(IDrawerHost host, string hostId)
+    public virtual void Detach(IDrawerHost host, string hostId)
     {
+        ArgumentNullException.ThrowIfNull(host);
+        ArgumentException.ThrowIfNullOrWhiteSpace(hostId);
+
         List<DrawerOperation>? detached = null;
         lock (_syncRoot)
         {
@@ -122,8 +173,11 @@ public sealed class DrawerService : IDrawerHostService
     }
 
     /// <inheritdoc />
-    public void Complete(IDrawerHost host, string hostId, object? result, DrawerCloseReason reason)
+    public virtual void Complete(IDrawerHost host, string hostId, object? result, DrawerCloseReason reason)
     {
+        ArgumentNullException.ThrowIfNull(host);
+        ArgumentException.ThrowIfNullOrWhiteSpace(hostId);
+
         DrawerOperation? operation;
         lock (_syncRoot)
         {
@@ -139,6 +193,17 @@ public sealed class DrawerService : IDrawerHostService
         operation?.Complete(new DrawerResult(result, reason));
         ScheduleNext(hostId);
     }
+
+    /// <summary>Posts a host interaction callback to the UI thread.</summary>
+    protected virtual void PostToUI(Action action) => Dispatcher.UIThread.Post(action);
+
+    /// <summary>Invokes presentation on the resolved visual host.</summary>
+    protected virtual void PresentOnHost(IDrawerHost host, DrawerRequest request, object? content) =>
+        host.Present(request, content);
+
+    /// <summary>Invokes close on the resolved visual host.</summary>
+    protected virtual bool CloseOnHost(IDrawerHost host, DrawerCloseReason reason, object? result) =>
+        host.TryClose(reason, result);
 
     private void Cancel(DrawerOperation operation)
     {
@@ -171,11 +236,11 @@ public sealed class DrawerService : IDrawerHostService
         }
         else if (host is not null)
         {
-            Dispatcher.UIThread.Post(() => CancelActive(operation, host));
+            PostToUI(() => CancelActive(operation, host));
         }
     }
 
-    private void ScheduleNext(string hostId) => Dispatcher.UIThread.Post(() => PresentNext(hostId));
+    private void ScheduleNext(string hostId) => PostToUI(() => PresentNext(hostId));
 
     private void PresentNext(string hostId)
     {
@@ -216,7 +281,7 @@ public sealed class DrawerService : IDrawerHostService
             }
         }
 
-        host.Present(operation.Request, operation.Content);
+        PresentOnHost(host, operation.Request, operation.Content);
     }
 
     private void FailActiveOperation(DrawerOperation operation, IDrawerHost host, Exception exception)
@@ -276,7 +341,7 @@ public sealed class DrawerService : IDrawerHostService
             return false;
         }
 
-        Dispatcher.UIThread.Post(() => CloseActive(operation, host, reason, result));
+        PostToUI(() => CloseActive(operation, host, reason, result));
         return true;
     }
 
@@ -292,7 +357,7 @@ public sealed class DrawerService : IDrawerHostService
             }
         }
 
-        host.TryClose(reason, result);
+        CloseOnHost(host, reason, result);
     }
 
     private void CancelActive(DrawerOperation operation, IDrawerHost host)
@@ -307,7 +372,7 @@ public sealed class DrawerService : IDrawerHostService
             }
         }
 
-        if (!host.TryClose(DrawerCloseReason.Canceled))
+        if (!CloseOnHost(host, DrawerCloseReason.Canceled, null))
         {
             CompleteIfActive(operation, host, DrawerCloseReason.Canceled);
         }

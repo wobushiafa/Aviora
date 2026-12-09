@@ -4,12 +4,35 @@ using Aviora.Core.Charts;
 
 namespace Aviora.Controls;
 
+internal sealed record ResolvedYAxis(
+    ChartAxis? Axis,
+    string? Key,
+    ChartAxisPosition Position,
+    ChartAxisScale Scale,
+    ChartAxisScaleMode ScaleMode,
+    bool IsInverted,
+    bool IsVisible,
+    IReadOnlyList<string> Labels,
+    double ReservedWidth,
+    double LabelAreaWidth,
+    double TitleThickness)
+{
+    public double MapY(double value, Rect plot) =>
+        ChartLayoutCalculator.MapY(value, plot, Scale, ScaleMode, IsInverted);
+
+    public double UnmapY(double screenY, Rect plot) =>
+        ChartLayoutCalculator.UnmapY(screenY, plot, Scale, ScaleMode, IsInverted);
+
+    public double ClampValue(double value) =>
+        ChartLayoutCalculator.ClampToScale(value, Scale, ScaleMode);
+}
+
 internal sealed record LegendHitItem(
     int SeriesIndex,
     string Title,
     IBrush Brush,
     bool IsVisible,
-    AvaloniaObject? SeriesObject,
+    ChartSeries? Series,
     Rect Bounds,
     FormattedText Text,
     Point TextPosition,
@@ -50,17 +73,64 @@ internal sealed class ChartRenderState
 
     public IReadOnlyList<string> ExplicitXAxisLabels { get; init; } = [];
 
+    public IReadOnlyList<ResolvedYAxis> YAxes { get; init; } = [];
+
+    public ResolvedYAxis? PrimaryYAxis { get; init; }
+
+    public bool IsXAxisInverted { get; init; }
+
     public bool IsMultiSeries { get; init; }
 
     public IReadOnlyList<ChartDataPipeline.ChartSeriesMeta> SeriesMeta { get; init; } = [];
 
     public IReadOnlyList<LegendHitItem> LegendItems { get; init; } = [];
 
+    public double LegendTopHeight { get; init; }
+
+    public double LegendBottomHeight { get; init; }
+
     public int GridLineCount => Math.Max(2, YAxisLabels.Count);
 
     internal bool HasCachedColumnIndices { get; set; }
 
     internal int[]? CachedColumnIndices { get; set; }
+
+    internal ResolvedYAxis ResolveYAxis(string? yAxisKey)
+    {
+        if (!string.IsNullOrEmpty(yAxisKey))
+        {
+            for (int i = 0; i < YAxes.Count; i++)
+            {
+                if (string.Equals(YAxes[i].Key, yAxisKey, StringComparison.Ordinal))
+                {
+                    return YAxes[i];
+                }
+            }
+        }
+
+        if (PrimaryYAxis != null)
+        {
+            return PrimaryYAxis;
+        }
+
+        if (YAxes.Count > 0)
+        {
+            return YAxes[0];
+        }
+
+        return new ResolvedYAxis(
+            null,
+            null,
+            ChartAxisPosition.Left,
+            Scale,
+            ChartAxisScaleMode.Linear,
+            IsInverted: false,
+            IsVisible: true,
+            YAxisLabels,
+            Layout.LeftAxisWidth,
+            Layout.LeftAxisWidth,
+            0);
+    }
 
     internal int[] VisibleSeriesOrder
     {
@@ -241,7 +311,7 @@ internal sealed class ChartRenderState
         var intervals = new StackedBarInterval[_categoryItemIndices.Length];
         double[]? absTotals = isStacked100 ? new double[CategoryCount] : null;
         Rect plot = Layout.Plot;
-        ChartAxisScale scale = Scale;
+        ResolvedYAxis primaryAxis = ResolveYAxis(null);
 
         for (int category = 0; category < CategoryCount; category++)
         {
@@ -292,8 +362,8 @@ internal sealed class ChartRenderState
                     negAccum = topVal;
                 }
 
-                double yBase = ChartLayoutCalculator.MapY(Math.Clamp(baseVal, scale.Minimum, scale.Maximum), plot, scale);
-                double yTop = ChartLayoutCalculator.MapY(Math.Clamp(topVal, scale.Minimum, scale.Maximum), plot, scale);
+                double yBase = primaryAxis.MapY(primaryAxis.ClampValue(baseVal), plot);
+                double yTop = primaryAxis.MapY(primaryAxis.ClampValue(topVal), plot);
                 intervals[pos] = new StackedBarInterval(
                     itemIndex,
                     Math.Min(yTop, yBase),

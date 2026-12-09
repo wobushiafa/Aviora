@@ -1,8 +1,82 @@
 namespace Aviora.Presentation.Loadings;
 
-/// <summary>Provides exception-safe loading scopes for asynchronous operations.</summary>
+/// <summary>Provides exception-safe loading scopes and convenience overloads for <see cref="ILoadingService"/>.</summary>
 public static class LoadingServiceExtensions
 {
+    /// <summary>Shows a loading presentation whose content is produced by a factory.</summary>
+    public static ILoadingSession Show(
+        this ILoadingService service,
+        Func<object?> contentFactory,
+        LoadingRequestOptions? options = null,
+        string hostId = LoadingHost.DefaultId,
+        CancellationToken cancellationToken = default)
+    {
+        if (service is null)
+        {
+            throw new ArgumentNullException(nameof(service));
+        }
+
+        if (contentFactory is null)
+        {
+            throw new ArgumentNullException(nameof(contentFactory));
+        }
+
+        var request = new LoadingRequest
+        {
+            ContentFactory = contentFactory,
+            Options = options,
+            HostId = hostId,
+        };
+        return service.Show(request, cancellationToken);
+    }
+
+    /// <summary>Shows a loading presentation with per-request options.</summary>
+    public static ILoadingSession Show(
+        this ILoadingService service,
+        LoadingRequestOptions options,
+        object? content = null,
+        string hostId = LoadingHost.DefaultId,
+        CancellationToken cancellationToken = default)
+    {
+        if (service is null)
+        {
+            throw new ArgumentNullException(nameof(service));
+        }
+
+        if (options is null)
+        {
+            throw new ArgumentNullException(nameof(options));
+        }
+
+        var request = new LoadingRequest(content)
+        {
+            Options = options,
+            HostId = hostId,
+        };
+        return service.Show(request, cancellationToken);
+    }
+
+    /// <summary>Shows a loading presentation with explicit content and optional per-request options.</summary>
+    public static ILoadingSession Show(
+        this ILoadingService service,
+        object? content,
+        LoadingRequestOptions? options,
+        string hostId = LoadingHost.DefaultId,
+        CancellationToken cancellationToken = default)
+    {
+        if (service is null)
+        {
+            throw new ArgumentNullException(nameof(service));
+        }
+
+        var request = new LoadingRequest(content)
+        {
+            Options = options,
+            HostId = hostId,
+        };
+        return service.Show(request, cancellationToken);
+    }
+
     /// <summary>Runs an asynchronous operation while a loading presentation is active.</summary>
     public static async Task RunAsync(
         this ILoadingService service,
@@ -61,7 +135,7 @@ public static class LoadingServiceExtensions
         }
         cancellationToken.ThrowIfCancellationRequested();
 
-        using ILoadingSession session = service.Show(request);
+        using ILoadingSession session = service.Show(request, cancellationToken);
         await operation(cancellationToken).ConfigureAwait(false);
     }
 
@@ -83,7 +157,7 @@ public static class LoadingServiceExtensions
         }
         cancellationToken.ThrowIfCancellationRequested();
 
-        using ILoadingSession session = service.Show(request);
+        using ILoadingSession session = service.Show(request, cancellationToken);
         return await operation(cancellationToken).ConfigureAwait(false);
     }
 }

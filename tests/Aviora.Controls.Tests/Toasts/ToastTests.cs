@@ -1,6 +1,8 @@
 using System.Windows.Input;
 using Avalonia;
+using Avalonia.Animation;
 using Avalonia.Animation.Easings;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
 using Avalonia.Headless;
@@ -823,6 +825,187 @@ public class ToastTests
         finally
         {
             window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Custom_OverlayTransition_on_ToastHost_preserves_user_transform_and_transitions()
+    {
+        var transition = new RecordingToastTransition();
+        var userTransform = new RotateTransform(5);
+        var userTransitions = new Transitions
+        {
+            new DoubleTransition { Property = Visual.OpacityProperty, Duration = TimeSpan.FromMilliseconds(40) },
+        };
+        var service = new ToastService();
+        var host = new CustomToastHost
+        {
+            Service = service,
+            OverlayTransition = transition,
+            CustomTransform = userTransform,
+            CustomTransitions = userTransitions,
+        };
+        var window = new Window { Content = host };
+
+        try
+        {
+            window.Show();
+            IToastSession session = service.Show(Persistent("Custom animated toast"));
+            await FlushDispatcherAsync();
+
+            Toast toast = Assert.Single(host.ActiveToasts);
+            Assert.Equal(1, transition.PrepareOpenCount);
+            Assert.Equal(1, transition.RunOpenCount);
+            Assert.Same(userTransform, toast.RenderTransform);
+            Assert.Same(userTransitions, toast.Transitions);
+            Assert.Equal(1, host.CreateContainerCount);
+            Assert.Equal(1, host.OpenedHookCount);
+
+            Assert.True(session.Dismiss());
+            await FlushDispatcherAsync();
+
+            Assert.Equal(1, transition.RunCloseCount);
+            Assert.Equal(ToastDismissReason.Programmatic, await session.Completion);
+            Assert.Equal(1, host.ClosedHookCount);
+            Assert.Same(userTransform, toast.RenderTransform);
+            Assert.Same(userTransitions, toast.Transitions);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task ToastService_options_MaxQueueSize_subclassing_StackOrder_and_Toast_customization_work()
+    {
+        var options = new ToastServiceOptions
+        {
+            DefaultPlacement = ToastPlacement.BottomLeft,
+            DefaultDuration = Timeout.InfiniteTimeSpan,
+            DefaultSeverity = ToastSeverity.Warning,
+            DefaultDismissible = false,
+            MaxQueueSize = 2,
+        };
+        var service = new CustomToastService(options);
+        var host = CreateHost(service);
+        host.StackOrder = ToastStackOrder.OldestOnTop;
+        host.ReflowAnimationEasing = new QuadraticEaseOut();
+        var window = new Window { Content = host };
+
+        try
+        {
+            Assert.Throws<ArgumentException>(() => service.Clear("  "));
+            window.Show();
+
+            IToastSession first = service.Show(new ToastRequest("First"));
+            IToastSession second = service.Show(new ToastRequest("Second"));
+            IToastSession third = service.Show(new ToastRequest("Third") { Severity = ToastSeverity.Success });
+            await FlushDispatcherAsync();
+
+            // MaxQueueSize = 2 evicted the oldest toast ("First").
+            Assert.Equal(ToastDismissReason.Cleared, await first.Completion);
+            Assert.Equal(2, host.ActiveToasts.Count);
+            Assert.True(service.PresentCount >= 2);
+
+            Toast secondToast = host.ActiveToasts.Single(t => Equals(t.Content, "Second"));
+            Toast thirdToast = host.ActiveToasts.Single(t => Equals(t.Content, "Third"));
+
+            Assert.Equal(ToastPlacement.BottomLeft, secondToast.Placement);
+            Assert.Equal(ToastSeverity.Warning, secondToast.Severity);
+            Assert.False(secondToast.IsDismissible);
+            Assert.Equal(ToastSeverity.Success, thirdToast.Severity);
+
+            // StackOrder = OldestOnTop places older toast at index 0 and newer toast at index 1.
+            StackPanel bottomLeftPanel = host.GetVisualDescendants()
+                .OfType<StackPanel>()
+                .Single(p => p.Name == ToastHost.BottomLeftPartName);
+            Assert.Same(secondToast, bottomLeftPanel.Children[0]);
+            Assert.Same(thirdToast, bottomLeftPanel.Children[1]);
+
+            // Toast.BoxShadow & Toast.DismissAutomationName customization
+            var shadow = new BoxShadows(new BoxShadow { Blur = 12, OffsetY = 4 });
+            secondToast.BoxShadow = shadow;
+            secondToast.DismissAutomationName = "Close alert";
+            Assert.Equal(shadow, secondToast.BoxShadow);
+
+            Button closeButton = secondToast.GetVisualDescendants()
+                .OfType<Button>()
+                .Single(b => b.Name == Toast.ClosePartName);
+            Assert.Equal("Close alert", AutomationProperties.GetName(closeButton));
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    private sealed class RecordingToastTransition : IOverlayTransition
+    {
+        public int PrepareOpenCount { get; private set; }
+        public int RunOpenCount { get; private set; }
+        public int RunCloseCount { get; private set; }
+
+        public TimeSpan GetOpenDuration(Control host) => TimeSpan.Zero;
+        public TimeSpan GetCloseDuration(Control host) => TimeSpan.Zero;
+
+        public void PrepareOpen(Control host, Visual? overlay, Visual? surface) => PrepareOpenCount++;
+
+        public void RunOpen(Control host, Visual? overlay, Visual? surface, Action onCompleted)
+        {
+            RunOpenCount++;
+            onCompleted();
+        }
+
+        public void RunClose(Control host, Visual? overlay, Visual? surface, Action onCompleted)
+        {
+            RunCloseCount++;
+            onCompleted();
+        }
+
+        public void Cancel(Control host, Visual? overlay, Visual? surface)
+        {
+        }
+    }
+
+    private sealed class CustomToastHost : ToastHost
+    {
+        public ITransform? CustomTransform { get; set; }
+        public Transitions? CustomTransitions { get; set; }
+        public int CreateContainerCount { get; private set; }
+        public int OpenedHookCount { get; private set; }
+        public int ClosedHookCount { get; private set; }
+
+        protected override Toast CreateToastContainer(ToastRequest request, object? content)
+        {
+            CreateContainerCount++;
+            Toast toast = base.CreateToastContainer(request, content);
+            toast.RenderTransform = CustomTransform;
+            toast.Transitions = CustomTransitions;
+            return toast;
+        }
+
+        protected override void OnToastOpened(ToastOpenedEventArgs e)
+        {
+            OpenedHookCount++;
+            base.OnToastOpened(e);
+        }
+
+        protected override void OnToastClosed(ToastClosedEventArgs e)
+        {
+            ClosedHookCount++;
+            base.OnToastClosed(e);
+        }
+    }
+
+    private sealed class CustomToastService(ToastServiceOptions? options) : ToastService(options)
+    {
+        public int PresentCount { get; private set; }
+
+        protected override void PresentOnHost(IToastHost host, ToastPresentation presentation)
+        {
+            PresentCount++;
+            base.PresentOnHost(host, presentation);
         }
     }
 

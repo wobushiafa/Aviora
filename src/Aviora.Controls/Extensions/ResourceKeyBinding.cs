@@ -1,52 +1,42 @@
-using System.Globalization;
 using Avalonia;
-using Avalonia.Data;
-using Avalonia.Data.Converters;
 using Avalonia.Markup.Xaml;
+using Avalonia.Markup.Xaml.MarkupExtensions;
 
 namespace Aviora.Controls.Extensions;
 
-/// <summary>Creates a binding that resolves an application resource by key.</summary>
-/// <param name="key">The resource key to resolve.</param>
-public sealed class ResourceKeyBinding(string key) : MarkupExtension
+/// <summary>
+/// Creates a dynamic resource binding that resolves a resource by key across the target's
+/// local resource tree, <see cref="Avalonia.Controls.ThemeVariantScope"/>, and application theme variants.
+/// </summary>
+public class ResourceKeyBinding : MarkupExtension
 {
-    /// <summary>Gets the resource key to resolve.</summary>
-    public string Key { get; } = key;
-
-    /// <summary>Creates the binding used to resolve <see cref="Key"/>.</summary>
-    /// <param name="serviceProvider">The XAML service provider.</param>
-    /// <returns>A binding that resolves the resource value.</returns>
-    public override object ProvideValue(IServiceProvider serviceProvider)
+    /// <summary>Initializes a new empty <see cref="ResourceKeyBinding"/>.</summary>
+    public ResourceKeyBinding()
     {
-        return new Binding
-        {
-            Source = Key,
-            Converter = ResourceKeyConverter.Instance,
-        };
     }
 
-    private sealed class ResourceKeyConverter : IValueConverter
+    /// <summary>Initializes a new <see cref="ResourceKeyBinding"/> for the specified resource key.</summary>
+    /// <param name="key">The resource key to resolve.</param>
+    public ResourceKeyBinding(string key)
     {
-        public static ResourceKeyConverter Instance { get; } = new();
+        Key = key;
+    }
 
-        public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
+    /// <summary>Gets or sets the resource key to resolve.</summary>
+    public string? Key { get; set; }
+
+    /// <summary>Creates the dynamic resource binding used to resolve <see cref="Key"/>.</summary>
+    /// <param name="serviceProvider">The XAML service provider.</param>
+    /// <returns>
+    /// A dynamic resource binding for <see cref="Key"/>, or <see cref="AvaloniaProperty.UnsetValue"/> when <see cref="Key"/> is null or whitespace.
+    /// </returns>
+    public override object ProvideValue(IServiceProvider serviceProvider)
+    {
+        if (string.IsNullOrWhiteSpace(Key))
         {
-            if (value is not string key || string.IsNullOrWhiteSpace(key))
-            {
-                return AvaloniaProperty.UnsetValue;
-            }
-
-            if (Application.Current is { } application &&
-                application.TryGetResource(key, application.ActualThemeVariant, out var resource) &&
-                resource is not null)
-            {
-                return resource;
-            }
-
-            throw new KeyNotFoundException($"Resource '{key}' is not registered.");
+            return AvaloniaProperty.UnsetValue;
         }
 
-        public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture) =>
-            throw new NotSupportedException();
+        return new DynamicResourceExtension(Key).ProvideValue(serviceProvider);
     }
 }

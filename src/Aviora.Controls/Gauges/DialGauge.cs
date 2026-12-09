@@ -8,23 +8,22 @@ namespace Aviora.Controls;
 #pragma warning disable CS1591
 
 /// <summary>
-/// Displays a value within a range on a radial dial.
+/// Displays a value within a range on a customizable radial dial with optional zones, active arc, and center content slot.
 /// </summary>
 public class DialGauge : GaugeBase
 {
-    private const double StartAngle = -15;
-    private const double SweepAngle = 210;
-
     private readonly Dictionary<int, FormattedText> _tickLabelCache = [];
 
     // Cached static scale geometry & pens (rebuilt only on layout/scale/style changes, never on Value change).
     private StreamGeometry? _cachedArcGeometry;
-    private StreamGeometry?[] _cachedMajorTicks = new StreamGeometry?[3];
-    private StreamGeometry?[] _cachedMinorTicks = new StreamGeometry?[3];
+    private readonly StreamGeometry?[] _cachedMajorTicks = new StreamGeometry?[3];
+    private readonly StreamGeometry?[] _cachedMinorTicks = new StreamGeometry?[3];
     private StreamGeometry? _cachedNeedleGeometry;
     private double _cachedCenterX;
     private double _cachedCenterY;
     private double _cachedRadius;
+    private double _cachedStartAngle;
+    private double _cachedSweepAngle;
     private int _cachedTickCount = -1;
     private int _cachedTickLabelInterval = -1;
     private bool _cachedShowTicks;
@@ -56,6 +55,8 @@ public class DialGauge : GaugeBase
 
     static DialGauge()
     {
+        StartAngleProperty.OverrideDefaultValue<DialGauge>(-15.0);
+        SweepAngleProperty.OverrideDefaultValue<DialGauge>(210.0);
         AffectsRender<DialGauge>(
             TickColorModeProperty,
             LowRangeBrushProperty,
@@ -95,6 +96,7 @@ public class DialGauge : GaugeBase
     {
         const double defaultWidth = 240;
         const double defaultHeight = 180;
+        base.MeasureOverride(availableSize);
         return new Size(
             double.IsInfinity(availableSize.Width) ? defaultWidth : Math.Min(defaultWidth, Math.Max(0, availableSize.Width)),
             double.IsInfinity(availableSize.Height) ? defaultHeight : Math.Min(defaultHeight, Math.Max(0, availableSize.Height)));
@@ -112,23 +114,29 @@ public class DialGauge : GaugeBase
         }
 
         double centerX = width / 2;
-        double centerY = Math.Min(height - 16, height * 0.72);
+        double centerY = SweepAngle > 240 ? height / 2 : Math.Min(height - 16, height * 0.72);
         double labelSpace = ShowTickLabels ? Math.Max(12, TickLabelFontSize + 5) : 4;
-        double radius = Math.Min((width / 2) - labelSpace - 4, centerY - labelSpace - 4);
+        double maxVerticalRadius = SweepAngle > 240
+            ? (height / 2) - labelSpace - 4
+            : centerY - labelSpace - 4;
+        double radius = Math.Min((width / 2) - labelSpace - 4, maxVerticalRadius);
         if (radius <= 12)
         {
             return;
         }
 
         int tickCount = Math.Clamp(TickCount, 0, 200);
-        EnsureGeometryCache(centerX, centerY, radius, ShowTicks, tickCount, TickLabelInterval, TickColorMode);
+        EnsureGeometryCache(centerX, centerY, radius, StartAngle, SweepAngle, ShowTicks, tickCount, TickLabelInterval, TickColorMode);
 
+        DrawZones(context, centerX, centerY, Math.Max(1, radius - 3), 6);
         if ((ShowTicks || ShowTickLabels) && tickCount > 0)
         {
             DrawScale(context, centerX, centerY, radius, tickCount);
         }
 
+        DrawActiveArc(context, centerX, centerY, radius);
         DrawNeedle(context, centerX, centerY, radius);
+        DrawPivot(context, centerX, centerY, radius);
     }
 
     internal new static bool ShouldDrawTickLabel(int index, int tickCount, int interval) =>
@@ -138,6 +146,8 @@ public class DialGauge : GaugeBase
         double centerX,
         double centerY,
         double radius,
+        double startAngle,
+        double sweepAngle,
         bool showTicks,
         int tickCount,
         int tickLabelInterval,
@@ -163,6 +173,8 @@ public class DialGauge : GaugeBase
             _cachedCenterX == centerX &&
             _cachedCenterY == centerY &&
             _cachedRadius == radius &&
+            _cachedStartAngle == startAngle &&
+            _cachedSweepAngle == sweepAngle &&
             _cachedShowTicks == showTicks &&
             _cachedTickCount == tickCount &&
             _cachedTickLabelInterval == tickLabelInterval &&
@@ -174,25 +186,14 @@ public class DialGauge : GaugeBase
         _cachedCenterX = centerX;
         _cachedCenterY = centerY;
         _cachedRadius = radius;
+        _cachedStartAngle = startAngle;
+        _cachedSweepAngle = sweepAngle;
         _cachedShowTicks = showTicks;
         _cachedTickCount = tickCount;
         _cachedTickLabelInterval = tickLabelInterval;
         _cachedTickColorMode = tickColorMode;
 
-        var arcGeometry = new StreamGeometry();
-        using (StreamGeometryContext geometryContext = arcGeometry.Open())
-        {
-            geometryContext.BeginFigure(PointOnCircle(centerX, centerY, radius, StartAngle), false);
-            geometryContext.ArcTo(
-                PointOnCircle(centerX, centerY, radius, StartAngle + SweepAngle),
-                new Size(radius, radius),
-                0,
-                true,
-                SweepDirection.Clockwise);
-            geometryContext.EndFigure(false);
-        }
-
-        _cachedArcGeometry = arcGeometry;
+        _cachedArcGeometry = CreateArcGeometry(centerX, centerY, radius, startAngle, sweepAngle);
 
         Array.Clear(_cachedMajorTicks);
         Array.Clear(_cachedMinorTicks);
@@ -210,7 +211,7 @@ public class DialGauge : GaugeBase
             for (int index = 0; index <= tickCount; index++)
             {
                 double progress = index / (double)tickCount;
-                double angle = StartAngle + (progress * SweepAngle);
+                double angle = startAngle + (progress * sweepAngle);
                 bool isMajor = ShouldDrawTickLabel(index, tickCount, tickLabelInterval);
                 int bucket = tickColorMode == DialGaugeTickColorMode.Range ? ResolveRangeBucket(progress) : 0;
                 double tickLength = isMajor ? 9 : 5;
@@ -254,14 +255,18 @@ public class DialGauge : GaugeBase
         }
     }
 
-    private void DrawScale(
+    protected virtual void DrawScale(
         DrawingContext context,
         double centerX,
         double centerY,
         double radius,
         int tickCount)
     {
-        if (_cachedArcGeometry is not null)
+        if (SweepAngle >= 359.9)
+        {
+            context.DrawEllipse(null, GetArcPen(TickBrush), new Point(centerX, centerY), radius, radius);
+        }
+        else if (_cachedArcGeometry is not null)
         {
             context.DrawGeometry(null, GetArcPen(TickBrush), _cachedArcGeometry);
         }
@@ -373,7 +378,7 @@ public class DialGauge : GaugeBase
         return pens[bucket]!;
     }
 
-    private void DrawNeedle(
+    protected virtual void DrawNeedle(
         DrawingContext context,
         double centerX,
         double centerY,
@@ -387,7 +392,14 @@ public class DialGauge : GaugeBase
                 context.DrawGeometry(NeedleBrush, null, _cachedNeedleGeometry);
             }
         }
+    }
 
+    protected virtual void DrawPivot(
+        DrawingContext context,
+        double centerX,
+        double centerY,
+        double radius)
+    {
         double pivotRadius = Math.Clamp(radius * 0.055, 4, 7);
         context.DrawEllipse(PivotBrush, null, new Point(centerX, centerY), pivotRadius, pivotRadius);
     }

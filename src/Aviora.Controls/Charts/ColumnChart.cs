@@ -8,12 +8,10 @@ namespace Aviora.Controls;
 
 /// <summary>
 /// Displays a reusable single-series or multi-series column chart. Use <see cref="CartesianChart.Values"/>,
-/// <see cref="CartesianChart.ItemsSource"/>, <see cref="CartesianChart.DataSource"/>, or <see cref="Series"/>.
+/// <see cref="CartesianChart.ItemsSource"/>, <see cref="CartesianChart.DataSource"/>, or <see cref="CartesianChart.Series"/>.
 /// </summary>
 public class ColumnChart : CartesianChart
 {
-    public static readonly StyledProperty<IEnumerable<ColumnChartSeries>?> SeriesProperty =
-        AvaloniaProperty.Register<ColumnChart, IEnumerable<ColumnChartSeries>?>(nameof(Series));
     public static readonly StyledProperty<ColumnSeriesLayoutMode> SeriesLayoutModeProperty =
         AvaloniaProperty.Register<ColumnChart, ColumnSeriesLayoutMode>(
             nameof(SeriesLayoutMode), ColumnSeriesLayoutMode.Grouped);
@@ -58,7 +56,6 @@ public class ColumnChart : CartesianChart
     static ColumnChart()
     {
         AffectsRender<ColumnChart>(
-            SeriesProperty,
             SeriesLayoutModeProperty,
             BarWidthRatioProperty,
             BarCornerRadiusProperty,
@@ -78,7 +75,6 @@ public class ColumnChart : CartesianChart
             DataLabelFormatterProperty);
     }
 
-    public IEnumerable<ColumnChartSeries>? Series { get => GetValue(SeriesProperty); set => SetValue(SeriesProperty, value); }
     public ColumnSeriesLayoutMode SeriesLayoutMode { get => GetValue(SeriesLayoutModeProperty); set => SetValue(SeriesLayoutModeProperty, value); }
     public double BarWidthRatio { get => GetValue(BarWidthRatioProperty); set => SetValue(BarWidthRatioProperty, value); }
     public CornerRadius BarCornerRadius { get => GetValue(BarCornerRadiusProperty); set => SetValue(BarCornerRadiusProperty, value); }
@@ -114,142 +110,42 @@ public class ColumnChart : CartesianChart
     internal Point? GetCrosshairSnapPoint(int hoveredItemIndex) =>
         GetCurrentCrosshairSnapPoint(hoveredItemIndex);
 
-    internal int HitTestPoint(Point point) => _renderer.HitTest(this, ChartItems, point);
+    internal int HitTestPoint(Point point) => HitTestDataPoint(point);
 
-    protected override List<IChartDataPoint> BuildChartItems() =>
-        Series?.Any() == true ? ChartDataPipeline.BuildColumnSeriesItems(Series) : base.BuildChartItems();
+    public override ChartPlotContext GetPlotContext() =>
+        HasForeignSeries() ? base.GetPlotContext() : _renderer.CreatePlotContext(this, ChartItems);
 
-    protected override IEnumerable<object?> GetAdditionalObservedCollections()
+    protected override IBrush GetDefaultSeriesBrush(ChartSeries series) =>
+        series is ColumnChartSeries ? DefaultBrush : base.GetDefaultSeriesBrush(series);
+
+    internal override ChartRenderState? TryGetCurrentRenderState(IReadOnlyList<IChartDataPoint> items)
     {
-        if (Series == null)
+        if (!ReferenceEquals(items, ChartItems))
         {
-            yield break;
+            return null;
         }
 
-        yield return Series;
-        foreach (ColumnChartSeries? series in Series)
-        {
-            if (series == null)
-            {
-                continue;
-            }
-
-            yield return series.ItemsSource ?? (object?)series.Values;
-        }
+        return HasForeignSeries()
+            ? base.TryGetCurrentRenderState(items)
+            : _renderer.GetOrEnsureState(this, items);
     }
-
-    protected override IEnumerable<AvaloniaObject?> GetAdditionalObservedObjects()
-    {
-        if (Series == null)
-        {
-            yield break;
-        }
-
-        foreach (ColumnChartSeries? series in Series)
-        {
-            if (series != null)
-            {
-                yield return series;
-            }
-        }
-    }
-
-    protected override bool IsItemCollection(object? collection)
-    {
-        if (base.IsItemCollection(collection))
-        {
-            return true;
-        }
-
-        if (Series == null || ReferenceEquals(collection, Series))
-        {
-            return false;
-        }
-
-        foreach (ColumnChartSeries? series in Series)
-        {
-            if (series != null &&
-                (ReferenceEquals(collection, series.ItemsSource) ||
-                 (series.ItemsSource == null && ReferenceEquals(collection, series.Values))))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    internal override bool TryApplyIncrementalDataChange(
-        List<IChartDataPoint> currentItems,
-        object? sender,
-        ChartDataObserver.CollectionChangeInfo change) =>
-        Series?.Any() == true
-            ? ChartDataPipeline.TryApplyIncrementalColumnSeries(currentItems, Series, sender, change)
-            : base.TryApplyIncrementalDataChange(currentItems, sender, change);
-
-    internal override IReadOnlyList<ChartDataPipeline.ChartSeriesMeta> GetSeriesMetadata()
-    {
-        if (Series == null)
-        {
-            return [];
-        }
-
-        var result = new List<ChartDataPipeline.ChartSeriesMeta>();
-        int index = 0;
-        foreach (ColumnChartSeries? series in Series)
-        {
-            if (series == null)
-            {
-                index++;
-                continue;
-            }
-
-            result.Add(new ChartDataPipeline.ChartSeriesMeta(
-                index,
-                string.IsNullOrWhiteSpace(series.Title) ? $"Series {index + 1}" : series.Title!,
-                series.Brush ?? DefaultBrush,
-                series.IsVisible,
-                series,
-                ColumnSeries: series));
-            index++;
-        }
-
-        return result;
-    }
-
-    internal override ChartRenderState? TryGetCurrentRenderState(IReadOnlyList<IChartDataPoint> items) =>
-        ReferenceEquals(items, ChartItems) ? _renderer.GetOrEnsureState(this, items) : null;
 
     internal override bool HasHoverVisuals() => base.HasHoverVisuals() || HasHoverCategoryVisuals();
 
     internal override bool HasHoverCategoryVisuals() => HoverSlotBrush != null;
 
     internal override Point? GetCurrentCrosshairSnapPoint(int hoveredItemIndex) =>
-        _renderer.GetCrosshairSnapPoint(this, ChartItems, AnimatedValues, hoveredItemIndex);
+        HasForeignSeries()
+            ? base.GetCurrentCrosshairSnapPoint(hoveredItemIndex)
+            : _renderer.GetCrosshairSnapPoint(this, ChartItems, AnimatedValues, hoveredItemIndex);
 
     internal override bool IsInteractionOverlayProperty(AvaloniaProperty property) =>
         base.IsInteractionOverlayProperty(property) ||
         property == HoverSlotBrushProperty;
 
-    internal override bool IsSeriesDataAffectingProperty(AvaloniaProperty property) =>
-        property == ColumnChartSeries.ItemsSourceProperty ||
-        property == ColumnChartSeries.ValuesProperty ||
-        property == ColumnChartSeries.IsVisibleProperty;
-
-    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
-    {
-        base.OnPropertyChanged(change);
-        if (change.Property == SeriesProperty)
-        {
-            SubscribeToCollections();
-            HandleNewData(immediate: true);
-        }
-    }
-
     internal override ChartInvalidationFlags ClassifyPropertyInvalidation(AvaloniaProperty property)
     {
-        if (property == SeriesProperty ||
-            property == SeriesLayoutModeProperty ||
+        if (property == SeriesLayoutModeProperty ||
             property == BarWidthRatioProperty ||
             property == MinBarWidthProperty ||
             property == MaxBarWidthProperty ||
@@ -280,6 +176,12 @@ public class ColumnChart : CartesianChart
 
     protected override void RenderChart(DrawingContext context)
     {
+        if (HasForeignSeries())
+        {
+            base.RenderChart(context);
+            return;
+        }
+
         _renderer.Render(
             context,
             this,
@@ -289,6 +191,12 @@ public class ColumnChart : CartesianChart
 
     internal override void RenderInteractionOverlay(DrawingContext context)
     {
+        if (HasForeignSeries())
+        {
+            base.RenderInteractionOverlay(context);
+            return;
+        }
+
         _renderer.RenderInteractionOverlay(
             context,
             this,
@@ -297,25 +205,48 @@ public class ColumnChart : CartesianChart
     }
 
     protected override int HitTestDataPoint(Point point) =>
-        _renderer.HitTest(this, ChartItems, point);
+        HasForeignSeries() ? base.HitTestDataPoint(point) : _renderer.HitTest(this, ChartItems, point);
 
     protected override int HitTestCategory(Point point) =>
-        _renderer.HitTestCategory(this, ChartItems, point);
+        HasForeignSeries() ? base.HitTestCategory(point) : _renderer.HitTestCategory(this, ChartItems, point);
 
     protected override Rect GetCurrentPlotBounds() =>
-        _renderer.GetPlotBounds(this, ChartItems);
+        HasForeignSeries() ? base.GetCurrentPlotBounds() : _renderer.GetPlotBounds(this, ChartItems);
 
     protected override int GetCurrentCategoryCount() =>
-        _renderer.GetCategoryCount(this, ChartItems);
+        HasForeignSeries() ? base.GetCurrentCategoryCount() : _renderer.GetCategoryCount(this, ChartItems);
 
     protected override bool TryToggleLegendAt(Point point) =>
-        _renderer.TryToggleLegendAt(this, ChartItems, point);
+        HasForeignSeries() ? base.TryToggleLegendAt(point) : _renderer.TryToggleLegendAt(this, ChartItems, point);
 
-    internal override IReadOnlyList<Rect> GetLegendItemBounds() =>
-        _renderer.GetLegendItemBounds(this, ChartItems);
+    internal override IReadOnlyList<Rect> GetLegendItemBounds()
+    {
+        if (LegendItemTemplate != null || HasForeignSeries())
+        {
+            return base.GetLegendItemBounds();
+        }
 
-    internal override void InvalidateChartState(ChartInvalidationFlags flags) =>
+        return _renderer.GetLegendItemBounds(this, ChartItems);
+    }
+
+    internal override void InvalidateChartState(ChartInvalidationFlags flags)
+    {
+        base.InvalidateChartState(flags);
         _renderer.Invalidate(flags);
+    }
+
+    private bool HasForeignSeries()
+    {
+        for (int i = 0; i < Series.Count; i++)
+        {
+            if (Series[i] is { } s && s is not ColumnChartSeries)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 }
 
 #pragma warning restore CS1591

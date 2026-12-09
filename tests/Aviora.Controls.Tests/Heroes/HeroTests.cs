@@ -5,8 +5,10 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.Rendering.Composition;
 using Avalonia.Threading;
 
@@ -653,6 +655,133 @@ public class HeroTests
         finally
         {
             window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public void HeroHost_protected_virtual_BuildShuttleVisual_and_InterpolateRect_hooks_are_invoked()
+    {
+        Hero sourceHero = CreateSizedHero("hook-card", 10, 20, 80, 60, Brushes.Teal);
+        CustomHeroHost host = new()
+        {
+            Duration = TimeSpan.FromMilliseconds(220),
+            ArcHeight = 48.0,
+            Content = CreateCanvasWithChild(sourceHero),
+        };
+        Window window = new() { Width = 600, Height = 400, Content = host };
+
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            Hero destHero = CreateSizedHero("hook-card", 260, 140, 200, 100, Brushes.Coral);
+            host.Content = CreateCanvasWithChild(destHero);
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal(1, host.BuildShuttleCallCount);
+            Assert.True(host.InterpolateRectCallCount > 0);
+            Assert.Equal(48.0, host.LastArcHeight);
+
+            Canvas? overlay = host.GetTemplateDescendants()
+                .OfType<Canvas>()
+                .FirstOrDefault(c => c.Name == HeroHost.OverlayLayerPartName);
+            Assert.NotNull(overlay);
+            Border shuttle = Assert.IsType<Border>(Assert.Single(overlay!.Children));
+            TextBlock customVisual = Assert.IsType<TextBlock>(shuttle.Child);
+            Assert.Equal("CustomHookShuttle", customVisual.Name);
+
+            host.CancelAllFlights();
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public void HeroOverlay_invokes_OnOpening_and_OnClosed_and_traps_focus_inside_presenter()
+    {
+        var overlay = new CustomHeroOverlay
+        {
+            IsAnimationEnabled = false,
+            Content = new Button { Content = "Close overlay" },
+        };
+        var window = new Window { Width = 500, Height = 400, Content = overlay };
+
+        try
+        {
+            window.Show();
+            overlay.ApplyTemplate();
+            Dispatcher.UIThread.RunJobs();
+
+            ContentControl presenter = overlay.GetTemplateDescendants()
+                .OfType<ContentControl>()
+                .Single(c => c.Name == HeroOverlay.PresenterPartName);
+            KeyboardNavigation.SetTabNavigation(presenter, KeyboardNavigationMode.Continue);
+
+            overlay.IsOpen = true;
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal(1, overlay.OpeningCount);
+            Assert.Equal(0, overlay.ClosedCount);
+            Assert.Equal(KeyboardNavigationMode.Cycle, KeyboardNavigation.GetTabNavigation(presenter));
+
+            overlay.IsOpen = false;
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal(1, overlay.ClosedCount);
+            Assert.Equal(KeyboardNavigationMode.Continue, KeyboardNavigation.GetTabNavigation(presenter));
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    private sealed class CustomHeroHost : HeroHost
+    {
+        public int BuildShuttleCallCount { get; private set; }
+        public int InterpolateRectCallCount { get; private set; }
+        public double LastArcHeight { get; private set; }
+
+        protected override Control BuildShuttleVisual(
+            Hero? sourceHero,
+            Hero destinationHero,
+            RenderTargetBitmap? snapshot)
+        {
+            BuildShuttleCallCount++;
+            return new TextBlock { Name = "CustomHookShuttle", Text = "Custom" };
+        }
+
+        protected override Rect InterpolateRect(
+            Rect from,
+            Rect to,
+            double progress,
+            HeroFlightMode mode,
+            double arcHeight)
+        {
+            InterpolateRectCallCount++;
+            LastArcHeight = arcHeight;
+            return base.InterpolateRect(from, to, progress, mode, arcHeight);
+        }
+    }
+
+    private sealed class CustomHeroOverlay : HeroOverlay
+    {
+        public int OpeningCount { get; private set; }
+        public int ClosedCount { get; private set; }
+
+        protected override void OnOpening()
+        {
+            OpeningCount++;
+            base.OnOpening();
+        }
+
+        protected override void OnClosed()
+        {
+            ClosedCount++;
+            base.OnClosed();
         }
     }
 
