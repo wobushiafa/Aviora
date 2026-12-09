@@ -45,21 +45,26 @@
                                     <TextBlock FontSize="20" Foreground="White"
                                                HorizontalAlignment="Center" Text="Color · Shape · Texture" />
                                 </StackPanel>
-                                <!-- The surface and foreground are siblings: BackdropBlur is not a content control. -->
-                                <Grid Margin="36" MaxWidth="420" HorizontalAlignment="Stretch">
-                                    <controls:BackdropBlur Background="#B3FFFFFF" BorderBrush="#CCFFFFFF"
-                                                           BorderThickness="1" CornerRadius="{Binding PreviewCornerRadius}"
-                                                           BlurRadius="{Binding #BlurRadiusInput.Value}"
-                                                           RenderScale="{Binding RenderScale}"
-                                                           IsHitTestVisible="False" />
-                                    <StackPanel Margin="24" VerticalAlignment="Center" Spacing="10">
+                                <!-- BackdropBlur is a ContentControl in 0.8.0: wrap foreground content directly. -->
+                                <controls:BackdropBlur Margin="36"
+                                                       MaxWidth="420"
+                                                       Padding="24"
+                                                       HorizontalAlignment="Stretch"
+                                                       Background="#B3FFFFFF"
+                                                       BorderBrush="#CCFFFFFF"
+                                                       BorderThickness="1"
+                                                       BoxShadow="0 12 32 0 #33000000"
+                                                       CornerRadius="{Binding PreviewCornerRadius}"
+                                                       BlurRadius="{Binding #BlurRadiusInput.Value}"
+                                                       RenderScale="{Binding RenderScale}">
+                                    <StackPanel VerticalAlignment="Center" Spacing="10">
                                         <TextBlock FontSize="24" FontWeight="SemiBold" Foreground="#0F172A"
                                                    Text="A softer view" />
                                         <TextBlock Foreground="#1E293B" TextWrapping="Wrap"
-                                                   Text="The colors and details behind this panel are blurred while its foreground stays sharp." />
+                                                   Text="The colors and details behind this panel are blurred while its foreground content stays sharp." />
                                         <Button HorizontalAlignment="Left" Content="Foreground button" />
                                     </StackPanel>
-                                </Grid>
+                                </controls:BackdropBlur>
                             </Grid>
                         </Border>
                         <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
@@ -93,13 +98,15 @@
                                 <Border Height="12" Background="#FDE68A" VerticalAlignment="Center" />
                                 <Grid ColumnDefinitions="*,*" ColumnSpacing="16" Margin="20">
                                     <controls:BackdropBlur Background="#B3FFFFFF" BorderBrush="#CCFFFFFF"
-                                                           BorderThickness="1" CornerRadius="16" />
-                                    <TextBlock Margin="16" VerticalAlignment="Center" HorizontalAlignment="Center"
-                                               Foreground="#0F172A" FontWeight="SemiBold" Text="Light tint" />
+                                                           BorderThickness="1" CornerRadius="16" Padding="16">
+                                        <TextBlock VerticalAlignment="Center" HorizontalAlignment="Center"
+                                                   Foreground="#0F172A" FontWeight="SemiBold" Text="Light tint" />
+                                    </controls:BackdropBlur>
                                     <controls:BackdropBlur Grid.Column="1" Background="#B30F172A" BorderBrush="#66FFFFFF"
-                                                           BorderThickness="1" CornerRadius="16" />
-                                    <TextBlock Grid.Column="1" Margin="16" VerticalAlignment="Center" HorizontalAlignment="Center"
-                                               Foreground="White" FontWeight="SemiBold" Text="Dark tint" />
+                                                           BorderThickness="1" CornerRadius="16" Padding="16">
+                                        <TextBlock VerticalAlignment="Center" HorizontalAlignment="Center"
+                                                   Foreground="White" FontWeight="SemiBold" Text="Dark tint" />
+                                    </controls:BackdropBlur>
                                 </Grid>
                             </Grid>
                         </Border>

@@ -1,8 +1,11 @@
-using Aviora.Presentation.Drawers;
+using Avalonia;
+using Avalonia.Styling;
 using Aviora.Presentation.Dialogs;
+using Aviora.Presentation.Drawers;
 using Aviora.Presentation.Loadings;
 using Aviora.Presentation.Toasts;
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 
 namespace Aviora.Demo.ViewModels;
 
@@ -10,6 +13,9 @@ public partial class MainWindowViewModel : ViewModelBase
 {
     [ObservableProperty]
     private DemoPageViewModel _selectedPage;
+
+    [ObservableProperty]
+    private bool _isDarkTheme;
 
     public MainWindowViewModel(
         IDrawerService drawerService,
@@ -33,9 +39,25 @@ public partial class MainWindowViewModel : ViewModelBase
             new ToastPageViewModel(toastService),
         ];
         _selectedPage = Pages[0];
+        _isDarkTheme = Application.Current?.ActualThemeVariant == ThemeVariant.Dark;
     }
 
     public HeroPageViewModel HeroPage { get; }
 
     public IReadOnlyList<DemoPageViewModel> Pages { get; }
+
+    public string ThemeToggleLabel => IsDarkTheme ? "Switch to Light" : "Switch to Dark";
+
+    partial void OnIsDarkThemeChanged(bool value)
+    {
+        if (Application.Current is not null)
+        {
+            Application.Current.RequestedThemeVariant = value ? ThemeVariant.Dark : ThemeVariant.Light;
+        }
+
+        OnPropertyChanged(nameof(ThemeToggleLabel));
+    }
+
+    [RelayCommand]
+    private void ToggleTheme() => IsDarkTheme = !IsDarkTheme;
 }

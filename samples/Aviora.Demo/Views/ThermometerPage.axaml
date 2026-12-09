@@ -126,6 +126,37 @@
                                 </Grid>
                             </StackPanel>
                         </controls:AvioraCard>
+
+                        <controls:AvioraCard HorizontalAlignment="Stretch">
+                            <StackPanel Spacing="14">
+                                <StackPanel Spacing="3">
+                                    <TextBlock FontSize="18" FontWeight="SemiBold" Text="Horizontal orientation &amp; range zones" />
+                                    <TextBlock Opacity="0.65"
+                                               Text="Thermometer inherits RangeBase in 0.8.0 with Horizontal layout, dual TickPlacement, and GaugeZone bands."
+                                               TextWrapping="Wrap" />
+                                </StackPanel>
+
+                                <controls:Thermometer Height="92"
+                                                      HorizontalAlignment="Stretch"
+                                                      Orientation="Horizontal"
+                                                      TickPlacement="Both"
+                                                      Minimum="{Binding SelectedRange.Minimum}"
+                                                      Maximum="{Binding SelectedRange.Maximum}"
+                                                      Value="{Binding Value}"
+                                                      ShowTicks="True"
+                                                      ShowTickLabels="True"
+                                                      TickCount="10"
+                                                      TickLabelInterval="2"
+                                                      LiquidBrushMappingMode="FullRange"
+                                                      LiquidBrush="{StaticResource TemperatureGradientBrush}">
+                                    <controls:Thermometer.Zones>
+                                        <controls:GaugeZone From="0" To="40" Brush="#38BDF8" Thickness="3" />
+                                        <controls:GaugeZone From="40" To="75" Brush="#22C55E" Thickness="3" />
+                                        <controls:GaugeZone From="75" To="100" Brush="#EF4444" Thickness="3" />
+                                    </controls:Thermometer.Zones>
+                                </controls:Thermometer>
+                            </StackPanel>
+                        </controls:AvioraCard>
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>

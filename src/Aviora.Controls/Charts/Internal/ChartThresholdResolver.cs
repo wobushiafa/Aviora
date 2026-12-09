@@ -1,5 +1,5 @@
 using Avalonia.Media;
-using CoreCharts = Aviora.Core.Charts;
+using Aviora.Core.Charts;
 
 namespace Aviora.Controls;
 
@@ -16,13 +16,10 @@ internal static class ChartThresholdResolver
             return defaultBrush;
         }
 
-        CoreCharts.ThresholdDirection coreDirection = direction == ThresholdDirection.HigherIsMoreSevere
-            ? CoreCharts.ThresholdDirection.HigherIsMoreSevere
-            : CoreCharts.ThresholdDirection.LowerIsMoreSevere;
-        ChartThreshold? match = CoreCharts.ThresholdResolver.Resolve<ChartThreshold>(
+        ChartThreshold? match = ThresholdResolver.Resolve<ChartThreshold>(
             value,
             thresholds,
-            coreDirection);
+            direction);
 
         return match?.Brush ?? defaultBrush;
     }

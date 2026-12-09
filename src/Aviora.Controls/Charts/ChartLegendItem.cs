@@ -51,7 +51,7 @@ public sealed class ChartLegendItem : INotifyPropertyChanged
             _isVisible = value;
             if (Series != null && Series.IsVisible != value)
             {
-                Series.IsVisible = value;
+                Series.SetCurrentValue(ChartSeries.IsVisibleProperty, value);
             }
 
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsVisible)));

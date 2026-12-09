@@ -58,7 +58,7 @@
                     HorizontalAlignment="Right"
                     VerticalAlignment="Top"
                     AutomationProperties.Name="{TemplateBinding DismissAutomationName}"
-                    Command="{Binding DismissCommand, RelativeSource={RelativeSource TemplatedParent}}"
+                    Command="{TemplateBinding DismissCommand}"
                     IsVisible="False"
                     ToolTip.Tip="{TemplateBinding DismissAutomationName}">
               <PathIcon Width="14"

@@ -76,26 +76,25 @@ public readonly struct ChartPlotContext
     public IReadOnlyList<ChartSeries> Series => _series ?? [];
 
     /// <summary>Maps a category index to its horizontal center X coordinate in control DIPs.</summary>
-    public double MapCategoryCenterX(int categoryIndex)
-    {
-        double offset = ((categoryIndex - ViewportStartIndex) * SlotWidth) + (SlotWidth / 2);
-        return _isXInverted ? Plot.Right - offset : Plot.Left + offset;
-    }
+    public double MapCategoryCenterX(int categoryIndex) =>
+        ChartPlotMath.MapCategoryCenterX(
+            new ChartPlotBounds(Plot.X, Plot.Y, Plot.Width, Plot.Height),
+            ViewportStartIndex,
+            SlotWidth,
+            categoryIndex,
+            _isXInverted);
 
     /// <summary>
     /// Maps a horizontal screen X coordinate in control DIPs back to its continuous category index coordinate.
     /// Round-trips with <see cref="MapCategoryCenterX"/>.
     /// </summary>
-    public double UnmapX(double screenX)
-    {
-        if (SlotWidth <= 0 || !double.IsFinite(screenX))
-        {
-            return double.NaN;
-        }
-
-        double distance = _isXInverted ? Plot.Right - screenX : screenX - Plot.Left;
-        return ViewportStartIndex + (distance / SlotWidth) - 0.5;
-    }
+    public double UnmapX(double screenX) =>
+        ChartPlotMath.UnmapCategoryX(
+            new ChartPlotBounds(Plot.X, Plot.Y, Plot.Width, Plot.Height),
+            ViewportStartIndex,
+            SlotWidth,
+            screenX,
+            _isXInverted);
 
     /// <summary>Maps a data value to its vertical Y coordinate in control DIPs using the active Y axis.</summary>
     public double MapY(double value) =>

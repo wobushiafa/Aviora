@@ -5,8 +5,6 @@ using Avalonia.Media;
 
 namespace Aviora.Controls;
 
-#pragma warning disable CS1591
-
 /// <summary>
 /// Displays an angle-like value on an arc gauge with customizable angles, range zones, and content slot.
 /// </summary>
@@ -45,6 +43,7 @@ public class AngleGauge : GaugeBase
 
     internal new static double NormalizeValue(double value, double minimum, double maximum) => GaugeBase.NormalizeValue(value, minimum, maximum);
 
+    /// <inheritdoc />
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
@@ -64,6 +63,7 @@ public class AngleGauge : GaugeBase
         }
     }
 
+    /// <inheritdoc />
     protected override Size MeasureOverride(Size availableSize)
     {
         const double defaultWidth = 240;
@@ -74,6 +74,7 @@ public class AngleGauge : GaugeBase
             double.IsInfinity(availableSize.Height) ? defaultHeight : Math.Min(defaultHeight, Math.Max(0, availableSize.Height)));
     }
 
+    /// <inheritdoc />
     public override void Render(DrawingContext context)
     {
         base.Render(context);
@@ -104,6 +105,7 @@ public class AngleGauge : GaugeBase
         DrawPivot(context, centerX, centerY, radius);
     }
 
+    /// <summary>Renders the gauge scale arcs, tick marks, and endpoint labels.</summary>
     protected virtual void DrawScale(DrawingContext context, double centerX, double centerY, double radius)
     {
         Pen thinPen = GetThinTickPen(TickBrush);
@@ -140,6 +142,7 @@ public class AngleGauge : GaugeBase
         }
     }
 
+    /// <summary>Renders the indicator needle at the current value angle.</summary>
     protected virtual void DrawNeedle(DrawingContext context, double centerX, double centerY, double radius)
     {
         double normalizedValue = NormalizeValue(Value, Minimum, Maximum);
@@ -151,6 +154,7 @@ public class AngleGauge : GaugeBase
         }
     }
 
+    /// <summary>Renders the central pivot cap of the needle.</summary>
     protected virtual void DrawPivot(DrawingContext context, double centerX, double centerY, double radius) =>
         context.DrawEllipse(PivotBrush, null, new Point(centerX, centerY), 7.5, 7.5);
 

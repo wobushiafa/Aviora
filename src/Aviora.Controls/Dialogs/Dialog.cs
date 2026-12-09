@@ -154,10 +154,6 @@ public class Dialog : ContentControl, IDialogHost
     public static readonly StyledProperty<Easing> AnimationEasingProperty =
         AvaloniaProperty.Register<Dialog, Easing>(nameof(AnimationEasing), new CubicEaseOut());
 
-    /// <summary>Provides compatibility for the former <c>DialogEasing</c> styled property.</summary>
-    [Obsolete("Use AnimationEasingProperty instead.")]
-    public static readonly StyledProperty<Easing> DialogEasingProperty = AnimationEasingProperty;
-
     /// <summary>Defines the <see cref="SurfaceCornerRadius"/> property.</summary>
     public static readonly StyledProperty<CornerRadius> SurfaceCornerRadiusProperty =
         AvaloniaProperty.Register<Dialog, CornerRadius>(nameof(SurfaceCornerRadius));
@@ -327,10 +323,6 @@ public class Dialog : ContentControl, IDialogHost
 
     /// <summary>Gets or sets the easing function used by dialog transitions.</summary>
     public Easing AnimationEasing { get => GetValue(AnimationEasingProperty); set => SetValue(AnimationEasingProperty, value); }
-
-    /// <summary>Gets or sets the easing function used by dialog transitions.</summary>
-    [Obsolete("Use AnimationEasing instead.")]
-    public Easing DialogEasing { get => AnimationEasing; set => AnimationEasing = value; }
 
     /// <summary>Gets or sets the corner radius of the dialog surface.</summary>
     public CornerRadius SurfaceCornerRadius { get => GetValue(SurfaceCornerRadiusProperty); set => SetValue(SurfaceCornerRadiusProperty, value); }
@@ -622,48 +614,48 @@ public class Dialog : ContentControl, IDialogHost
         }
 
         _activeRequest = request;
-        DialogContent = content;
-        Title = request.Title;
-        Description = request.Description;
+        SetCurrentValue(DialogContentProperty, content);
+        SetCurrentValue(TitleProperty, request.Title);
+        SetCurrentValue(DescriptionProperty, request.Description);
 
         if (request.Width is { } width)
         {
-            DialogWidth = width;
+            SetCurrentValue(DialogWidthProperty, width);
         }
 
         if (request.Height is { } height)
         {
-            DialogHeight = height;
+            SetCurrentValue(DialogHeightProperty, height);
         }
 
         if (request.IsLightDismissEnabled is { } lightDismiss)
         {
-            IsLightDismissEnabled = lightDismiss;
+            SetCurrentValue(IsLightDismissEnabledProperty, lightDismiss);
         }
 
         if (request.IsEscapeKeyEnabled is { } escapeKey)
         {
-            IsEscapeKeyEnabled = escapeKey;
+            SetCurrentValue(IsEscapeKeyEnabledProperty, escapeKey);
         }
 
         if (request.IsOverlayVisible is { } overlayVisible)
         {
-            IsOverlayVisible = overlayVisible;
+            SetCurrentValue(IsOverlayVisibleProperty, overlayVisible);
         }
 
         if (request.IsAnimationEnabled is { } animationEnabled)
         {
-            IsAnimationEnabled = animationEnabled;
+            SetCurrentValue(IsAnimationEnabledProperty, animationEnabled);
         }
 
         if (request.AnimationDuration is { } animationDuration)
         {
-            AnimationDuration = animationDuration;
+            SetCurrentValue(AnimationDurationProperty, animationDuration);
         }
 
         if (!IsOpen)
         {
-            IsOpen = true;
+            SetCurrentValue(IsOpenProperty, true);
         }
     }
 
@@ -1591,18 +1583,18 @@ public class Dialog : ContentControl, IDialogHost
     {
         if (includeContent)
         {
-            DialogContent = options.DialogContent;
+            SetCurrentValue(DialogContentProperty, options.DialogContent);
         }
 
-        DialogWidth = options.Width;
-        DialogHeight = options.Height;
-        Title = options.Title;
-        Description = options.Description;
-        IsLightDismissEnabled = options.IsLightDismissEnabled;
-        IsEscapeKeyEnabled = options.IsEscapeKeyEnabled;
-        IsOverlayVisible = options.IsOverlayVisible;
-        IsAnimationEnabled = options.IsAnimationEnabled;
-        AnimationDuration = options.AnimationDuration;
+        SetCurrentValue(DialogWidthProperty, options.Width);
+        SetCurrentValue(DialogHeightProperty, options.Height);
+        SetCurrentValue(TitleProperty, options.Title);
+        SetCurrentValue(DescriptionProperty, options.Description);
+        SetCurrentValue(IsLightDismissEnabledProperty, options.IsLightDismissEnabled);
+        SetCurrentValue(IsEscapeKeyEnabledProperty, options.IsEscapeKeyEnabled);
+        SetCurrentValue(IsOverlayVisibleProperty, options.IsOverlayVisible);
+        SetCurrentValue(IsAnimationEnabledProperty, options.IsAnimationEnabled);
+        SetCurrentValue(AnimationDurationProperty, options.AnimationDuration);
     }
 
     private sealed class CloseDialogCommand(Dialog owner) : ICommand

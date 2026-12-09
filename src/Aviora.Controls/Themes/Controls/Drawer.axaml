@@ -93,10 +93,10 @@
       <Setter Property="Grid.Column" Value="0" />
       <Setter Property="Grid.RowSpan" Value="2" />
       <Setter Property="Grid.ColumnSpan" Value="1" />
-      <Setter Property="Width" Value="{Binding DrawerSize, RelativeSource={RelativeSource TemplatedParent}}" />
+      <Setter Property="Width" Value="{TemplateBinding DrawerSize}" />
       <Setter Property="Height" Value="NaN" />
-      <Setter Property="MinWidth" Value="{Binding MinDrawerSize, RelativeSource={RelativeSource TemplatedParent}}" />
-      <Setter Property="MaxWidth" Value="{Binding MaxDrawerSize, RelativeSource={RelativeSource TemplatedParent}}" />
+      <Setter Property="MinWidth" Value="{TemplateBinding MinDrawerSize}" />
+      <Setter Property="MaxWidth" Value="{TemplateBinding MaxDrawerSize}" />
       <Setter Property="MinHeight" Value="0" />
       <Setter Property="MaxHeight" Value="Infinity" />
       <Setter Property="HorizontalAlignment" Value="Left" />
@@ -107,10 +107,10 @@
       <Setter Property="Grid.Column" Value="1" />
       <Setter Property="Grid.RowSpan" Value="2" />
       <Setter Property="Grid.ColumnSpan" Value="1" />
-      <Setter Property="Width" Value="{Binding DrawerSize, RelativeSource={RelativeSource TemplatedParent}}" />
+      <Setter Property="Width" Value="{TemplateBinding DrawerSize}" />
       <Setter Property="Height" Value="NaN" />
-      <Setter Property="MinWidth" Value="{Binding MinDrawerSize, RelativeSource={RelativeSource TemplatedParent}}" />
-      <Setter Property="MaxWidth" Value="{Binding MaxDrawerSize, RelativeSource={RelativeSource TemplatedParent}}" />
+      <Setter Property="MinWidth" Value="{TemplateBinding MinDrawerSize}" />
+      <Setter Property="MaxWidth" Value="{TemplateBinding MaxDrawerSize}" />
       <Setter Property="MinHeight" Value="0" />
       <Setter Property="MaxHeight" Value="Infinity" />
       <Setter Property="HorizontalAlignment" Value="Right" />
@@ -122,11 +122,11 @@
       <Setter Property="Grid.RowSpan" Value="1" />
       <Setter Property="Grid.ColumnSpan" Value="2" />
       <Setter Property="Width" Value="NaN" />
-      <Setter Property="Height" Value="{Binding DrawerSize, RelativeSource={RelativeSource TemplatedParent}}" />
+      <Setter Property="Height" Value="{TemplateBinding DrawerSize}" />
       <Setter Property="MinWidth" Value="0" />
       <Setter Property="MaxWidth" Value="Infinity" />
-      <Setter Property="MinHeight" Value="{Binding MinDrawerSize, RelativeSource={RelativeSource TemplatedParent}}" />
-      <Setter Property="MaxHeight" Value="{Binding MaxDrawerSize, RelativeSource={RelativeSource TemplatedParent}}" />
+      <Setter Property="MinHeight" Value="{TemplateBinding MinDrawerSize}" />
+      <Setter Property="MaxHeight" Value="{TemplateBinding MaxDrawerSize}" />
       <Setter Property="HorizontalAlignment" Value="Stretch" />
       <Setter Property="VerticalAlignment" Value="Top" />
     </Style>
@@ -136,11 +136,11 @@
       <Setter Property="Grid.RowSpan" Value="1" />
       <Setter Property="Grid.ColumnSpan" Value="2" />
       <Setter Property="Width" Value="NaN" />
-      <Setter Property="Height" Value="{Binding DrawerSize, RelativeSource={RelativeSource TemplatedParent}}" />
+      <Setter Property="Height" Value="{TemplateBinding DrawerSize}" />
       <Setter Property="MinWidth" Value="0" />
       <Setter Property="MaxWidth" Value="Infinity" />
-      <Setter Property="MinHeight" Value="{Binding MinDrawerSize, RelativeSource={RelativeSource TemplatedParent}}" />
-      <Setter Property="MaxHeight" Value="{Binding MaxDrawerSize, RelativeSource={RelativeSource TemplatedParent}}" />
+      <Setter Property="MinHeight" Value="{TemplateBinding MinDrawerSize}" />
+      <Setter Property="MaxHeight" Value="{TemplateBinding MaxDrawerSize}" />
       <Setter Property="HorizontalAlignment" Value="Stretch" />
       <Setter Property="VerticalAlignment" Value="Bottom" />
     </Style>

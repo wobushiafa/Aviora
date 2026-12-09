@@ -4,6 +4,7 @@ using Avalonia.Media;
 using Avalonia.Media.Immutable;
 using Avalonia.Rendering.SceneGraph;
 using Avalonia.Skia;
+using Aviora.Core.Charts;
 using SkiaSharp;
 
 namespace Aviora.Controls;
@@ -358,7 +359,7 @@ internal sealed class SkiaLineSeriesDrawOperation : ICustomDrawOperation
             return;
         }
 
-        double tensionFactor = (1.0 / 6.0) * Math.Clamp(lineTension, 0.0, 2.0);
+        double tensionFactor = ChartCurveMath.ComputeSmoothTensionFactor(lineTension);
         for (int index = 0; index < n - 1; index++)
         {
             SKPoint current = points[index];
@@ -386,11 +387,23 @@ internal sealed class SkiaLineSeriesDrawOperation : ICustomDrawOperation
                 default:
                     SKPoint previous = index > 0 ? points[index - 1] : current;
                     SKPoint following = index + 2 < n ? points[index + 2] : next;
-                    float c1x = (float)(current.X + ((next.X - previous.X) * tensionFactor));
-                    float c1y = (float)(current.Y + ((next.Y - previous.Y) * tensionFactor));
-                    float c2x = (float)(next.X - ((following.X - current.X) * tensionFactor));
-                    float c2y = (float)(next.Y - ((following.Y - current.Y) * tensionFactor));
-                    path.CubicTo(c1x, c1y, c2x, c2y, next.X, next.Y);
+                    CubicBezierControls controls = ChartCurveMath.ComputeCatmullRomControls(
+                        previous.X,
+                        previous.Y,
+                        current.X,
+                        current.Y,
+                        next.X,
+                        next.Y,
+                        following.X,
+                        following.Y,
+                        tensionFactor);
+                    path.CubicTo(
+                        (float)controls.Control1X,
+                        (float)controls.Control1Y,
+                        (float)controls.Control2X,
+                        (float)controls.Control2Y,
+                        next.X,
+                        next.Y);
                     break;
             }
         }
@@ -546,7 +559,7 @@ internal sealed class SkiaLineSeriesDrawOperation : ICustomDrawOperation
             return;
         }
 
-        double tensionFactor = (1.0 / 6.0) * Math.Clamp(lineTension, 0.0, 2.0);
+        double tensionFactor = ChartCurveMath.ComputeSmoothTensionFactor(lineTension);
         for (int index = 0; index < n - 1; index++)
         {
             var current = new Point(points[index].X, points[index].Y);
@@ -597,11 +610,16 @@ internal sealed class SkiaLineSeriesDrawOperation : ICustomDrawOperation
         for (int step = 1; step <= steps; step++)
         {
             double t = (double)step / steps;
-            double mt = 1.0 - t;
-            double mt2 = mt * mt;
-            double t2 = t * t;
-            double x = (mt2 * mt * p0.X) + (3 * mt2 * t * p1.X) + (3 * mt * t2 * p2.X) + (t2 * t * p3.X);
-            double y = (mt2 * mt * p0.Y) + (3 * mt2 * t * p1.Y) + (3 * mt * t2 * p2.Y) + (t2 * t * p3.Y);
+            (double x, double y) = ChartCurveMath.EvaluateCubicBezier(
+                p0.X,
+                p0.Y,
+                p1.X,
+                p1.Y,
+                p2.X,
+                p2.Y,
+                p3.X,
+                p3.Y,
+                t);
             var next = new Point(x, y);
             context.DrawLine(pen, prev, next);
             prev = next;

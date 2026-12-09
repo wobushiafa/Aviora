@@ -162,8 +162,8 @@ public class Hero : ContentControl
         {
             _opacityBeforeFlight = Opacity;
             _hitTestBeforeFlight = IsHitTestVisible;
-            Opacity = 0;
-            IsHitTestVisible = false;
+            SetCurrentValue(OpacityProperty, 0.0);
+            SetCurrentValue(IsHitTestVisibleProperty, false);
         }
 
         _flightHideCount++;
@@ -180,8 +180,8 @@ public class Hero : ContentControl
         _flightHideCount--;
         if (_flightHideCount == 0)
         {
-            Opacity = _opacityBeforeFlight;
-            IsHitTestVisible = _hitTestBeforeFlight;
+            SetCurrentValue(OpacityProperty, _opacityBeforeFlight);
+            SetCurrentValue(IsHitTestVisibleProperty, _hitTestBeforeFlight);
         }
 
         UpdateInFlightPseudoClass();
@@ -288,8 +288,8 @@ public class Hero : ContentControl
         if (_flightHideCount > 0)
         {
             _flightHideCount = 0;
-            Opacity = _opacityBeforeFlight;
-            IsHitTestVisible = _hitTestBeforeFlight;
+            SetCurrentValue(OpacityProperty, _opacityBeforeFlight);
+            SetCurrentValue(IsHitTestVisibleProperty, _hitTestBeforeFlight);
         }
 
         _isDirectFlightActive = false;

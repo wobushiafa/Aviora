@@ -46,26 +46,7 @@ public class ToastTests
         var toast = new Toast();
 
         Assert.NotNull(toast.DismissCommand);
-    }
-
-    [Fact]
-    public void Legacy_toast_api_aliases_forward_to_the_canonical_api()
-    {
-        var host = new ToastHost();
-        var entryEasing = new SineEaseOut();
-        var exitEasing = new SineEaseIn();
-        var toast = new Toast();
-#pragma warning disable CS0618
-        host.AnimationDuration = TimeSpan.FromMilliseconds(321);
-        host.EntryEasing = entryEasing;
-        host.ExitEasing = exitEasing;
-        ICommand legacyCloseCommand = toast.CloseCommand;
-#pragma warning restore CS0618
-
-        Assert.Equal(TimeSpan.FromMilliseconds(321), host.EntryAnimationDuration);
-        Assert.Same(entryEasing, host.EntryAnimationEasing);
-        Assert.Same(exitEasing, host.ExitAnimationEasing);
-        Assert.Same(toast.DismissCommand, legacyCloseCommand);
+        Assert.Same(toast.DismissCommand, toast.GetValue(Toast.DismissCommandProperty));
     }
 
     [AvaloniaFact]

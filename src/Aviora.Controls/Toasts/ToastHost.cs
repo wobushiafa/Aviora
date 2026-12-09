@@ -32,7 +32,7 @@ namespace Aviora.Controls;
 public class ToastHost : ContentControl, IToastHost
 {
     /// <summary>The default identifier used to match service requests to a host.</summary>
-    public const string DefaultHostId = ToastHosts.DefaultId;
+    public const string DefaultHostId = global::Aviora.Presentation.Toasts.ToastHost.DefaultId;
     internal const string ContentPresenterPartName = "PART_ContentPresenter";
     internal const string TopLeftPartName = "PART_TopLeftToasts";
     internal const string TopCenterPartName = "PART_TopCenterToasts";
@@ -90,10 +90,6 @@ public class ToastHost : ContentControl, IToastHost
             TimeSpan.FromMilliseconds(220),
             validate: value => value >= TimeSpan.Zero);
 
-    /// <summary>Provides compatibility for the former <c>AnimationDuration</c> styled property.</summary>
-    [Obsolete("Use EntryAnimationDurationProperty instead.")]
-    public static readonly StyledProperty<TimeSpan> AnimationDurationProperty = EntryAnimationDurationProperty;
-
     /// <summary>Defines the <see cref="ExitAnimationDuration"/> property.</summary>
     public static readonly StyledProperty<TimeSpan> ExitAnimationDurationProperty =
         AvaloniaProperty.Register<ToastHost, TimeSpan>(
@@ -112,17 +108,9 @@ public class ToastHost : ContentControl, IToastHost
     public static readonly StyledProperty<Easing> EntryAnimationEasingProperty =
         AvaloniaProperty.Register<ToastHost, Easing>(nameof(EntryAnimationEasing), new SineEaseOut());
 
-    /// <summary>Provides compatibility for the former <c>EntryEasing</c> styled property.</summary>
-    [Obsolete("Use EntryAnimationEasingProperty instead.")]
-    public static readonly StyledProperty<Easing> EntryEasingProperty = EntryAnimationEasingProperty;
-
     /// <summary>Defines the <see cref="ExitAnimationEasing"/> property.</summary>
     public static readonly StyledProperty<Easing> ExitAnimationEasingProperty =
         AvaloniaProperty.Register<ToastHost, Easing>(nameof(ExitAnimationEasing), new SineEaseIn());
-
-    /// <summary>Provides compatibility for the former <c>ExitEasing</c> styled property.</summary>
-    [Obsolete("Use ExitAnimationEasingProperty instead.")]
-    public static readonly StyledProperty<Easing> ExitEasingProperty = ExitAnimationEasingProperty;
 
     /// <summary>Defines the <see cref="ReflowAnimationEasing"/> property.</summary>
     public static readonly StyledProperty<Easing> ReflowAnimationEasingProperty =
@@ -229,14 +217,6 @@ public class ToastHost : ContentControl, IToastHost
         set => SetValue(EntryAnimationDurationProperty, value);
     }
 
-    /// <summary>Gets or sets the entry transition duration.</summary>
-    [Obsolete("Use EntryAnimationDuration instead.")]
-    public TimeSpan AnimationDuration
-    {
-        get => EntryAnimationDuration;
-        set => EntryAnimationDuration = value;
-    }
-
     /// <summary>Gets or sets the exit transition duration.</summary>
     public TimeSpan ExitAnimationDuration
     {
@@ -254,16 +234,8 @@ public class ToastHost : ContentControl, IToastHost
     /// <summary>Gets or sets the easing used when a toast enters.</summary>
     public Easing EntryAnimationEasing { get => GetValue(EntryAnimationEasingProperty); set => SetValue(EntryAnimationEasingProperty, value); }
 
-    /// <summary>Gets or sets the easing used when a toast enters.</summary>
-    [Obsolete("Use EntryAnimationEasing instead.")]
-    public Easing EntryEasing { get => EntryAnimationEasing; set => EntryAnimationEasing = value; }
-
     /// <summary>Gets or sets the easing used when a toast exits.</summary>
     public Easing ExitAnimationEasing { get => GetValue(ExitAnimationEasingProperty); set => SetValue(ExitAnimationEasingProperty, value); }
-
-    /// <summary>Gets or sets the easing used when a toast exits.</summary>
-    [Obsolete("Use ExitAnimationEasing instead.")]
-    public Easing ExitEasing { get => ExitAnimationEasing; set => ExitAnimationEasing = value; }
 
     /// <summary>Gets or sets the easing used when remaining notifications reflow into new positions.</summary>
     public Easing ReflowAnimationEasing

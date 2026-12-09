@@ -51,15 +51,19 @@ public class LoadingTests
         Assert.True(double.IsFinite(start));
     }
 
-    [Fact]
+    [AvaloniaFact]
     public void Ring_arc_is_an_open_unfilled_path()
     {
-        PathGeometry geometry = Loading.CreateRingArcGeometry(new Point(24, 24), 20, -90, 180);
+        StreamGeometry geometry = RingDrawing.CreateArcStreamGeometry(new Point(24, 24), 20, -90, 180);
+        var pen = new Pen(Brushes.Black, 4);
 
-        PathFigure figure = Assert.Single(geometry.Figures!);
-        Assert.False(figure.IsClosed);
-        Assert.False(figure.IsFilled);
-        Assert.IsType<ArcSegment>(Assert.Single(figure.Segments!));
+        Assert.Equal(24, geometry.Bounds.X, 1);
+        Assert.Equal(4, geometry.Bounds.Y, 1);
+        Assert.Equal(20, geometry.Bounds.Width, 1);
+        Assert.Equal(40, geometry.Bounds.Height, 1);
+        Assert.True(geometry.StrokeContains(pen, new Point(44, 24)));
+        Assert.False(geometry.StrokeContains(pen, new Point(24, 24)));
+        Assert.False(geometry.FillContains(new Point(34, 24)));
     }
 
     [Fact]

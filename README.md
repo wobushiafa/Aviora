@@ -12,20 +12,22 @@ Aviora 是一个面向 [Avalonia](https://avaloniaui.net/) 的现代化、跨平
 
 ## 控件
 
+- `AvioraHost`：单标签统一复合宿主，一次性集成 `HeroHost`、`Drawer`、`Dialog`、`LoadingOverlay` 与 `ToastHost`，支持按层开关与可选 `UseOverlayLayer` 挂载。
 - `AvioraCard`：用于组织相关内容的主题化容器。
-- [`BackdropBlur`](docs/backdrop-blur.md)：支持可调模糊半径、采样分辨率、圆角和边框的背景模糊表面。
-- `ColumnChart`：支持单/多序列（分组/堆叠/百分比堆叠）、圆角柱、数据标签、阈值色带、坐标轴定制、选择、动画、十字准星、缩放平移与降采样的柱状图。
-- `LineChart`：支持单/多序列、单调保形平滑/Catmull-Rom/阶梯折线、虚线与多点形状、交互图例、十字准星、缩放平移、LTTB/MinMax 大数据降采样与聚合 Tooltip 的折线图。
-- `Thermometer`：支持范围、刻度、标签、渐变映射和过渡动画的温度计。
-- `DialGauge`：支持分段刻度、标签、指针和过渡动画的圆形仪表。
-- `ProgressRing`：支持确定进度和不确定动画的环形进度条。
-- `Loading`：内置 Ring、Dots、Pulse、Bars、Wave、Orbit 和 DoubleRing 样式，并支持自定义内容。
-- `LoadingOverlay`：支持异步作用域、并发请求、多宿主路由和 MVVM 服务调用的全局加载遮罩。
-- `Drawer`：支持多方向、遮罩、Push/Overlay 模式及异步服务调用的抽屉。
-- `Dialog`：支持异步结果、会话关闭、请求排队、多宿主路由和自定义内容的模态对话框。
-- `ToastHost`：支持并发堆叠、六方位显示、超时/动作/取消关闭、动画和外部模板的全局通知宿主。
-- `HeroHost` / `Hero` / `HeroOverlay` / `HeroTransitionControl`：支持共享元素跨视图飞行过渡（直线与弧线轨迹、圆角插值、自定义穿梭模板）及全屏进退场遮罩动画。
-- [`SmoothScrollAssist`](docs/smooth-scroll.md)：通用平滑滚动附加属性，支持 `ScrollViewer` 与 `ListBox` 等复合控件、指数阻尼与 `Easing` 双曲线模式、内置手感预设、纵/横双轴、触控板直通及全参数调节。
+- [`BackdropBlur`](docs/backdrop-blur.md)：继承 `ContentControl` 的背景模糊容器，支持直接包裹前景内容、可调模糊半径、采样分辨率、阴影、降级画刷及遵循 `BackgroundSizing` 的圆角裁切。
+- `CartesianChart` / `ColumnChart` / `LineChart`：基于可组合 `ChartSeries : StyledElement` 与 `ChartAxis : StyledElement` 的高性能图表家族，支持异构组合图（Combo Chart）、多 Y 轴、对数/时间轴、自适应轴宽、静动分层渲染、Skia 批绘制快路径、框选缩放、交互图例与模板化聚合 Tooltip。
+- `Thermometer`：继承 `RangeBase`，支持纵/横方向、双侧刻度、范围色带 `GaugeZone`、渐变映射与过渡动画的温度计。
+- `DialGauge` / `AngleGauge`：继承 `RangeBase`，支持自定义起止角度、`GaugeZone` 色带、进度弧、中心 XAML 内容插槽与虚拟绘制钩子的仪表盘。
+- `ProgressRing`：支持确定进度、不确定动画、中心内容插槽、线帽与方向定制及状态伪类的环形进度条。
+- `Loading`：内置 Ring、Dots、Pulse、Bars、Wave、Orbit 和 DoubleRing 样式，开放 `DrawIndicator` 扩展钩子并支持自定义内容。
+- `LoadingOverlay`：支持异步作用域、取消令牌、自定义内容工厂、单次覆盖参数、淡入淡出过渡与焦点陷阱的全局加载遮罩。
+- `Drawer`：支持多方向、Push/Overlay 模式、自定义 `IOverlayTransition`、GPU 合成器动画及服务选项的抽屉。
+- `Dialog`：支持异步结果、单层导航与堆叠、自定义 `IOverlayTransition`、焦点陷阱与可配置对齐/缩放的模态对话框。
+- `ToastHost`：支持单一定时器调度、六方位堆叠顺序、FLIP 流畅重排、GPU 合成器动画及自定义容器工厂的全局通知宿主。
+- `HeroHost` / `Hero` / `HeroOverlay` / `HeroTransitionControl`：支持标签索引共享元素跨视图飞行过渡（直线与弧线轨迹、过冲曲线保留、自定义穿梭模板）及全屏遮罩动画。
+- [`SmoothScrollAssist`](docs/smooth-scroll.md)：通用平滑滚动附加属性，支持容器级继承配置、指数阻尼与 `Easing` 双曲线模式、内置手感预设、纵/横双轴、触控板直通与交互子控件自动让出。
+
+> **0.8.0 特性**：全面支持 Light / Dark 动态深浅色主题、模块化 `Themes/Controls/*.axaml` 按需覆写、`AvaloniaUseCompiledBindingsByDefault`、`IsTrimmable` / `IsAotCompatible` 与完整 XML 文档。
 
 ## 安装
 
@@ -66,6 +68,18 @@ xmlns:aviora="https://github.com/wobushiafa/Aviora"
 ```
 
 ## 使用示例
+
+### AvioraHost（统一呈现宿主）
+
+```xml
+<aviora:AvioraHost x:Name="AppHost"
+                   DialogService="{Binding DialogService}"
+                   DrawerService="{Binding DrawerService}"
+                   LoadingService="{Binding LoadingService}"
+                   ToastService="{Binding ToastService}">
+  <!-- 你的应用主界面 -->
+</aviora:AvioraHost>
+```
 
 ### AvioraCard
 

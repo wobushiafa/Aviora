@@ -42,21 +42,6 @@ public class DrawerTests
         Assert.NotNull(drawer.OverlayAnimationEasing);
     }
 
-    [Fact]
-    public void Legacy_drawer_easing_aliases_forward_to_the_canonical_api()
-    {
-        var paneEasing = new QuadraticEaseOut();
-        var overlayEasing = new SineEaseOut();
-        var drawer = new Drawer();
-#pragma warning disable CS0618
-        drawer.PaneEasing = paneEasing;
-        drawer.OverlayEasing = overlayEasing;
-#pragma warning restore CS0618
-
-        Assert.Same(paneEasing, drawer.PaneAnimationEasing);
-        Assert.Same(overlayEasing, drawer.OverlayAnimationEasing);
-    }
-
     [AvaloniaFact]
     public async Task Drawer_pane_defaults_to_white_and_can_be_made_transparent()
     {

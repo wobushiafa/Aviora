@@ -739,6 +739,99 @@ public class HeroTests
         }
     }
 
+    [AvaloniaFact]
+    public void HeroHost_ActiveFlightCountProperty_notifies_on_flight_start_and_finish()
+    {
+        Hero sourceHero = CreateSizedHero("count-card", 10, 20, 80, 60, Brushes.Teal);
+        HeroHost host = new()
+        {
+            Duration = TimeSpan.FromMilliseconds(250),
+            Content = CreateCanvasWithChild(sourceHero),
+        };
+        Window window = new() { Width = 600, Height = 400, Content = host };
+
+        List<int> observedCounts = [];
+        List<(int OldValue, int NewValue)> propertyChanges = [];
+        using IDisposable subscription = host.GetObservable(HeroHost.ActiveFlightCountProperty)
+            .Subscribe(new RecordingObserver<int>(observedCounts));
+        host.PropertyChanged += (_, args) =>
+        {
+            if (args.Property == HeroHost.ActiveFlightCountProperty)
+            {
+                propertyChanges.Add((args.GetOldValue<int>(), args.GetNewValue<int>()));
+            }
+        };
+
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            Hero destHero = CreateSizedHero("count-card", 260, 140, 220, 120, Brushes.Coral);
+            host.Content = CreateCanvasWithChild(destHero);
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal(1, host.ActiveFlightCount);
+            Assert.Equal(1, host.GetValue(HeroHost.ActiveFlightCountProperty));
+
+            host.CancelAllFlights();
+
+            Assert.Equal(0, host.ActiveFlightCount);
+            Assert.Equal(0, host.GetValue(HeroHost.ActiveFlightCountProperty));
+            Assert.Equal([0, 1, 0], observedCounts);
+            Assert.Equal([(0, 1), (1, 0)], propertyChanges);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public void HeroOverlay_OverlayBrush_binds_to_backdrop_border()
+    {
+        IBrush expectedBrush = Brushes.MediumSlateBlue;
+        HeroOverlay overlay = new()
+        {
+            IsAnimationEnabled = false,
+            OverlayBrush = expectedBrush,
+            Content = new Border(),
+        };
+        Window window = new() { Width = 500, Height = 400, Content = overlay };
+
+        try
+        {
+            window.Show();
+            overlay.ApplyTemplate();
+            Dispatcher.UIThread.RunJobs();
+
+            Border backdrop = overlay.GetTemplateDescendants()
+                .OfType<Border>()
+                .Single(border => border.Name == HeroOverlay.BackdropPartName);
+
+            Assert.Same(expectedBrush, overlay.OverlayBrush);
+            Assert.Same(expectedBrush, overlay.GetValue(HeroOverlay.OverlayBrushProperty));
+            Assert.Same(expectedBrush, backdrop.Background);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    private sealed class RecordingObserver<T>(List<T> values) : IObserver<T>
+    {
+        public void OnCompleted()
+        {
+        }
+
+        public void OnError(Exception error)
+        {
+        }
+
+        public void OnNext(T value) => values.Add(value);
+    }
+
     private sealed class CustomHeroHost : HeroHost
     {
         public int BuildShuttleCallCount { get; private set; }

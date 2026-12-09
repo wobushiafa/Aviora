@@ -66,6 +66,10 @@ public class Toast : ContentControl
     public static readonly StyledProperty<string> DismissAutomationNameProperty =
         AvaloniaProperty.Register<Toast, string>(nameof(DismissAutomationName), "Dismiss notification");
 
+    /// <summary>Defines the read-only <see cref="DismissCommand"/> property.</summary>
+    public static readonly DirectProperty<Toast, ICommand> DismissCommandProperty =
+        AvaloniaProperty.RegisterDirect<Toast, ICommand>(nameof(DismissCommand), o => o.DismissCommand);
+
     private readonly DismissToastCommand _dismissCommand;
     private Button? _closeButton;
 
@@ -136,10 +140,6 @@ public class Toast : ContentControl
 
     /// <summary>Gets the command that requests user dismissal.</summary>
     public ICommand DismissCommand { get; }
-
-    /// <summary>Gets the command that requests user dismissal.</summary>
-    [Obsolete("Use DismissCommand instead.")]
-    public ICommand CloseCommand => DismissCommand;
 
     /// <summary>Occurs when the user invokes <see cref="DismissCommand"/>.</summary>
     public event EventHandler? DismissRequested;

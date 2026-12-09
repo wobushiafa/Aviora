@@ -67,20 +67,6 @@ public class DialogTests
         });
     }
 
-    [Fact]
-    public void Legacy_dialog_api_aliases_forward_to_the_canonical_api()
-    {
-        var easing = new Avalonia.Animation.Easings.SineEaseOut();
-#pragma warning disable CS0618
-        var legacyOptions = new DialogOptions();
-        var dialog = new Dialog { DialogEasing = easing };
-        var service = new DialogService(legacyOptions);
-#pragma warning restore CS0618
-
-        Assert.Same(easing, dialog.AnimationEasing);
-        Assert.NotNull(service);
-    }
-
     [AvaloniaFact]
     public async Task Dialog_surface_defaults_to_white_and_can_be_made_transparent()
     {

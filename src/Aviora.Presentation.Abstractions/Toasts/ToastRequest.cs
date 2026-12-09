@@ -31,7 +31,7 @@ public sealed class ToastRequest
     }
 
     /// <summary>Gets the identifier of the target toast host.</summary>
-    public string HostId { get; init; } = ToastHosts.DefaultId;
+    public string HostId { get; init; } = ToastHost.DefaultId;
 
     /// <summary>Gets an optional short heading.</summary>
     public string? Title { get; init; }

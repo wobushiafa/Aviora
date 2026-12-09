@@ -218,6 +218,117 @@ public static class ChartAxisCalculator
             BuildDecadeTicks((int)minExp, (int)maxExp, maxTickCount: 20));
     }
 
+    /// <summary>
+    /// Selects all label indices from <c>0</c> to <c><paramref name="count"/> - 1</c>.
+    /// </summary>
+    /// <param name="count">The total number of candidate labels.</param>
+    /// <returns>An ascending list of all valid label indices, or an empty list when <paramref name="count"/> is not positive.</returns>
+    public static IReadOnlyList<int> SelectAllLabelIndices(int count)
+    {
+        if (count <= 0)
+        {
+            return [];
+        }
+
+        var all = new int[count];
+        for (int index = 0; index < count; index++)
+        {
+            all[index] = index;
+        }
+
+        return all;
+    }
+
+    /// <summary>
+    /// Selects label indices at fixed <paramref name="interval"/> steps while always preserving the first and last indices.
+    /// </summary>
+    /// <param name="count">The total number of candidate labels.</param>
+    /// <param name="interval">The positive step between consecutive selected indices; values less than <c>1</c> are treated as <c>1</c>.</param>
+    /// <returns>An ascending list of selected label indices.</returns>
+    public static IReadOnlyList<int> SelectIntervalLabelIndices(int count, int interval)
+    {
+        if (count <= 0)
+        {
+            return [];
+        }
+
+        if (count <= 2 || interval <= 1)
+        {
+            return SelectAllLabelIndices(count);
+        }
+
+        int estimated = ((count - 1) / interval) + 2;
+        var intervalIndices = new List<int>(estimated);
+        for (int index = 0; index < count; index++)
+        {
+            if (index == 0 || index == count - 1 || index % interval == 0)
+            {
+                intervalIndices.Add(index);
+            }
+        }
+
+        return intervalIndices;
+    }
+
+    /// <summary>
+    /// Automatically selects a non-overlapping subset of label indices given each label's horizontal bounds
+    /// [<paramref name="leftEdges"/>[i], <paramref name="rightEdges"/>[i]] and minimum <paramref name="spacing"/>.
+    /// Always preserves the first and last indices when at least two labels are supplied.
+    /// </summary>
+    /// <param name="leftEdges">The left edge coordinate of each candidate label.</param>
+    /// <param name="rightEdges">The right edge coordinate of each candidate label.</param>
+    /// <param name="spacing">Minimum horizontal gap required between adjacent kept labels.</param>
+    /// <returns>An ascending list of non-overlapping label indices.</returns>
+    public static IReadOnlyList<int> SelectLabelIndices(
+        IReadOnlyList<double> leftEdges,
+        IReadOnlyList<double> rightEdges,
+        double spacing = 6)
+    {
+        if (leftEdges is null)
+        {
+            throw new ArgumentNullException(nameof(leftEdges));
+        }
+
+        if (rightEdges is null)
+        {
+            throw new ArgumentNullException(nameof(rightEdges));
+        }
+
+        int count = Math.Min(leftEdges.Count, rightEdges.Count);
+        if (count == 0)
+        {
+            return [];
+        }
+
+        if (count <= 2)
+        {
+            return SelectAllLabelIndices(count);
+        }
+
+        double gap = IsFinite(spacing) ? Math.Max(0, spacing) : 0;
+        var selected = new List<int>(Math.Min(count, 16)) { 0 };
+        for (int index = 1; index < count - 1; index++)
+        {
+            if (leftEdges[index] >= rightEdges[selected[selected.Count - 1]] + gap)
+            {
+                selected.Add(index);
+            }
+        }
+
+        int lastIndex = count - 1;
+        while (selected.Count > 1 && leftEdges[lastIndex] < rightEdges[selected[selected.Count - 1]] + gap)
+        {
+            selected.RemoveAt(selected.Count - 1);
+        }
+
+        if (leftEdges[lastIndex] >= rightEdges[selected[selected.Count - 1]] + gap || selected.Count == 1)
+        {
+            selected.Add(lastIndex);
+        }
+
+        return selected;
+    }
+
     private static IReadOnlyList<double> BuildDecadeTicks(int minExp, int maxExp, int maxTickCount)
     {
         int span = Math.Max(1, maxExp - minExp);

@@ -127,7 +127,7 @@ public class HeroTransitionControl : ContentControl
 
         if (_outgoingImage is not null)
         {
-            _outgoingImage.IsVisible = false;
+            _outgoingImage.SetCurrentValue(Visual.IsVisibleProperty, false);
             _outgoingImage.SetCurrentValue(Visual.OpacityProperty, 0.0);
             _outgoingImage.Source = null;
         }
@@ -189,7 +189,7 @@ public class HeroTransitionControl : ContentControl
         _outgoingImage.Width = outgoingSize.Width;
         _outgoingImage.Height = outgoingSize.Height;
         _outgoingImage.Source = _outgoingBitmap;
-        _outgoingImage.IsVisible = true;
+        _outgoingImage.SetCurrentValue(Visual.IsVisibleProperty, true);
 
         _isTransitioning = true;
         PseudoClasses.Set(":transitioning", true);
@@ -433,7 +433,7 @@ public class HeroTransitionControl : ContentControl
                 finalOpacity: 0.0f,
                 finalTranslation: new Vector3D(0, 0, 0),
                 finalScale: new Vector3D(1, 1, 1));
-            _outgoingImage.IsVisible = false;
+            _outgoingImage.SetCurrentValue(Visual.IsVisibleProperty, false);
             _outgoingImage.SetCurrentValue(Visual.OpacityProperty, 0.0);
             _outgoingImage.RenderTransform = null;
             _outgoingImage.Source = null;

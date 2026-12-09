@@ -276,9 +276,6 @@ public class Loading : ContentControl
         }
     }
 
-    internal static PathGeometry CreateRingArcGeometry(Point center, double radius, double startAngle, double sweep) =>
-        RingDrawing.CreateArcGeometry(center, radius, startAngle, sweep);
-
     internal static (double StartAngle, double SweepAngle) CalculateRingArc(double progress) =>
         RingDrawing.CalculateIndeterminateArc(progress);
 

@@ -6,6 +6,36 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-09
+
+### Added
+
+- Added unified composite host `AvioraHost` combining `HeroHost`, `Drawer`, `Dialog`, `LoadingOverlay`, and `ToastHost` under a single XAML root with per-layer toggles and optional `UseOverlayLayer` mounting.
+- Added composable chart object model: abstract `ChartSeries : StyledElement` (logical-tree parented for `{Binding}` and `{DynamicResource}` inheritance), concrete `CartesianChart : TemplatedControl` supporting heterogeneous Combo Charts (`CompositeChartRenderer`), `IChartDataSource`, multi-axis `ChartAxis : StyledElement` (`Linear`, `Logarithmic`, `Category`, `DateTime`, secondary Left/Right Y-axes, titles, label rotation, inverted axes, and auto-measured Y-axis label widths), `LegendItemTemplate`, `EmptyContentTemplate`, `SharedToolTipTemplate` (`ChartSharedToolTipContext`), `UsePopupToolTip`, `ChartPlotContext.UnmapX`/`UnmapY`, box zoom (`IsBoxZoomEnabled`), and atomic `SetZoomRange`/`ResetZoom`.
+- Added `IOverlayTransition` pluggable transition strategy interface (with built-in `FadeOverlayTransition`, `ScaleFadeOverlayTransition`, `SlideOverlayTransition`, and `NoneOverlayTransition`) and unified GPU `OverlayCompositionAnimator` across `Dialog`, `Drawer`, `ToastHost`, `LoadingOverlay`, `HeroOverlay`, and `HeroTransitionControl`.
+- Added `DrawerServiceOptions`, `ToastServiceOptions`, `LoadingServiceOptions`, `LoadingRequestOptions`, and `ILoadingService` overloads supporting `CancellationToken`, content factories, and per-request overrides; unsealed presentation services with `protected virtual` extension hooks.
+- Added `GaugeZone`, customizable `StartAngle`/`SweepAngle`, `ActiveArcBrush`, center `Content`/`ContentTemplate` slot, and `protected virtual` drawing hooks across `DialGauge` and `AngleGauge`; added horizontal `Orientation`, `TickPlacement`, and `Zones` on `Thermometer`; added center `Content`/`ContentTemplate`, `LineCap`, `SweepDirection`, `TrackThickness`, and `:indeterminate`/`:determinate`/`:completed` pseudo-classes on `ProgressRing`.
+- Added modular per-control theme dictionaries under `Themes/Controls/*.axaml` merged by `Themes/Generic.axaml`, plus `IsTrimmable`, `IsAotCompatible`, `AvaloniaUseCompiledBindingsByDefault`, and full XML documentation coverage.
+- Sunk pure chart algorithms (`SelectLabelIndices`, `ChartSelectionState`, `ChartCurveMath`, `ChartPlotMath`, and `ChartAxisCalculator.CalculateLogarithmic`) into `Aviora.Core.Charts`.
+
+### Changed
+
+- **Breaking**: Upgraded `CartesianChart` from `Control` to `TemplatedControl`; `LineChartSeries` and `ColumnChartSeries` now inherit `ChartSeries` and share `CartesianChart.Series` (`AvaloniaList<ChartSeries>`).
+- **Breaking**: Upgraded `BackdropBlur` from sealed `TemplatedControl` to unsealed `ContentControl` with `BoxShadow`, `FallbackBrush`, and `BackgroundSizing`/`BorderThickness`-aware blur clipping.
+- **Breaking**: Upgraded `GaugeBase` and `Thermometer` to inherit `RangeBase`.
+- **Breaking**: Upgraded `ChartThreshold` to `StyledElement` and removed duplicate `Aviora.Controls.ThresholdDirection` (unified on `Aviora.Core.Charts.ThresholdDirection`); unsealed `ChartDataPoint` with `INotifyPropertyChanged`.
+- **Breaking**: Renamed `Aviora.Presentation.Toasts.ToastHosts` to `ToastHost`, renamed `HeroOverlay.BackdropBrush` to `OverlayBrush`, upgraded `HeroHost.ActiveFlightCount` to `DirectProperty`, removed dead `DrawerCloseReason.Replaced`, and removed pre-0.7 `[Obsolete]` aliases.
+- **Breaking**: Changed `Drawer` and `Dialog` default `SurfaceBackground` from hardcoded `White` to `{DynamicResource AvioraSurfaceBrush}` and removed hardcoded `Width`/`Height` from `Loading` and `ProgressRing` themes.
+- Rewrote `ResourceKeyBinding` on Avalonia's dynamic resource mechanism so Light/Dark theme switching and local `ThemeVariantScope` update live without throwing on missing keys.
+- Enabled `inherits: true` on `SmoothScrollAssist` tuning properties for container-level defaults, with cached `ResolvedOptions` snapshots and `PART_ScrollViewer`-first binding.
+- Split chart static plotting from `ChartInteractionOverlay` (crosshair/hover-only invalidation), added `SkiaLineSeriesDrawOperation` batched rendering, O(S) stacked hit-testing and shared tooltips, incremental `ObservableCollection` `Add`/`Replace`/`Remove` sync, `HeroHost` tag dictionary index (removing window-wide `LayoutUpdated`), single shared deadline timer in `ToastHost`, and static geometry caching across gauges/thermometer/loading/progress.
+
+### Fixed
+
+- Fixed first-open animation timing race in `Drawer`, `Dialog`, and `ToastHost` via `PresentationFrameScheduler` (`TopLevel.RequestAnimationFrame` → `DispatcherPriority.Loaded`).
+- Fixed `Palette.axaml` root-level fallback brushes shadowing `ThemeDictionaries["Dark"]` across all controls.
+- Fixed memory, timer, GPU surface, and bitmap leaks across `BackdropBlur`, `ToastHost`, `Drawer`, `Dialog`, `LoadingOverlay`, `HeroHost`, `ChartTextLayout`, `ChartDataObserver`, `Loading`, `ProgressRing`, and presentation services; fixed `SmoothScrollAssist` detach deadlock and interactive child wheel hijacking.
+
 ## [0.7.0] - 2026-11-20
 
 ### Added

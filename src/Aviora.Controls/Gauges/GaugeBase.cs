@@ -14,8 +14,6 @@ using Avalonia.Metadata;
 
 namespace Aviora.Controls;
 
-#pragma warning disable CS1591
-
 /// <summary>Shared value, scale, label, zone, content slot, and needle behavior for gauge controls.</summary>
 [TemplatePart(ContentPresenterPartName, typeof(ContentPresenter))]
 public abstract class GaugeBase : RangeBase
@@ -23,56 +21,95 @@ public abstract class GaugeBase : RangeBase
     /// <summary>The name of the optional center content presenter template part.</summary>
     public const string ContentPresenterPartName = "PART_ContentPresenter";
 
+    /// <summary>Defines the <see cref="ShowTicks"/> property.</summary>
     public static readonly StyledProperty<bool> ShowTicksProperty =
         AvaloniaProperty.Register<GaugeBase, bool>(nameof(ShowTicks), true);
+
+    /// <summary>Defines the <see cref="TickCount"/> property.</summary>
     public static readonly StyledProperty<int> TickCountProperty =
         AvaloniaProperty.Register<GaugeBase, int>(nameof(TickCount), 20);
+
+    /// <summary>Defines the <see cref="TickBrush"/> property.</summary>
     public static readonly StyledProperty<IBrush> TickBrushProperty =
         AvaloniaProperty.Register<GaugeBase, IBrush>(nameof(TickBrush), AvioraControlPalette.Accent);
+
+    /// <summary>Defines the <see cref="ShowTickLabels"/> property.</summary>
     public static readonly StyledProperty<bool> ShowTickLabelsProperty =
         AvaloniaProperty.Register<GaugeBase, bool>(nameof(ShowTickLabels), true);
+
+    /// <summary>Defines the <see cref="TickLabelFormat"/> property.</summary>
     public static readonly StyledProperty<string?> TickLabelFormatProperty =
         AvaloniaProperty.Register<GaugeBase, string?>(nameof(TickLabelFormat), "0.##");
+
+    /// <summary>Defines the <see cref="TickLabelFormatter"/> property.</summary>
     public static readonly StyledProperty<Func<double, string?>?> TickLabelFormatterProperty =
         AvaloniaProperty.Register<GaugeBase, Func<double, string?>?>(nameof(TickLabelFormatter));
+
+    /// <summary>Defines the <see cref="TickLabelBrush"/> property.</summary>
     public static readonly StyledProperty<IBrush> TickLabelBrushProperty =
         AvaloniaProperty.Register<GaugeBase, IBrush>(nameof(TickLabelBrush), AvioraControlPalette.TextMuted);
+
+    /// <summary>Defines the <see cref="TickLabelFontSize"/> property.</summary>
     public static readonly StyledProperty<double> TickLabelFontSizeProperty =
         AvaloniaProperty.Register<GaugeBase, double>(
             nameof(TickLabelFontSize),
             11.0,
             validate: value => double.IsFinite(value) && value > 0);
+
+    /// <summary>Defines the <see cref="TickLabelFontFamily"/> property.</summary>
     public static readonly StyledProperty<FontFamily> TickLabelFontFamilyProperty =
         AvaloniaProperty.Register<GaugeBase, FontFamily>(nameof(TickLabelFontFamily), FontFamily.Default);
+
+    /// <summary>Defines the <see cref="TickLabelFontWeight"/> property.</summary>
     public static readonly StyledProperty<FontWeight> TickLabelFontWeightProperty =
         AvaloniaProperty.Register<GaugeBase, FontWeight>(nameof(TickLabelFontWeight), FontWeight.Normal);
+
+    /// <summary>Defines the <see cref="NeedleBrush"/> property.</summary>
     public static readonly StyledProperty<IBrush> NeedleBrushProperty =
         AvaloniaProperty.Register<GaugeBase, IBrush>(nameof(NeedleBrush), AvioraControlPalette.AccentStrong);
+
+    /// <summary>Defines the <see cref="PivotBrush"/> property.</summary>
     public static readonly StyledProperty<IBrush> PivotBrushProperty =
         AvaloniaProperty.Register<GaugeBase, IBrush>(nameof(PivotBrush), AvioraControlPalette.AccentStrong);
+
+    /// <summary>Defines the <see cref="StartAngle"/> property.</summary>
     public static readonly StyledProperty<double> StartAngleProperty =
         AvaloniaProperty.Register<GaugeBase, double>(
             nameof(StartAngle),
             0.0,
             validate: double.IsFinite);
+
+    /// <summary>Defines the <see cref="SweepAngle"/> property.</summary>
     public static readonly StyledProperty<double> SweepAngleProperty =
         AvaloniaProperty.Register<GaugeBase, double>(
             nameof(SweepAngle),
             180.0,
             validate: value => double.IsFinite(value) && value > 0 && value <= 360);
+
+    /// <summary>Defines the <see cref="ActiveArcBrush"/> property.</summary>
     public static readonly StyledProperty<IBrush?> ActiveArcBrushProperty =
         AvaloniaProperty.Register<GaugeBase, IBrush?>(nameof(ActiveArcBrush));
+
+    /// <summary>Defines the <see cref="ActiveArcThickness"/> property.</summary>
     public static readonly StyledProperty<double> ActiveArcThicknessProperty =
         AvaloniaProperty.Register<GaugeBase, double>(
             nameof(ActiveArcThickness),
             4.0,
             validate: value => double.IsFinite(value) && value > 0);
+
+    /// <summary>Defines the <see cref="Content"/> property.</summary>
     public static readonly StyledProperty<object?> ContentProperty =
         AvaloniaProperty.Register<GaugeBase, object?>(nameof(Content));
+
+    /// <summary>Defines the <see cref="ContentTemplate"/> property.</summary>
     public static readonly StyledProperty<IDataTemplate?> ContentTemplateProperty =
         AvaloniaProperty.Register<GaugeBase, IDataTemplate?>(nameof(ContentTemplate));
+
+    /// <summary>Defines the <see cref="HorizontalContentAlignment"/> property.</summary>
     public static readonly StyledProperty<HorizontalAlignment> HorizontalContentAlignmentProperty =
         AvaloniaProperty.Register<GaugeBase, HorizontalAlignment>(nameof(HorizontalContentAlignment), HorizontalAlignment.Center);
+
+    /// <summary>Defines the <see cref="VerticalContentAlignment"/> property.</summary>
     public static readonly StyledProperty<VerticalAlignment> VerticalContentAlignmentProperty =
         AvaloniaProperty.Register<GaugeBase, VerticalAlignment>(nameof(VerticalContentAlignment), VerticalAlignment.Center);
 
@@ -104,26 +141,58 @@ public abstract class GaugeBase : RangeBase
         ContentProperty.Changed.AddClassHandler<GaugeBase>((gauge, args) => gauge.OnContentChanged(args));
     }
 
+    /// <summary>Initializes a new instance of the <see cref="GaugeBase"/> class.</summary>
     protected GaugeBase()
     {
         _zones.CollectionChanged += OnZonesCollectionChanged;
     }
 
+    /// <summary>Gets or sets whether scale tick marks are drawn.</summary>
     public bool ShowTicks { get => GetValue(ShowTicksProperty); set => SetValue(ShowTicksProperty, value); }
+
+    /// <summary>Gets or sets the number of tick intervals along the scale.</summary>
     public int TickCount { get => GetValue(TickCountProperty); set => SetValue(TickCountProperty, value); }
+
+    /// <summary>Gets or sets the brush used to paint the scale arc and tick marks.</summary>
     public IBrush TickBrush { get => GetValue(TickBrushProperty); set => SetValue(TickBrushProperty, value); }
+
+    /// <summary>Gets or sets whether tick labels are drawn.</summary>
     public bool ShowTickLabels { get => GetValue(ShowTickLabelsProperty); set => SetValue(ShowTickLabelsProperty, value); }
+
+    /// <summary>Gets or sets the format string used to format tick label values.</summary>
     public string? TickLabelFormat { get => GetValue(TickLabelFormatProperty); set => SetValue(TickLabelFormatProperty, value); }
+
+    /// <summary>Gets or sets a custom delegate that formats tick label values.</summary>
     public Func<double, string?>? TickLabelFormatter { get => GetValue(TickLabelFormatterProperty); set => SetValue(TickLabelFormatterProperty, value); }
+
+    /// <summary>Gets or sets the brush used to draw tick labels.</summary>
     public IBrush TickLabelBrush { get => GetValue(TickLabelBrushProperty); set => SetValue(TickLabelBrushProperty, value); }
+
+    /// <summary>Gets or sets the font size of tick labels.</summary>
     public double TickLabelFontSize { get => GetValue(TickLabelFontSizeProperty); set => SetValue(TickLabelFontSizeProperty, value); }
+
+    /// <summary>Gets or sets the font family of tick labels.</summary>
     public FontFamily TickLabelFontFamily { get => GetValue(TickLabelFontFamilyProperty); set => SetValue(TickLabelFontFamilyProperty, value); }
+
+    /// <summary>Gets or sets the font weight of tick labels.</summary>
     public FontWeight TickLabelFontWeight { get => GetValue(TickLabelFontWeightProperty); set => SetValue(TickLabelFontWeightProperty, value); }
+
+    /// <summary>Gets or sets the brush used to paint the indicator needle.</summary>
     public IBrush NeedleBrush { get => GetValue(NeedleBrushProperty); set => SetValue(NeedleBrushProperty, value); }
+
+    /// <summary>Gets or sets the brush used to paint the central needle pivot.</summary>
     public IBrush PivotBrush { get => GetValue(PivotBrushProperty); set => SetValue(PivotBrushProperty, value); }
+
+    /// <summary>Gets or sets the starting angle of the gauge scale in degrees.</summary>
     public double StartAngle { get => GetValue(StartAngleProperty); set => SetValue(StartAngleProperty, value); }
+
+    /// <summary>Gets or sets the angular span of the gauge scale in degrees.</summary>
     public double SweepAngle { get => GetValue(SweepAngleProperty); set => SetValue(SweepAngleProperty, value); }
+
+    /// <summary>Gets or sets an optional brush used to draw the filled active arc up to the current value.</summary>
     public IBrush? ActiveArcBrush { get => GetValue(ActiveArcBrushProperty); set => SetValue(ActiveArcBrushProperty, value); }
+
+    /// <summary>Gets or sets the stroke thickness of the active value arc.</summary>
     public double ActiveArcThickness { get => GetValue(ActiveArcThicknessProperty); set => SetValue(ActiveArcThicknessProperty, value); }
 
     /// <summary>Gets or sets the optional content displayed inside the gauge content slot.</summary>
@@ -142,6 +211,7 @@ public abstract class GaugeBase : RangeBase
     /// <summary>Gets the collection of colored range zones rendered along the gauge scale.</summary>
     public AvaloniaList<GaugeZone> Zones => _zones;
 
+    /// <summary>Called when the <see cref="Zones"/> collection or any zone property changes.</summary>
     protected virtual void OnZonesChanged() => InvalidateVisual();
 
     private void OnContentChanged(AvaloniaPropertyChangedEventArgs args)
@@ -205,10 +275,12 @@ public abstract class GaugeBase : RangeBase
 
     private void OnZoneItemChanged(object? sender, EventArgs e) => OnZonesChanged();
 
+    /// <summary>Normalizes a value into the clamped <c>[0, 1]</c> range between <paramref name="minimum"/> and <paramref name="maximum"/>.</summary>
     protected static double NormalizeValue(double value, double minimum, double maximum) =>
         !double.IsFinite(value) || !double.IsFinite(minimum) || !double.IsFinite(maximum) || maximum <= minimum
             ? 0 : Math.Clamp((value - minimum) / (maximum - minimum), 0, 1);
 
+    /// <summary>Formats a scale value into its display label using <see cref="TickLabelFormatter"/> or <see cref="TickLabelFormat"/>.</summary>
     protected string FormatTickLabel(double value)
     {
         if (TickLabelFormatter != null) return TickLabelFormatter(value) ?? string.Empty;
@@ -216,14 +288,17 @@ public abstract class GaugeBase : RangeBase
         catch (FormatException) { return value.ToString(CultureInfo.CurrentCulture); }
     }
 
+    /// <summary>Determines whether a tick label should be drawn for the specified tick index and interval.</summary>
     protected static bool ShouldDrawTickLabel(int index, int tickCount, int interval) => index == 0 || index == tickCount || index % Math.Max(1, interval) == 0;
 
+    /// <summary>Computes a point on a circle at the specified gauge angle in degrees.</summary>
     protected static Point PointOnCircle(double centerX, double centerY, double radius, double angleDegrees)
     {
         double radians = (180 - angleDegrees) * Math.PI / 180;
         return new Point(centerX + radius * Math.Cos(radians), centerY - radius * Math.Sin(radians));
     }
 
+    /// <summary>Creates an open circular arc <see cref="StreamGeometry"/> for the specified center, radius, and angular sweep.</summary>
     protected static StreamGeometry CreateArcGeometry(
         double centerX,
         double centerY,
@@ -248,6 +323,7 @@ public abstract class GaugeBase : RangeBase
         return geometry;
     }
 
+    /// <summary>Renders all configured <see cref="Zones"/> along the gauge arc.</summary>
     protected virtual void DrawZones(DrawingContext context, double centerX, double centerY, double radius, double defaultThickness)
     {
         if (_zones.Count == 0 || radius <= 0 || Maximum <= Minimum)
@@ -307,6 +383,7 @@ public abstract class GaugeBase : RangeBase
         }
     }
 
+    /// <summary>Renders the active progress arc from <see cref="StartAngle"/> up to the current value.</summary>
     protected virtual void DrawActiveArc(DrawingContext context, double centerX, double centerY, double radius)
     {
         if (ActiveArcBrush is null || radius <= 0)

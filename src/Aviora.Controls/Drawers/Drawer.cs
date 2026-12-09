@@ -134,17 +134,9 @@ public class Drawer : ContentControl, IDrawerHost
     public static readonly StyledProperty<Easing> PaneAnimationEasingProperty =
         AvaloniaProperty.Register<Drawer, Easing>(nameof(PaneAnimationEasing), new CubicEaseOut());
 
-    /// <summary>Provides compatibility for the former <c>PaneEasing</c> styled property.</summary>
-    [Obsolete("Use PaneAnimationEasingProperty instead.")]
-    public static readonly StyledProperty<Easing> PaneEasingProperty = PaneAnimationEasingProperty;
-
     /// <summary>Defines the <see cref="OverlayAnimationEasing"/> property.</summary>
     public static readonly StyledProperty<Easing> OverlayAnimationEasingProperty =
         AvaloniaProperty.Register<Drawer, Easing>(nameof(OverlayAnimationEasing), new CubicEaseOut());
-
-    /// <summary>Provides compatibility for the former <c>OverlayEasing</c> styled property.</summary>
-    [Obsolete("Use OverlayAnimationEasingProperty instead.")]
-    public static readonly StyledProperty<Easing> OverlayEasingProperty = OverlayAnimationEasingProperty;
 
     /// <summary>Defines the <see cref="SurfaceCornerRadius"/> property.</summary>
     public static readonly StyledProperty<CornerRadius> SurfaceCornerRadiusProperty =
@@ -299,16 +291,8 @@ public class Drawer : ContentControl, IDrawerHost
     /// <summary>Gets or sets the easing function used by the pane transition.</summary>
     public Easing PaneAnimationEasing { get => GetValue(PaneAnimationEasingProperty); set => SetValue(PaneAnimationEasingProperty, value); }
 
-    /// <summary>Gets or sets the easing function used by the pane transition.</summary>
-    [Obsolete("Use PaneAnimationEasing instead.")]
-    public Easing PaneEasing { get => PaneAnimationEasing; set => PaneAnimationEasing = value; }
-
     /// <summary>Gets or sets the easing function used by the overlay transition.</summary>
     public Easing OverlayAnimationEasing { get => GetValue(OverlayAnimationEasingProperty); set => SetValue(OverlayAnimationEasingProperty, value); }
-
-    /// <summary>Gets or sets the easing function used by the overlay transition.</summary>
-    [Obsolete("Use OverlayAnimationEasing instead.")]
-    public Easing OverlayEasing { get => OverlayAnimationEasing; set => OverlayAnimationEasing = value; }
 
     /// <summary>Gets or sets the corner radius of the drawer surface.</summary>
     public CornerRadius SurfaceCornerRadius { get => GetValue(SurfaceCornerRadiusProperty); set => SetValue(SurfaceCornerRadiusProperty, value); }
@@ -524,55 +508,55 @@ public class Drawer : ContentControl, IDrawerHost
         }
 
         _activeRequest = request;
-        DrawerContent = content;
+        SetCurrentValue(DrawerContentProperty, content);
         if (request.Placement is { } placement)
         {
-            Placement = placement;
+            SetCurrentValue(PlacementProperty, placement);
         }
 
         if (request.DisplayMode is { } displayMode)
         {
-            DisplayMode = displayMode;
+            SetCurrentValue(DisplayModeProperty, displayMode);
         }
 
         if (request.Size is { } size)
         {
-            DrawerSize = size;
+            SetCurrentValue(DrawerSizeProperty, size);
         }
 
         if (request.IsLightDismissEnabled is { } lightDismiss)
         {
-            IsLightDismissEnabled = lightDismiss;
+            SetCurrentValue(IsLightDismissEnabledProperty, lightDismiss);
         }
 
         if (request.IsEscapeKeyEnabled is { } escapeKey)
         {
-            IsEscapeKeyEnabled = escapeKey;
+            SetCurrentValue(IsEscapeKeyEnabledProperty, escapeKey);
         }
 
         if (request.IsOverlayVisible is { } overlayVisible)
         {
-            IsOverlayVisible = overlayVisible;
+            SetCurrentValue(IsOverlayVisibleProperty, overlayVisible);
         }
 
         if (request.IsAnimationEnabled is { } animationEnabled)
         {
-            IsAnimationEnabled = animationEnabled;
+            SetCurrentValue(IsAnimationEnabledProperty, animationEnabled);
         }
 
         if (request.PaneAnimationDuration is { } paneAnimationDuration)
         {
-            PaneAnimationDuration = paneAnimationDuration;
+            SetCurrentValue(PaneAnimationDurationProperty, paneAnimationDuration);
         }
 
         if (request.OverlayAnimationDuration is { } overlayAnimationDuration)
         {
-            OverlayAnimationDuration = overlayAnimationDuration;
+            SetCurrentValue(OverlayAnimationDurationProperty, overlayAnimationDuration);
         }
 
         if (!IsOpen)
         {
-            IsOpen = true;
+            SetCurrentValue(IsOpenProperty, true);
         }
     }
 
@@ -1559,18 +1543,18 @@ public class Drawer : ContentControl, IDrawerHost
     {
         if (includeContent)
         {
-            DrawerContent = options.DrawerContent;
+            SetCurrentValue(DrawerContentProperty, options.DrawerContent);
         }
 
-        Placement = options.Placement;
-        DisplayMode = options.DisplayMode;
-        DrawerSize = options.Size;
-        IsLightDismissEnabled = options.IsLightDismissEnabled;
-        IsEscapeKeyEnabled = options.IsEscapeKeyEnabled;
-        IsOverlayVisible = options.IsOverlayVisible;
-        IsAnimationEnabled = options.IsAnimationEnabled;
-        PaneAnimationDuration = options.PaneAnimationDuration;
-        OverlayAnimationDuration = options.OverlayAnimationDuration;
+        SetCurrentValue(PlacementProperty, options.Placement);
+        SetCurrentValue(DisplayModeProperty, options.DisplayMode);
+        SetCurrentValue(DrawerSizeProperty, options.Size);
+        SetCurrentValue(IsLightDismissEnabledProperty, options.IsLightDismissEnabled);
+        SetCurrentValue(IsEscapeKeyEnabledProperty, options.IsEscapeKeyEnabled);
+        SetCurrentValue(IsOverlayVisibleProperty, options.IsOverlayVisible);
+        SetCurrentValue(IsAnimationEnabledProperty, options.IsAnimationEnabled);
+        SetCurrentValue(PaneAnimationDurationProperty, options.PaneAnimationDuration);
+        SetCurrentValue(OverlayAnimationDurationProperty, options.OverlayAnimationDuration);
     }
 
     private sealed class CloseDrawerCommand(Drawer owner) : ICommand

@@ -485,6 +485,61 @@
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>
+
+            <TabItem Header="Combo &amp; Multi-Axis">
+                <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel Margin="4,18,4,24" Spacing="18">
+                        <controls:AvioraCard HorizontalAlignment="Stretch">
+                            <StackPanel Spacing="12">
+                                <StackPanel Spacing="3">
+                                    <TextBlock FontSize="18" FontWeight="SemiBold" Text="Combo chart with dual Y-axes" />
+                                    <TextBlock Opacity="0.65"
+                                               Text="CartesianChart mixing ColumnChartSeries (left currency axis, auto-measured width) and LineChartSeries (right percentage axis), shared tooltips, and Shift+drag box zoom."
+                                               TextWrapping="Wrap" />
+                                </StackPanel>
+
+                                <controls:CartesianChart Height="320"
+                                                         XAxisLabelsSource="{Binding QuarterLabels}"
+                                                         ShowGridLines="{Binding ShowGridLines}"
+                                                         ShowLegend="True"
+                                                         CrosshairMode="Both"
+                                                         ToolTipMode="SharedCategory"
+                                                         IsToolTipEnabled="{Binding IsToolTipEnabled}"
+                                                         IsBoxZoomEnabled="True"
+                                                         IsZoomEnabled="True"
+                                                         IsPanEnabled="True">
+                                    <controls:CartesianChart.YAxes>
+                                        <controls:ChartAxis Title="Revenue ($)"
+                                                            Position="Left"
+                                                            AutoRange="True"
+                                                            IncludeZero="True"
+                                                            LabelFormatter="{Binding CurrencyAxisFormatter}" />
+                                        <controls:ChartAxis Key="Margin"
+                                                            Title="Margin (%)"
+                                                            Position="Right"
+                                                            Minimum="0"
+                                                            Maximum="45"
+                                                            AutoRange="False"
+                                                            LabelFormatter="{Binding PercentAxisFormatter}" />
+                                    </controls:CartesianChart.YAxes>
+                                    <controls:CartesianChart.Series>
+                                        <controls:ColumnChartSeries Title="Revenue"
+                                                                    Values="{Binding ComboRevenueValues}"
+                                                                    Brush="#0F766E" />
+                                        <controls:LineChartSeries Title="Gross Margin %"
+                                                                  YAxisKey="Margin"
+                                                                  Values="{Binding ComboMarginValues}"
+                                                                  LineBrush="#D97706"
+                                                                  PointBrush="#B45309"
+                                                                  LineThickness="3"
+                                                                  ShowPoints="True" />
+                                    </controls:CartesianChart.Series>
+                                </controls:CartesianChart>
+                            </StackPanel>
+                        </controls:AvioraCard>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
         </TabControl>
     </Grid>
 </UserControl>

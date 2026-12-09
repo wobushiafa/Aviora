@@ -76,7 +76,7 @@
       <ControlTemplate>
         <Panel ClipToBounds="True">
           <Border Name="PART_Backdrop"
-                  Background="{TemplateBinding BackdropBrush}" />
+                  Background="{TemplateBinding OverlayBrush}" />
           <ContentControl Name="PART_OverlayPresenter"
                           Content="{TemplateBinding Content}"
                           ContentTemplate="{TemplateBinding ContentTemplate}"

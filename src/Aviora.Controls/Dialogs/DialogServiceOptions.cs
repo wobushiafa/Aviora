@@ -32,9 +32,3 @@ public class DialogServiceOptions
         }
     }
 }
-
-/// <summary>Provides compatibility for the former dialog service options type.</summary>
-[Obsolete("Use DialogServiceOptions instead.")]
-public sealed class DialogOptions : DialogServiceOptions
-{
-}

@@ -12,20 +12,22 @@ Aviora is a modern, cross-platform open-source control library for [Avalonia](ht
 
 ## Controls
 
+- `AvioraHost`: unified single-tag composite host combining `HeroHost`, `Drawer`, `Dialog`, `LoadingOverlay`, and `ToastHost` with per-layer toggles and optional `UseOverlayLayer` mounting.
 - `AvioraCard`: a themed surface for grouping related content.
-- [`BackdropBlur`](docs/backdrop-blur.md): a backdrop blur surface with adjustable blur radius, sampling resolution, corners, and borders.
-- `ColumnChart`: single/multi-series (grouped, stacked, 100% stacked) columns with rounded corners, data labels, threshold bands, interactive legends, crosshairs, zoom/pan, downsampling, selection, and tooltips.
-- `LineChart`: single/multi-series lines with monotone-smooth, Catmull-Rom, and step interpolation, dash patterns, marker shapes, interactive legends, crosshairs, zoom/pan, LTTB/MinMax downsampling, and shared tooltips.
-- `Thermometer`: ranges, ticks, labels, gradient mapping, and transitions.
-- `DialGauge`: range-colored ticks, labels, needles, and transitions.
-- `ProgressRing`: circular determinate progress and an animated indeterminate state.
-- `Loading`: Ring, Dots, Pulse, Bars, Wave, Orbit, and DoubleRing indicators with support for custom content.
-- `LoadingOverlay`: a global loading mask with asynchronous scopes, concurrent requests, host routing, and an MVVM service.
-- `Drawer`: multiple placements, overlay and push modes, dismissal, and an asynchronous presentation service.
-- `Dialog`: modal custom content with asynchronous results, presentation sessions, request queues, and multi-host routing.
-- `ToastHost`: global notifications with concurrent stacking, six placements, timeout/action/cancellation dismissal, animation, and external templates.
-- `HeroHost` / `Hero` / `HeroOverlay` / `HeroTransitionControl`: shared-element transitions with linear and arc flight trajectories, corner-radius interpolation, custom shuttle templates, and coordinated fullscreen enter/exit overlays.
-- [`SmoothScrollAssist`](docs/smooth-scroll.md): universal attached properties for customizable, frame-rate-independent wheel scrolling on `ScrollViewer` and composite controls (`ListBox`, `TreeView`, etc.), supporting exponential damping and duration/easing curves, built-in presets, vertical/horizontal axes, and trackpad pass-through.
+- [`BackdropBlur`](docs/backdrop-blur.md): a `ContentControl` backdrop blur container supporting direct foreground content, adjustable blur radius, sampling resolution, `BoxShadow`, `FallbackBrush`, and `BackgroundSizing`-aware clipping.
+- `CartesianChart` / `ColumnChart` / `LineChart`: high-performance composable charts built on `ChartSeries : StyledElement` and `ChartAxis : StyledElement`, supporting heterogeneous Combo Charts, multi-Y-axis, logarithmic/DateTime scales, auto-measured axis widths, static/interaction layer separation, Skia batched fast paths, box zoom, interactive legends, and templated shared tooltips.
+- `Thermometer`: inherits `RangeBase`, with vertical and horizontal orientations, dual tick placement, `GaugeZone` range bands, gradient mapping, and transitions.
+- `DialGauge` / `AngleGauge`: inherit `RangeBase`, with customizable `StartAngle`/`SweepAngle`, `GaugeZone` bands, active progress arcs, center XAML content slots, and `protected virtual` draw hooks.
+- `ProgressRing`: circular determinate and indeterminate progress with center content slot, `LineCap`, `SweepDirection`, `TrackThickness`, and state pseudo-classes.
+- `Loading`: Ring, Dots, Pulse, Bars, Wave, Orbit, and DoubleRing indicators with `DrawIndicator` extensibility and custom content support.
+- `LoadingOverlay`: global loading mask with asynchronous scopes, `CancellationToken`, content factories, per-request overrides, fade transitions, and focus trapping.
+- `Drawer`: multiple placements, overlay/push modes, pluggable `IOverlayTransition`, GPU compositor animations, and service options.
+- `Dialog`: modal custom content with asynchronous results, single-layer navigation and stacking, pluggable `IOverlayTransition`, focus trapping, and configurable alignment/scale.
+- `ToastHost`: global notifications with single shared deadline timer, configurable stack ordering, O(N) FLIP reflow, GPU compositor animations, and custom container factories.
+- `HeroHost` / `Hero` / `HeroOverlay` / `HeroTransitionControl`: tag-indexed shared-element transitions with linear/arc flights, overshoot easing support, custom shuttle templates, and fullscreen overlays.
+- [`SmoothScrollAssist`](docs/smooth-scroll.md): universal attached properties with container-level inherited options, exponential damping and duration/easing curves, built-in presets, vertical/horizontal axes, trackpad pass-through, and automatic yielding to interactive child controls.
+
+> **0.8.0 Highlights**: full Light/Dark theme support, modular per-control `Themes/Controls/*.axaml` dictionaries, `AvaloniaUseCompiledBindingsByDefault`, `IsTrimmable` / `IsAotCompatible`, and complete XML documentation.
 
 ## Installation
 
@@ -66,6 +68,18 @@ xmlns:aviora="https://github.com/wobushiafa/Aviora"
 ```
 
 ## Usage
+
+### AvioraHost (Unified Presentation Host)
+
+```xml
+<aviora:AvioraHost x:Name="AppHost"
+                   DialogService="{Binding DialogService}"
+                   DrawerService="{Binding DrawerService}"
+                   LoadingService="{Binding LoadingService}"
+                   ToastService="{Binding ToastService}">
+  <!-- Your application root content -->
+</aviora:AvioraHost>
+```
 
 ### AvioraCard
 

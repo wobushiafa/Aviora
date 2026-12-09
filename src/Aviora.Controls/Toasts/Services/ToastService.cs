@@ -112,7 +112,7 @@ public class ToastService : IToastHostService
     }
 
     /// <inheritdoc />
-    public virtual int Clear(string hostId = ToastHosts.DefaultId)
+    public virtual int Clear(string hostId = global::Aviora.Presentation.Toasts.ToastHost.DefaultId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(hostId);
         ToastOperation[] operations;

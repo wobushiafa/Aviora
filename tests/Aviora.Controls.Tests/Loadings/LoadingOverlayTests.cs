@@ -30,17 +30,6 @@ public class LoadingOverlayTests
         Assert.Equal(TimeSpan.Zero, overlay.CloseDelay);
     }
 
-    [Fact]
-    public void Legacy_animation_duration_alias_forwards_to_the_indicator_duration()
-    {
-        var overlay = new LoadingOverlay();
-#pragma warning disable CS0618
-        overlay.AnimationDuration = TimeSpan.FromMilliseconds(321);
-#pragma warning restore CS0618
-
-        Assert.Equal(TimeSpan.FromMilliseconds(321), overlay.IndicatorAnimationDuration);
-    }
-
     [AvaloniaFact]
     public async Task Loading_content_container_uses_the_ambient_foreground()
     {

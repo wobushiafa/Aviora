@@ -6,6 +6,7 @@ using Avalonia.Media;
 using Aviora.Controls;
 using CoreChartAxisScale = Aviora.Core.Charts.ChartAxisScale;
 using CoreIChartPoint = Aviora.Core.Charts.IChartPoint;
+using ThresholdDirection = Aviora.Core.Charts.ThresholdDirection;
 
 namespace Aviora.Controls.Tests;
 

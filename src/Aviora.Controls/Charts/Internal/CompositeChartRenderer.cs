@@ -750,7 +750,7 @@ internal sealed class CompositeChartRenderer : CartesianChartRenderer<CartesianC
             }
             else
             {
-                double tensionFactor = (1.0 / 6.0) * Math.Clamp(lineTension, 0.0, 2.0);
+                double tensionFactor = ChartCurveMath.ComputeSmoothTensionFactor(lineTension);
                 for (int i = 0; i < n - 1; i++)
                 {
                     Point current = segment[i].Position;

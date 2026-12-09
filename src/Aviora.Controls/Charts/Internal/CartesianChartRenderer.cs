@@ -89,7 +89,7 @@ internal abstract class CartesianChartRenderer<TChart>
         {
             if (legendItem.Bounds.Contains(point) && legendItem.Series != null)
             {
-                legendItem.Series.IsVisible = !legendItem.Series.IsVisible;
+                legendItem.Series.SetCurrentValue(ChartSeries.IsVisibleProperty, !legendItem.Series.IsVisible);
                 return true;
             }
         }

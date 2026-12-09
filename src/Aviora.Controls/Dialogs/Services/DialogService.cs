@@ -21,13 +21,6 @@ public class DialogService : IDialogHostService
         _options = options ?? throw new ArgumentNullException(nameof(options));
     }
 
-    /// <summary>Initializes a dialog service with application-wide presentation defaults.</summary>
-    [Obsolete("Use the DialogServiceOptions constructor overload instead.")]
-    public DialogService(DialogOptions options)
-        : this((DialogServiceOptions)options)
-    {
-    }
-
     /// <summary>Gets the application-wide options configured for this service, if any.</summary>
     protected DialogServiceOptions? Options => _options;
 

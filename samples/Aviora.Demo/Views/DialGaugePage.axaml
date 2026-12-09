@@ -413,6 +413,51 @@
                     </controls:AvioraCard>
                 </ScrollViewer>
             </TabItem>
+
+            <TabItem Header="Zones &amp; Content">
+                <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+                    <controls:AvioraCard Margin="0,16,4,24" HorizontalAlignment="Stretch">
+                        <StackPanel Spacing="16">
+                            <StackPanel Spacing="3">
+                                <TextBlock FontSize="18" FontWeight="SemiBold" Text="Custom angles, GaugeZone bands &amp; center slot" />
+                                <TextBlock Opacity="0.65"
+                                           Text="DialGauge inherits RangeBase in 0.8.0 and supports arbitrary StartAngle/SweepAngle, GaugeZone segments, ActiveArcBrush, and centered XAML content."
+                                           TextWrapping="Wrap" />
+                            </StackPanel>
+
+                            <controls:DialGauge Width="320"
+                                                Height="260"
+                                                HorizontalAlignment="Center"
+                                                Minimum="0"
+                                                Maximum="100"
+                                                Value="{Binding Value}"
+                                                StartAngle="-35"
+                                                SweepAngle="250"
+                                                ActiveArcBrush="#0F766E"
+                                                ActiveArcThickness="4"
+                                                VerticalContentAlignment="Bottom">
+                                <controls:DialGauge.Zones>
+                                    <controls:GaugeZone From="0" To="55" Brush="#22C55E" Thickness="6" Opacity="0.45" />
+                                    <controls:GaugeZone From="55" To="80" Brush="#F59E0B" Thickness="6" Opacity="0.55" />
+                                    <controls:GaugeZone From="80" To="100" Brush="#EF4444" Thickness="6" Opacity="0.65" />
+                                </controls:DialGauge.Zones>
+                                <StackPanel Margin="0,0,0,18" HorizontalAlignment="Center" Spacing="2">
+                                    <TextBlock HorizontalAlignment="Center"
+                                               FontSize="22"
+                                               FontWeight="Bold"
+                                               Text="{Binding Value, StringFormat={}{0:F0}%}" />
+                                    <TextBlock HorizontalAlignment="Center"
+                                               FontSize="11"
+                                               Opacity="0.65"
+                                               Text="System load" />
+                                </StackPanel>
+                            </controls:DialGauge>
+
+                            <Slider Minimum="0" Maximum="100" Value="{Binding Value}" />
+                        </StackPanel>
+                    </controls:AvioraCard>
+                </ScrollViewer>
+            </TabItem>
         </TabControl>
     </Grid>
 </UserControl>

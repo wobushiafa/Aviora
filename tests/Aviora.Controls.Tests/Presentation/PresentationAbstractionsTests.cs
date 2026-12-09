@@ -1,5 +1,6 @@
 using Aviora.Presentation.Drawers;
 using Aviora.Presentation.Dialogs;
+using Aviora.Presentation.Toasts;
 
 namespace Aviora.Controls.Tests;
 
@@ -32,6 +33,14 @@ public class PresentationAbstractionsTests
         var request = new DialogRequest("content");
 
         Assert.Equal(DialogHost.DefaultId, request.HostId);
+    }
+
+    [Fact]
+    public void Toast_request_uses_the_default_host()
+    {
+        var request = new ToastRequest("content");
+
+        Assert.Equal(global::Aviora.Presentation.Toasts.ToastHost.DefaultId, request.HostId);
     }
 
     [Fact]

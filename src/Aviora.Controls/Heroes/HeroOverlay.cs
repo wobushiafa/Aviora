@@ -38,10 +38,10 @@ public class HeroOverlay : ContentControl
             nameof(IsOpen),
             defaultBindingMode: BindingMode.TwoWay);
 
-    /// <summary>Defines the <see cref="BackdropBrush"/> property.</summary>
-    public static readonly StyledProperty<IBrush?> BackdropBrushProperty =
+    /// <summary>Defines the <see cref="OverlayBrush"/> property.</summary>
+    public static readonly StyledProperty<IBrush?> OverlayBrushProperty =
         AvaloniaProperty.Register<HeroOverlay, IBrush?>(
-            nameof(BackdropBrush),
+            nameof(OverlayBrush),
             new ImmutableSolidColorBrush(Color.FromArgb(165, 8, 12, 20)));
 
     /// <summary>Defines the <see cref="IsAnimationEnabled"/> property.</summary>
@@ -102,10 +102,10 @@ public class HeroOverlay : ContentControl
     }
 
     /// <summary>Gets or sets the brush painted behind the overlay content.</summary>
-    public IBrush? BackdropBrush
+    public IBrush? OverlayBrush
     {
-        get => GetValue(BackdropBrushProperty);
-        set => SetValue(BackdropBrushProperty, value);
+        get => GetValue(OverlayBrushProperty);
+        set => SetValue(OverlayBrushProperty, value);
     }
 
     /// <summary>Gets or sets whether enter and exit transitions are animated.</summary>

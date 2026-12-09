@@ -9,8 +9,6 @@ using Avalonia.Media;
 
 namespace Aviora.Controls;
 
-#pragma warning disable CS1591
-
 /// <summary>
 /// Specifies where tick marks and labels are rendered relative to a <see cref="Thermometer"/> tube.
 /// </summary>
@@ -69,56 +67,91 @@ public class Thermometer : RangeBase
     private double _cachedLiquidRadius;
     private Orientation _cachedLiquidOrientation;
 
+    /// <summary>Defines the <see cref="Orientation"/> property.</summary>
     public static readonly StyledProperty<Orientation> OrientationProperty =
         AvaloniaProperty.Register<Thermometer, Orientation>(nameof(Orientation), Orientation.Vertical);
+
+    /// <summary>Defines the <see cref="TickPlacement"/> property.</summary>
     public static readonly StyledProperty<ThermometerTickPlacement> TickPlacementProperty =
         AvaloniaProperty.Register<Thermometer, ThermometerTickPlacement>(nameof(TickPlacement), ThermometerTickPlacement.RightOrBottom);
+
+    /// <summary>Defines the <see cref="ShowTicks"/> property.</summary>
     public static readonly StyledProperty<bool> ShowTicksProperty =
         AvaloniaProperty.Register<Thermometer, bool>(nameof(ShowTicks), true);
+
+    /// <summary>Defines the <see cref="TickCount"/> property.</summary>
     public static readonly StyledProperty<int> TickCountProperty =
         AvaloniaProperty.Register<Thermometer, int>(nameof(TickCount), 10);
+
+    /// <summary>Defines the <see cref="ShowTickLabels"/> property.</summary>
     public static readonly StyledProperty<bool> ShowTickLabelsProperty =
         AvaloniaProperty.Register<Thermometer, bool>(nameof(ShowTickLabels));
+
+    /// <summary>Defines the <see cref="TickLabelInterval"/> property.</summary>
     public static readonly StyledProperty<int> TickLabelIntervalProperty =
         AvaloniaProperty.Register<Thermometer, int>(nameof(TickLabelInterval), 1);
+
+    /// <summary>Defines the <see cref="TickLabelFormat"/> property.</summary>
     public static readonly StyledProperty<string?> TickLabelFormatProperty =
         AvaloniaProperty.Register<Thermometer, string?>(nameof(TickLabelFormat), "0.##");
+
+    /// <summary>Defines the <see cref="TickLabelFormatter"/> property.</summary>
     public static readonly StyledProperty<Func<double, string?>?> TickLabelFormatterProperty =
         AvaloniaProperty.Register<Thermometer, Func<double, string?>?>(nameof(TickLabelFormatter));
+
+    /// <summary>Defines the <see cref="TickLabelBrush"/> property.</summary>
     public static readonly StyledProperty<IBrush> TickLabelBrushProperty =
         AvaloniaProperty.Register<Thermometer, IBrush>(
             nameof(TickLabelBrush),
             AvioraControlPalette.TextMuted);
+
+    /// <summary>Defines the <see cref="TickLabelFontSize"/> property.</summary>
     public static readonly StyledProperty<double> TickLabelFontSizeProperty =
         AvaloniaProperty.Register<Thermometer, double>(
             nameof(TickLabelFontSize),
             10.0,
             validate: value => double.IsFinite(value) && value > 0);
+
+    /// <summary>Defines the <see cref="TickLabelSpacing"/> property.</summary>
     public static readonly StyledProperty<double> TickLabelSpacingProperty =
         AvaloniaProperty.Register<Thermometer, double>(
             nameof(TickLabelSpacing),
             4.0,
             validate: value => double.IsFinite(value) && value >= 0);
+
+    /// <summary>Defines the <see cref="TickLabelFontFamily"/> property.</summary>
     public static readonly StyledProperty<FontFamily> TickLabelFontFamilyProperty =
         AvaloniaProperty.Register<Thermometer, FontFamily>(nameof(TickLabelFontFamily), FontFamily.Default);
+
+    /// <summary>Defines the <see cref="TickLabelFontWeight"/> property.</summary>
     public static readonly StyledProperty<FontWeight> TickLabelFontWeightProperty =
         AvaloniaProperty.Register<Thermometer, FontWeight>(nameof(TickLabelFontWeight), FontWeight.Normal);
+
+    /// <summary>Defines the <see cref="TubeBrush"/> property.</summary>
     public static readonly StyledProperty<IBrush> TubeBrushProperty =
         AvaloniaProperty.Register<Thermometer, IBrush>(
             nameof(TubeBrush),
             AvioraControlPalette.Subtle);
+
+    /// <summary>Defines the <see cref="TickBrush"/> property.</summary>
     public static readonly StyledProperty<IBrush> TickBrushProperty =
         AvaloniaProperty.Register<Thermometer, IBrush>(
             nameof(TickBrush),
             AvioraControlPalette.Muted);
+
+    /// <summary>Defines the <see cref="LiquidBrush"/> property.</summary>
     public static readonly StyledProperty<IBrush> LiquidBrushProperty =
         AvaloniaProperty.Register<Thermometer, IBrush>(
             nameof(LiquidBrush),
             AvioraControlPalette.Accent);
+
+    /// <summary>Defines the <see cref="LiquidBrushMappingMode"/> property.</summary>
     public static readonly StyledProperty<LiquidBrushMappingMode> LiquidBrushMappingModeProperty =
         AvaloniaProperty.Register<Thermometer, LiquidBrushMappingMode>(
             nameof(LiquidBrushMappingMode),
             global::Aviora.Controls.LiquidBrushMappingMode.FilledArea);
+
+    /// <summary>Defines the <see cref="GlareBrush"/> property.</summary>
     public static readonly StyledProperty<IBrush> GlareBrushProperty =
         AvaloniaProperty.Register<Thermometer, IBrush>(
             nameof(GlareBrush),
@@ -165,28 +198,64 @@ public class Thermometer : RangeBase
             TickLabelFontWeightProperty);
     }
 
+    /// <summary>Initializes a new instance of the <see cref="Thermometer"/> class.</summary>
     public Thermometer()
     {
         _zones.CollectionChanged += OnZonesCollectionChanged;
     }
 
+    /// <summary>Gets or sets whether the thermometer is laid out vertically or horizontally.</summary>
     public Orientation Orientation { get => GetValue(OrientationProperty); set => SetValue(OrientationProperty, value); }
+
+    /// <summary>Gets or sets which side of the tube displays tick marks and labels.</summary>
     public ThermometerTickPlacement TickPlacement { get => GetValue(TickPlacementProperty); set => SetValue(TickPlacementProperty, value); }
+
+    /// <summary>Gets or sets whether scale tick marks are rendered.</summary>
     public bool ShowTicks { get => GetValue(ShowTicksProperty); set => SetValue(ShowTicksProperty, value); }
+
+    /// <summary>Gets or sets the number of tick intervals along the thermometer tube.</summary>
     public int TickCount { get => GetValue(TickCountProperty); set => SetValue(TickCountProperty, value); }
+
+    /// <summary>Gets or sets whether scale tick labels are rendered.</summary>
     public bool ShowTickLabels { get => GetValue(ShowTickLabelsProperty); set => SetValue(ShowTickLabelsProperty, value); }
+
+    /// <summary>Gets or sets the step interval between labeled ticks.</summary>
     public int TickLabelInterval { get => GetValue(TickLabelIntervalProperty); set => SetValue(TickLabelIntervalProperty, value); }
+
+    /// <summary>Gets or sets the format string used to format tick label values.</summary>
     public string? TickLabelFormat { get => GetValue(TickLabelFormatProperty); set => SetValue(TickLabelFormatProperty, value); }
+
+    /// <summary>Gets or sets a custom delegate that formats tick label values.</summary>
     public Func<double, string?>? TickLabelFormatter { get => GetValue(TickLabelFormatterProperty); set => SetValue(TickLabelFormatterProperty, value); }
+
+    /// <summary>Gets or sets the brush used to draw tick labels.</summary>
     public IBrush TickLabelBrush { get => GetValue(TickLabelBrushProperty); set => SetValue(TickLabelBrushProperty, value); }
+
+    /// <summary>Gets or sets the font size of tick labels.</summary>
     public double TickLabelFontSize { get => GetValue(TickLabelFontSizeProperty); set => SetValue(TickLabelFontSizeProperty, value); }
+
+    /// <summary>Gets or sets the gap between tick marks and their labels.</summary>
     public double TickLabelSpacing { get => GetValue(TickLabelSpacingProperty); set => SetValue(TickLabelSpacingProperty, value); }
+
+    /// <summary>Gets or sets the font family of tick labels.</summary>
     public FontFamily TickLabelFontFamily { get => GetValue(TickLabelFontFamilyProperty); set => SetValue(TickLabelFontFamilyProperty, value); }
+
+    /// <summary>Gets or sets the font weight of tick labels.</summary>
     public FontWeight TickLabelFontWeight { get => GetValue(TickLabelFontWeightProperty); set => SetValue(TickLabelFontWeightProperty, value); }
+
+    /// <summary>Gets or sets the brush used to paint the thermometer tube and bulb housing.</summary>
     public IBrush TubeBrush { get => GetValue(TubeBrushProperty); set => SetValue(TubeBrushProperty, value); }
+
+    /// <summary>Gets or sets the brush used to paint scale tick marks.</summary>
     public IBrush TickBrush { get => GetValue(TickBrushProperty); set => SetValue(TickBrushProperty, value); }
+
+    /// <summary>Gets or sets the brush used to fill the liquid column and bulb.</summary>
     public IBrush LiquidBrush { get => GetValue(LiquidBrushProperty); set => SetValue(LiquidBrushProperty, value); }
+
+    /// <summary>Gets or sets how <see cref="LiquidBrush"/> is mapped across the filled column.</summary>
     public LiquidBrushMappingMode LiquidBrushMappingMode { get => GetValue(LiquidBrushMappingModeProperty); set => SetValue(LiquidBrushMappingModeProperty, value); }
+
+    /// <summary>Gets or sets the specular highlight brush drawn on the thermometer bulb.</summary>
     public IBrush GlareBrush { get => GetValue(GlareBrushProperty); set => SetValue(GlareBrushProperty, value); }
 
     /// <summary>Gets the collection of colored range zones rendered alongside the thermometer tube.</summary>
@@ -240,6 +309,7 @@ public class Thermometer : RangeBase
 
     private void OnZoneChanged(object? sender, EventArgs e) => InvalidateVisual();
 
+    /// <inheritdoc />
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
@@ -262,6 +332,7 @@ public class Thermometer : RangeBase
         }
     }
 
+    /// <inheritdoc />
     protected override Size MeasureOverride(Size availableSize)
     {
         if (Orientation == Orientation.Horizontal)
@@ -303,6 +374,7 @@ public class Thermometer : RangeBase
         return new Size(width, height);
     }
 
+    /// <inheritdoc />
     public override void Render(DrawingContext context)
     {
         base.Render(context);
@@ -467,6 +539,7 @@ public class Thermometer : RangeBase
         DrawGlare(context, bulbCenterX, centerY, liquidRadius);
     }
 
+    /// <summary>Renders the outer thermometer tube stem and bulb.</summary>
     protected virtual void DrawTube(DrawingContext context, Point tubeEnd, Point bulbCenter, double tubeThickness, double bulbRadius)
     {
         Pen tubePen = GetTubePen(TubeBrush, tubeThickness);
@@ -474,6 +547,7 @@ public class Thermometer : RangeBase
         context.DrawEllipse(TubeBrush, null, bulbCenter, bulbRadius, bulbRadius);
     }
 
+    /// <summary>Renders the specular highlight dot on the thermometer bulb.</summary>
     protected virtual void DrawGlare(DrawingContext context, double bulbCenterX, double bulbCenterY, double liquidRadius)
     {
         double glareRadius = Math.Max(1.2, liquidRadius * 0.2);
@@ -485,6 +559,7 @@ public class Thermometer : RangeBase
             glareRadius);
     }
 
+    /// <summary>Renders configured <see cref="Zones"/> alongside a vertical thermometer tube.</summary>
     protected virtual void DrawZonesVertical(DrawingContext context, double centerX, double tubeTop, double tubeBottom, double tubeThickness)
     {
         if (_zones.Count == 0 || Maximum <= Minimum)
@@ -526,6 +601,7 @@ public class Thermometer : RangeBase
         }
     }
 
+    /// <summary>Renders configured <see cref="Zones"/> alongside a horizontal thermometer tube.</summary>
     protected virtual void DrawZonesHorizontal(DrawingContext context, double centerY, double tubeLeft, double tubeRight, double tubeThickness)
     {
         if (_zones.Count == 0 || Maximum <= Minimum)
@@ -669,6 +745,7 @@ public class Thermometer : RangeBase
         return geometry;
     }
 
+    /// <summary>Renders the filled liquid geometry using the configured <see cref="LiquidBrushMappingMode"/>.</summary>
     protected virtual void DrawLiquid(
         DrawingContext context,
         Geometry liquidGeometry,
@@ -1047,5 +1124,3 @@ public class Thermometer : RangeBase
             TickLabelBrush);
     }
 }
-
-#pragma warning restore CS1591

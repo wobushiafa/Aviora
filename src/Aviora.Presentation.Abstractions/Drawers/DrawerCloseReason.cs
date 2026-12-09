@@ -17,9 +17,6 @@ public enum DrawerCloseReason
     /// <summary>The drawer's close command was executed.</summary>
     Command,
 
-    /// <summary>The presentation was replaced by another request.</summary>
-    Replaced,
-
     /// <summary>The drawer host left the visual tree.</summary>
     HostDetached,
 

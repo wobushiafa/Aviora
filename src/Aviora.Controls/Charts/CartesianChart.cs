@@ -19,8 +19,6 @@ using Aviora.Core.Charts;
 
 namespace Aviora.Controls;
 
-#pragma warning disable CS1591
-
 /// <summary>
 /// Provides a composable Cartesian chart supporting homogeneous or heterogeneous (combo) <see cref="ChartSeries"/>,
 /// multi-axis scaling, bindable thresholds, interactive legends, crosshairs, box/wheel zoom, panning, and tooltips.
@@ -32,9 +30,16 @@ namespace Aviora.Controls;
 [PseudoClasses(PseudoClassEmpty, PseudoClassZoomed, PseudoClassPanning, PseudoClassBoxZooming)]
 public class CartesianChart : TemplatedControl
 {
+    /// <summary>The template part name for the host panel that renders the chart plot surface.</summary>
     public const string PartPlotHost = "PART_PlotHost";
+
+    /// <summary>The template part name for the optional legend container.</summary>
     public const string PartLegendHost = "PART_LegendHost";
+
+    /// <summary>The template part name for the optional empty-state content host.</summary>
     public const string PartEmptyHost = "PART_EmptyHost";
+
+    /// <summary>The template part name for the optional tooltip host.</summary>
     public const string PartToolTipHost = "PART_ToolTipHost";
 
     private const string PseudoClassEmpty = ":empty";
@@ -46,251 +51,447 @@ public class CartesianChart : TemplatedControl
     private static readonly double[] DefaultCrosshairDashArray = [3.0, 3.0];
     private static readonly IBrush DefaultBoxZoomFillBrush = new ImmutableSolidColorBrush(Color.FromArgb(40, 37, 99, 235));
 
+    /// <summary>Defines the <see cref="Series"/> property.</summary>
     public static readonly DirectProperty<CartesianChart, AvaloniaList<ChartSeries>> SeriesProperty =
         AvaloniaProperty.RegisterDirect<CartesianChart, AvaloniaList<ChartSeries>>(
             nameof(Series),
             owner => owner.Series,
             (owner, value) => owner.Series = value);
 
+    /// <summary>Defines the <see cref="XAxis"/> property.</summary>
     public static readonly StyledProperty<ChartAxis?> XAxisProperty =
         AvaloniaProperty.Register<CartesianChart, ChartAxis?>(nameof(XAxis));
 
+    /// <summary>Defines the <see cref="YAxes"/> property.</summary>
     public static readonly DirectProperty<CartesianChart, AvaloniaList<ChartAxis>> YAxesProperty =
         AvaloniaProperty.RegisterDirect<CartesianChart, AvaloniaList<ChartAxis>>(
             nameof(YAxes),
             owner => owner.YAxes,
             (owner, value) => owner.YAxes = value);
 
+    /// <summary>Defines the <see cref="Values"/> property.</summary>
     public static readonly StyledProperty<IEnumerable<double>?> ValuesProperty =
         AvaloniaProperty.Register<CartesianChart, IEnumerable<double>?>(nameof(Values));
+
+    /// <summary>Defines the <see cref="ItemsSource"/> property.</summary>
     public static readonly StyledProperty<IEnumerable<IChartDataPoint>?> ItemsSourceProperty =
         AvaloniaProperty.Register<CartesianChart, IEnumerable<IChartDataPoint>?>(nameof(ItemsSource));
+
+    /// <summary>Defines the <see cref="DataSource"/> property.</summary>
     public static readonly StyledProperty<IEnumerable?> DataSourceProperty =
         AvaloniaProperty.Register<CartesianChart, IEnumerable?>(nameof(DataSource));
+
+    /// <summary>Defines the <see cref="ValueSelector"/> property.</summary>
     public static readonly StyledProperty<Func<object, double>?> ValueSelectorProperty =
         AvaloniaProperty.Register<CartesianChart, Func<object, double>?>(nameof(ValueSelector));
+
+    /// <summary>Defines the <see cref="LabelSelector"/> property.</summary>
     public static readonly StyledProperty<Func<object, string?>?> LabelSelectorProperty =
         AvaloniaProperty.Register<CartesianChart, Func<object, string?>?>(nameof(LabelSelector));
+
+    /// <summary>Defines the <see cref="KeySelector"/> property.</summary>
     public static readonly StyledProperty<Func<object, object?>?> KeySelectorProperty =
         AvaloniaProperty.Register<CartesianChart, Func<object, object?>?>(nameof(KeySelector));
+
+    /// <summary>Defines the <see cref="ToolTipSelector"/> property.</summary>
     public static readonly StyledProperty<Func<object, string?>?> ToolTipSelectorProperty =
         AvaloniaProperty.Register<CartesianChart, Func<object, string?>?>(nameof(ToolTipSelector));
+
+    /// <summary>Defines the <see cref="BrushSelector"/> property.</summary>
     public static readonly StyledProperty<Func<object, IBrush?>?> BrushSelectorProperty =
         AvaloniaProperty.Register<CartesianChart, Func<object, IBrush?>?>(nameof(BrushSelector));
 
+    /// <summary>Defines the <see cref="MinValue"/> property.</summary>
     public static readonly StyledProperty<double> MinValueProperty =
         AvaloniaProperty.Register<CartesianChart, double>(nameof(MinValue));
+
+    /// <summary>Defines the <see cref="MaxValue"/> property.</summary>
     public static readonly StyledProperty<double> MaxValueProperty =
         AvaloniaProperty.Register<CartesianChart, double>(nameof(MaxValue), 100.0);
+
+    /// <summary>Defines the <see cref="AutoRange"/> property.</summary>
     public static readonly StyledProperty<bool> AutoRangeProperty =
         AvaloniaProperty.Register<CartesianChart, bool>(nameof(AutoRange));
+
+    /// <summary>Defines the <see cref="AutoRangeIncludeZero"/> property.</summary>
     public static readonly StyledProperty<bool> AutoRangeIncludeZeroProperty =
         AvaloniaProperty.Register<CartesianChart, bool>(nameof(AutoRangeIncludeZero), true);
+
+    /// <summary>Defines the <see cref="AutoRangePaddingRatio"/> property.</summary>
     public static readonly StyledProperty<double> AutoRangePaddingRatioProperty =
         AvaloniaProperty.Register<CartesianChart, double>(nameof(AutoRangePaddingRatio), 0.08);
 
+    /// <summary>Defines the <see cref="PlotPadding"/> property.</summary>
     public static readonly StyledProperty<Thickness> PlotPaddingProperty =
         AvaloniaProperty.Register<CartesianChart, Thickness>(nameof(PlotPadding));
+
+    /// <summary>Defines the <see cref="PlotBackground"/> property.</summary>
     public static readonly StyledProperty<IBrush?> PlotBackgroundProperty =
         AvaloniaProperty.Register<CartesianChart, IBrush?>(nameof(PlotBackground));
+
+    /// <summary>Defines the <see cref="PlotBorderBrush"/> property.</summary>
     public static readonly StyledProperty<IBrush?> PlotBorderBrushProperty =
         AvaloniaProperty.Register<CartesianChart, IBrush?>(nameof(PlotBorderBrush));
+
+    /// <summary>Defines the <see cref="PlotBorderThickness"/> property.</summary>
     public static readonly StyledProperty<Thickness> PlotBorderThicknessProperty =
         AvaloniaProperty.Register<CartesianChart, Thickness>(nameof(PlotBorderThickness));
+
+    /// <summary>Defines the <see cref="PlotCornerRadius"/> property.</summary>
     public static readonly StyledProperty<CornerRadius> PlotCornerRadiusProperty =
         AvaloniaProperty.Register<CartesianChart, CornerRadius>(nameof(PlotCornerRadius));
 
+    /// <summary>Defines the <see cref="GridLineBrush"/> property.</summary>
     public static readonly StyledProperty<IBrush> GridLineBrushProperty =
         AvaloniaProperty.Register<CartesianChart, IBrush>(nameof(GridLineBrush), AvioraControlPalette.Border);
+
+    /// <summary>Defines the <see cref="GridLineThickness"/> property.</summary>
     public static readonly StyledProperty<double> GridLineThicknessProperty =
         AvaloniaProperty.Register<CartesianChart, double>(nameof(GridLineThickness), 1.0);
+
+    /// <summary>Defines the <see cref="GridLineDashArray"/> property.</summary>
     public static readonly StyledProperty<IReadOnlyList<double>?> GridLineDashArrayProperty =
         AvaloniaProperty.Register<CartesianChart, IReadOnlyList<double>?>(nameof(GridLineDashArray), DefaultGridDashArray);
+
+    /// <summary>Defines the <see cref="ShowGridLines"/> property.</summary>
     public static readonly StyledProperty<bool> ShowGridLinesProperty =
         AvaloniaProperty.Register<CartesianChart, bool>(nameof(ShowGridLines), true);
+
+    /// <summary>Defines the <see cref="ShowVerticalGridLines"/> property.</summary>
     public static readonly StyledProperty<bool> ShowVerticalGridLinesProperty =
         AvaloniaProperty.Register<CartesianChart, bool>(nameof(ShowVerticalGridLines));
+
+    /// <summary>Defines the <see cref="VerticalGridLineBrush"/> property.</summary>
     public static readonly StyledProperty<IBrush?> VerticalGridLineBrushProperty =
         AvaloniaProperty.Register<CartesianChart, IBrush?>(nameof(VerticalGridLineBrush));
 
+    /// <summary>Defines the <see cref="ShowAxisLines"/> property.</summary>
     public static readonly StyledProperty<bool> ShowAxisLinesProperty =
         AvaloniaProperty.Register<CartesianChart, bool>(nameof(ShowAxisLines));
+
+    /// <summary>Defines the <see cref="AxisLineBrush"/> property.</summary>
     public static readonly StyledProperty<IBrush> AxisLineBrushProperty =
         AvaloniaProperty.Register<CartesianChart, IBrush>(nameof(AxisLineBrush), AvioraControlPalette.Border);
+
+    /// <summary>Defines the <see cref="AxisLineThickness"/> property.</summary>
     public static readonly StyledProperty<double> AxisLineThicknessProperty =
         AvaloniaProperty.Register<CartesianChart, double>(nameof(AxisLineThickness), 1.0);
+
+    /// <summary>Defines the <see cref="ShowZeroBaseline"/> property.</summary>
     public static readonly StyledProperty<bool> ShowZeroBaselineProperty =
         AvaloniaProperty.Register<CartesianChart, bool>(nameof(ShowZeroBaseline));
+
+    /// <summary>Defines the <see cref="ZeroBaselineBrush"/> property.</summary>
     public static readonly StyledProperty<IBrush?> ZeroBaselineBrushProperty =
         AvaloniaProperty.Register<CartesianChart, IBrush?>(nameof(ZeroBaselineBrush));
+
+    /// <summary>Defines the <see cref="ZeroBaselineThickness"/> property.</summary>
     public static readonly StyledProperty<double> ZeroBaselineThicknessProperty =
         AvaloniaProperty.Register<CartesianChart, double>(nameof(ZeroBaselineThickness), 1.0);
 
+    /// <summary>Defines the <see cref="ShowThresholds"/> property.</summary>
     public static readonly StyledProperty<bool> ShowThresholdsProperty =
         AvaloniaProperty.Register<CartesianChart, bool>(nameof(ShowThresholds));
+
+    /// <summary>Defines the <see cref="Thresholds"/> property.</summary>
     public static readonly StyledProperty<IEnumerable<ChartThreshold>?> ThresholdsProperty =
         AvaloniaProperty.Register<CartesianChart, IEnumerable<ChartThreshold>?>(nameof(Thresholds));
+
+    /// <summary>Defines the <see cref="ThresholdDirection"/> property.</summary>
     public static readonly StyledProperty<ThresholdDirection> ThresholdDirectionProperty =
         AvaloniaProperty.Register<CartesianChart, ThresholdDirection>(
-            nameof(ThresholdDirection), global::Aviora.Controls.ThresholdDirection.HigherIsMoreSevere);
+            nameof(ThresholdDirection), ThresholdDirection.HigherIsMoreSevere);
+
+    /// <summary>Defines the <see cref="ShowThresholdLabels"/> property.</summary>
     public static readonly StyledProperty<bool> ShowThresholdLabelsProperty =
         AvaloniaProperty.Register<CartesianChart, bool>(nameof(ShowThresholdLabels), true);
+
+    /// <summary>Defines the <see cref="ThresholdLabelFontSize"/> property.</summary>
     public static readonly StyledProperty<double> ThresholdLabelFontSizeProperty =
         AvaloniaProperty.Register<CartesianChart, double>(nameof(ThresholdLabelFontSize), 10.0);
 
+    /// <summary>Defines the <see cref="ShowXAxis"/> property.</summary>
     public static readonly StyledProperty<bool> ShowXAxisProperty =
         AvaloniaProperty.Register<CartesianChart, bool>(nameof(ShowXAxis), true);
+
+    /// <summary>Defines the <see cref="XAxisLabels"/> property.</summary>
     public static readonly StyledProperty<string?> XAxisLabelsProperty =
         AvaloniaProperty.Register<CartesianChart, string?>(nameof(XAxisLabels));
+
+    /// <summary>Defines the <see cref="XAxisLabelsSource"/> property.</summary>
     public static readonly StyledProperty<IEnumerable<string>?> XAxisLabelsSourceProperty =
         AvaloniaProperty.Register<CartesianChart, IEnumerable<string>?>(nameof(XAxisLabelsSource));
+
+    /// <summary>Defines the <see cref="XAxisLabelMode"/> property.</summary>
     public static readonly StyledProperty<ChartLabelMode> XAxisLabelModeProperty =
         AvaloniaProperty.Register<CartesianChart, ChartLabelMode>(nameof(XAxisLabelMode), ChartLabelMode.Auto);
+
+    /// <summary>Defines the <see cref="XAxisLabelInterval"/> property.</summary>
     public static readonly StyledProperty<int> XAxisLabelIntervalProperty =
         AvaloniaProperty.Register<CartesianChart, int>(nameof(XAxisLabelInterval), 1);
+
+    /// <summary>Defines the <see cref="XAxisTextBrush"/> property.</summary>
     public static readonly StyledProperty<IBrush> XAxisTextBrushProperty =
         AvaloniaProperty.Register<CartesianChart, IBrush>(nameof(XAxisTextBrush), AvioraControlPalette.TextMuted);
+
+    /// <summary>Defines the <see cref="XAxisFontSize"/> property.</summary>
     public static readonly StyledProperty<double> XAxisFontSizeProperty =
         AvaloniaProperty.Register<CartesianChart, double>(nameof(XAxisFontSize), 10.0);
+
+    /// <summary>Defines the <see cref="XAxisHeight"/> property.</summary>
     public static readonly StyledProperty<double> XAxisHeightProperty =
         AvaloniaProperty.Register<CartesianChart, double>(nameof(XAxisHeight), 26.0);
 
+    /// <summary>Defines the <see cref="ShowYAxis"/> property.</summary>
     public static readonly StyledProperty<bool> ShowYAxisProperty =
         AvaloniaProperty.Register<CartesianChart, bool>(nameof(ShowYAxis), true);
+
+    /// <summary>Defines the <see cref="GridLineCount"/> property.</summary>
     public static readonly StyledProperty<int> GridLineCountProperty =
         AvaloniaProperty.Register<CartesianChart, int>(nameof(GridLineCount), 5);
+
+    /// <summary>Defines the <see cref="YAxisLabels"/> property.</summary>
     public static readonly StyledProperty<string?> YAxisLabelsProperty =
         AvaloniaProperty.Register<CartesianChart, string?>(nameof(YAxisLabels));
+
+    /// <summary>Defines the <see cref="YAxisLabelsSource"/> property.</summary>
     public static readonly StyledProperty<IEnumerable<string>?> YAxisLabelsSourceProperty =
         AvaloniaProperty.Register<CartesianChart, IEnumerable<string>?>(nameof(YAxisLabelsSource));
+
+    /// <summary>Defines the <see cref="YAxisWidth"/> property.</summary>
     public static readonly StyledProperty<double> YAxisWidthProperty =
         AvaloniaProperty.Register<CartesianChart, double>(nameof(YAxisWidth), 44.0);
+
+    /// <summary>Defines the <see cref="YAxisFontSize"/> property.</summary>
     public static readonly StyledProperty<double> YAxisFontSizeProperty =
         AvaloniaProperty.Register<CartesianChart, double>(nameof(YAxisFontSize), 10.0);
+
+    /// <summary>Defines the <see cref="YAxisTextBrush"/> property.</summary>
     public static readonly StyledProperty<IBrush> YAxisTextBrushProperty =
         AvaloniaProperty.Register<CartesianChart, IBrush>(nameof(YAxisTextBrush), AvioraControlPalette.TextMuted);
 
+    /// <summary>Defines the <see cref="IsAnimationEnabled"/> property.</summary>
     public static readonly StyledProperty<bool> IsAnimationEnabledProperty =
         AvaloniaProperty.Register<CartesianChart, bool>(nameof(IsAnimationEnabled), true);
+
+    /// <summary>Defines the <see cref="AnimationDuration"/> property.</summary>
     public static readonly StyledProperty<TimeSpan> AnimationDurationProperty =
         AvaloniaProperty.Register<CartesianChart, TimeSpan>(nameof(AnimationDuration), TimeSpan.FromMilliseconds(320));
+
+    /// <summary>Defines the <see cref="AnimationEasing"/> property.</summary>
     public static readonly StyledProperty<Easing?> AnimationEasingProperty =
         AvaloniaProperty.Register<CartesianChart, Easing?>(nameof(AnimationEasing));
+
+    /// <summary>Defines the <see cref="AnimationItemLimit"/> property.</summary>
     public static readonly StyledProperty<int> AnimationItemLimitProperty =
         AvaloniaProperty.Register<CartesianChart, int>(nameof(AnimationItemLimit), 200);
+
+    /// <summary>Defines the <see cref="UpdateThrottleInterval"/> property.</summary>
     public static readonly StyledProperty<TimeSpan> UpdateThrottleIntervalProperty =
         AvaloniaProperty.Register<CartesianChart, TimeSpan>(nameof(UpdateThrottleInterval), TimeSpan.FromMilliseconds(400));
 
+    /// <summary>Defines the <see cref="DownsampleMode"/> property.</summary>
     public static readonly StyledProperty<ChartDownsampleMode> DownsampleModeProperty =
         AvaloniaProperty.Register<CartesianChart, ChartDownsampleMode>(nameof(DownsampleMode), ChartDownsampleMode.Lttb);
+
+    /// <summary>Defines the <see cref="DownsampleThreshold"/> property.</summary>
     public static readonly StyledProperty<int> DownsampleThresholdProperty =
         AvaloniaProperty.Register<CartesianChart, int>(nameof(DownsampleThreshold), 500);
+
+    /// <summary>Defines the <see cref="MaxDisplayPoints"/> property.</summary>
     public static readonly StyledProperty<int> MaxDisplayPointsProperty =
         AvaloniaProperty.Register<CartesianChart, int>(nameof(MaxDisplayPoints), 0);
 
+    /// <summary>Defines the <see cref="ShowEmptyText"/> property.</summary>
     public static readonly StyledProperty<bool> ShowEmptyTextProperty =
         AvaloniaProperty.Register<CartesianChart, bool>(nameof(ShowEmptyText), true);
+
+    /// <summary>Defines the <see cref="EmptyText"/> property.</summary>
     public static readonly StyledProperty<string> EmptyTextProperty =
         AvaloniaProperty.Register<CartesianChart, string>(nameof(EmptyText), "No data");
+
+    /// <summary>Defines the <see cref="EmptyTextBrush"/> property.</summary>
     public static readonly StyledProperty<IBrush> EmptyTextBrushProperty =
         AvaloniaProperty.Register<CartesianChart, IBrush>(nameof(EmptyTextBrush), AvioraControlPalette.TextMuted);
+
+    /// <summary>Defines the <see cref="EmptyTextFontSize"/> property.</summary>
     public static readonly StyledProperty<double> EmptyTextFontSizeProperty =
         AvaloniaProperty.Register<CartesianChart, double>(nameof(EmptyTextFontSize), 12.0);
+
+    /// <summary>Defines the <see cref="EmptyContentTemplate"/> property.</summary>
     public static readonly StyledProperty<IDataTemplate?> EmptyContentTemplateProperty =
         AvaloniaProperty.Register<CartesianChart, IDataTemplate?>(nameof(EmptyContentTemplate));
 
+    /// <summary>Defines the <see cref="SelectedIndex"/> property.</summary>
     public static readonly StyledProperty<int> SelectedIndexProperty =
         AvaloniaProperty.Register<CartesianChart, int>(nameof(SelectedIndex), -1, defaultBindingMode: BindingMode.TwoWay);
+
+    /// <summary>Defines the <see cref="SelectedItem"/> property.</summary>
     public static readonly StyledProperty<IChartDataPoint?> SelectedItemProperty =
         AvaloniaProperty.Register<CartesianChart, IChartDataPoint?>(nameof(SelectedItem), defaultBindingMode: BindingMode.TwoWay);
+
+    /// <summary>Defines the <see cref="ItemClickCommand"/> property.</summary>
     public static readonly StyledProperty<ICommand?> ItemClickCommandProperty =
         AvaloniaProperty.Register<CartesianChart, ICommand?>(nameof(ItemClickCommand));
 
+    /// <summary>Defines the <see cref="IsToolTipEnabled"/> property.</summary>
     public static readonly StyledProperty<bool> IsToolTipEnabledProperty =
         AvaloniaProperty.Register<CartesianChart, bool>(nameof(IsToolTipEnabled), true);
+
+    /// <summary>Defines the <see cref="ToolTipMode"/> property.</summary>
     public static readonly StyledProperty<ChartToolTipMode> ToolTipModeProperty =
         AvaloniaProperty.Register<CartesianChart, ChartToolTipMode>(nameof(ToolTipMode), ChartToolTipMode.SinglePoint);
+
+    /// <summary>Defines the <see cref="ToolTipBackground"/> property.</summary>
     public static readonly StyledProperty<IBrush> ToolTipBackgroundProperty =
         AvaloniaProperty.Register<CartesianChart, IBrush>(
             nameof(ToolTipBackground),
             AvioraControlPalette.SurfaceRaised);
+
+    /// <summary>Defines the <see cref="ToolTipTextBrush"/> property.</summary>
     public static readonly StyledProperty<IBrush> ToolTipTextBrushProperty =
         AvaloniaProperty.Register<CartesianChart, IBrush>(nameof(ToolTipTextBrush), AvioraControlPalette.Text);
+
+    /// <summary>Defines the <see cref="ToolTipFontSize"/> property.</summary>
     public static readonly StyledProperty<double> ToolTipFontSizeProperty =
         AvaloniaProperty.Register<CartesianChart, double>(nameof(ToolTipFontSize), 11.0);
+
+    /// <summary>Defines the <see cref="ToolTipTemplate"/> property.</summary>
     public static readonly StyledProperty<IDataTemplate?> ToolTipTemplateProperty =
         AvaloniaProperty.Register<CartesianChart, IDataTemplate?>(nameof(ToolTipTemplate));
+
+    /// <summary>Defines the <see cref="SharedToolTipTemplate"/> property.</summary>
     public static readonly StyledProperty<IDataTemplate?> SharedToolTipTemplateProperty =
         AvaloniaProperty.Register<CartesianChart, IDataTemplate?>(nameof(SharedToolTipTemplate));
+
+    /// <summary>Defines the <see cref="UsePopupToolTip"/> property.</summary>
     public static readonly StyledProperty<bool> UsePopupToolTipProperty =
         AvaloniaProperty.Register<CartesianChart, bool>(nameof(UsePopupToolTip), false);
+
+    /// <summary>Defines the <see cref="ToolTipPadding"/> property.</summary>
     public static readonly StyledProperty<Thickness> ToolTipPaddingProperty =
         AvaloniaProperty.Register<CartesianChart, Thickness>(nameof(ToolTipPadding), new Thickness(7));
+
+    /// <summary>Defines the <see cref="ToolTipCornerRadius"/> property.</summary>
     public static readonly StyledProperty<CornerRadius> ToolTipCornerRadiusProperty =
         AvaloniaProperty.Register<CartesianChart, CornerRadius>(nameof(ToolTipCornerRadius), new CornerRadius(4));
+
+    /// <summary>Defines the <see cref="ToolTipBorderBrush"/> property.</summary>
     public static readonly StyledProperty<IBrush?> ToolTipBorderBrushProperty =
         AvaloniaProperty.Register<CartesianChart, IBrush?>(nameof(ToolTipBorderBrush));
+
+    /// <summary>Defines the <see cref="ToolTipBorderThickness"/> property.</summary>
     public static readonly StyledProperty<Thickness> ToolTipBorderThicknessProperty =
         AvaloniaProperty.Register<CartesianChart, Thickness>(nameof(ToolTipBorderThickness));
+
+    /// <summary>Defines the <see cref="ToolTipBoxShadow"/> property.</summary>
     public static readonly StyledProperty<BoxShadows> ToolTipBoxShadowProperty =
         AvaloniaProperty.Register<CartesianChart, BoxShadows>(nameof(ToolTipBoxShadow));
+
+    /// <summary>Defines the <see cref="ToolTipHorizontalOffset"/> property.</summary>
     public static readonly StyledProperty<double> ToolTipHorizontalOffsetProperty =
         AvaloniaProperty.Register<CartesianChart, double>(nameof(ToolTipHorizontalOffset), 10.0);
+
+    /// <summary>Defines the <see cref="ToolTipVerticalOffset"/> property.</summary>
     public static readonly StyledProperty<double> ToolTipVerticalOffsetProperty =
         AvaloniaProperty.Register<CartesianChart, double>(nameof(ToolTipVerticalOffset), 10.0);
+
+    /// <summary>Defines the <see cref="ToolTipHideDelay"/> property.</summary>
     public static readonly StyledProperty<TimeSpan> ToolTipHideDelayProperty =
         AvaloniaProperty.Register<CartesianChart, TimeSpan>(
             nameof(ToolTipHideDelay), TimeSpan.FromMilliseconds(250), validate: value => value >= TimeSpan.Zero);
+
+    /// <summary>Defines the <see cref="YAxisLabelFormatter"/> property.</summary>
     public static readonly StyledProperty<Func<double, string>?> YAxisLabelFormatterProperty =
         AvaloniaProperty.Register<CartesianChart, Func<double, string>?>(nameof(YAxisLabelFormatter));
+
+    /// <summary>Defines the <see cref="ToolTipFormatter"/> property.</summary>
     public static readonly StyledProperty<Func<IChartDataPoint, string>?> ToolTipFormatterProperty =
         AvaloniaProperty.Register<CartesianChart, Func<IChartDataPoint, string>?>(nameof(ToolTipFormatter));
 
+    /// <summary>Defines the <see cref="CrosshairMode"/> property.</summary>
     public static readonly StyledProperty<ChartCrosshairMode> CrosshairModeProperty =
         AvaloniaProperty.Register<CartesianChart, ChartCrosshairMode>(nameof(CrosshairMode), ChartCrosshairMode.None);
+
+    /// <summary>Defines the <see cref="CrosshairBrush"/> property.</summary>
     public static readonly StyledProperty<IBrush> CrosshairBrushProperty =
         AvaloniaProperty.Register<CartesianChart, IBrush>(nameof(CrosshairBrush), AvioraControlPalette.Muted);
+
+    /// <summary>Defines the <see cref="CrosshairThickness"/> property.</summary>
     public static readonly StyledProperty<double> CrosshairThicknessProperty =
         AvaloniaProperty.Register<CartesianChart, double>(nameof(CrosshairThickness), 1.0);
+
+    /// <summary>Defines the <see cref="CrosshairDashArray"/> property.</summary>
     public static readonly StyledProperty<IReadOnlyList<double>?> CrosshairDashArrayProperty =
         AvaloniaProperty.Register<CartesianChart, IReadOnlyList<double>?>(nameof(CrosshairDashArray), DefaultCrosshairDashArray);
+
+    /// <summary>Defines the <see cref="SnapCrosshairToDataPoint"/> property.</summary>
     public static readonly StyledProperty<bool> SnapCrosshairToDataPointProperty =
         AvaloniaProperty.Register<CartesianChart, bool>(nameof(SnapCrosshairToDataPoint), true);
 
+    /// <summary>Defines the <see cref="ShowLegend"/> property.</summary>
     public static readonly StyledProperty<bool> ShowLegendProperty =
         AvaloniaProperty.Register<CartesianChart, bool>(nameof(ShowLegend));
+
+    /// <summary>Defines the <see cref="LegendPlacement"/> property.</summary>
     public static readonly StyledProperty<ChartLegendPlacement> LegendPlacementProperty =
         AvaloniaProperty.Register<CartesianChart, ChartLegendPlacement>(nameof(LegendPlacement), ChartLegendPlacement.Top);
+
+    /// <summary>Defines the <see cref="IsLegendInteractive"/> property.</summary>
     public static readonly StyledProperty<bool> IsLegendInteractiveProperty =
         AvaloniaProperty.Register<CartesianChart, bool>(nameof(IsLegendInteractive), true);
+
+    /// <summary>Defines the <see cref="LegendFontSize"/> property.</summary>
     public static readonly StyledProperty<double> LegendFontSizeProperty =
         AvaloniaProperty.Register<CartesianChart, double>(nameof(LegendFontSize), 11.0);
+
+    /// <summary>Defines the <see cref="LegendTextBrush"/> property.</summary>
     public static readonly StyledProperty<IBrush> LegendTextBrushProperty =
         AvaloniaProperty.Register<CartesianChart, IBrush>(nameof(LegendTextBrush), AvioraControlPalette.Text);
+
+    /// <summary>Defines the <see cref="LegendItemTemplate"/> property.</summary>
     public static readonly StyledProperty<IDataTemplate?> LegendItemTemplateProperty =
         AvaloniaProperty.Register<CartesianChart, IDataTemplate?>(nameof(LegendItemTemplate));
 
+    /// <summary>Defines the <see cref="IsZoomEnabled"/> property.</summary>
     public static readonly StyledProperty<bool> IsZoomEnabledProperty =
         AvaloniaProperty.Register<CartesianChart, bool>(nameof(IsZoomEnabled));
+
+    /// <summary>Defines the <see cref="IsPanEnabled"/> property.</summary>
     public static readonly StyledProperty<bool> IsPanEnabledProperty =
         AvaloniaProperty.Register<CartesianChart, bool>(nameof(IsPanEnabled));
+
+    /// <summary>Defines the <see cref="IsBoxZoomEnabled"/> property.</summary>
     public static readonly StyledProperty<bool> IsBoxZoomEnabledProperty =
         AvaloniaProperty.Register<CartesianChart, bool>(nameof(IsBoxZoomEnabled));
+
+    /// <summary>Defines the <see cref="BoxZoomFillBrush"/> property.</summary>
     public static readonly StyledProperty<IBrush> BoxZoomFillBrushProperty =
         AvaloniaProperty.Register<CartesianChart, IBrush>(nameof(BoxZoomFillBrush), DefaultBoxZoomFillBrush);
+
+    /// <summary>Defines the <see cref="BoxZoomBorderBrush"/> property.</summary>
     public static readonly StyledProperty<IBrush> BoxZoomBorderBrushProperty =
         AvaloniaProperty.Register<CartesianChart, IBrush>(nameof(BoxZoomBorderBrush), AvioraControlPalette.Accent);
+
+    /// <summary>Defines the <see cref="MinVisiblePoints"/> property.</summary>
     public static readonly StyledProperty<int> MinVisiblePointsProperty =
         AvaloniaProperty.Register<CartesianChart, int>(nameof(MinVisiblePoints), 3);
+
+    /// <summary>Defines the <see cref="ZoomStartRatio"/> property.</summary>
     public static readonly StyledProperty<double> ZoomStartRatioProperty =
         AvaloniaProperty.Register<CartesianChart, double>(
             nameof(ZoomStartRatio), 0.0, defaultBindingMode: BindingMode.TwoWay, validate: v => double.IsFinite(v) && v >= 0 && v <= 1);
+
+    /// <summary>Defines the <see cref="ZoomEndRatio"/> property.</summary>
     public static readonly StyledProperty<double> ZoomEndRatioProperty =
         AvaloniaProperty.Register<CartesianChart, double>(
             nameof(ZoomEndRatio), 1.0, defaultBindingMode: BindingMode.TwoWay, validate: v => double.IsFinite(v) && v >= 0 && v <= 1);
 
+    /// <summary>Defines the <see cref="PlotBackgroundRenderer"/> property.</summary>
     public static readonly StyledProperty<Action<DrawingContext, ChartPlotContext>?> PlotBackgroundRendererProperty =
         AvaloniaProperty.Register<CartesianChart, Action<DrawingContext, ChartPlotContext>?>(nameof(PlotBackgroundRenderer));
+
+    /// <summary>Defines the <see cref="PlotOverlayRenderer"/> property.</summary>
     public static readonly StyledProperty<Action<DrawingContext, ChartPlotContext>?> PlotOverlayRendererProperty =
         AvaloniaProperty.Register<CartesianChart, Action<DrawingContext, ChartPlotContext>?>(nameof(PlotOverlayRenderer));
 
@@ -354,6 +555,7 @@ public class CartesianChart : TemplatedControl
     private double _lastTemplatedLegendBottomHeight;
     private bool _templatedLegendDirty = true;
 
+    /// <summary>Initializes a new <see cref="CartesianChart"/> instance.</summary>
     public CartesianChart()
     {
         _dataObserver = new ChartDataObserver(
@@ -388,12 +590,12 @@ public class CartesianChart : TemplatedControl
 
         _series.CollectionChanged += OnSeriesCollectionChanged;
         _yAxes.CollectionChanged += OnYAxesCollectionChanged;
-        Focusable = true;
         UpdateEmptyPseudoClass();
     }
 
     static CartesianChart()
     {
+        FocusableProperty.OverrideDefaultValue<CartesianChart>(true);
         AffectsRender<CartesianChart>(
             BoundsProperty, BackgroundProperty, FontFamilyProperty, FontStyleProperty, FontWeightProperty,
             SeriesProperty, XAxisProperty, YAxesProperty,
@@ -423,6 +625,7 @@ public class CartesianChart : TemplatedControl
     }
 
     #region Properties
+    /// <summary>Gets or sets the collection of composable data series plotted in this chart.</summary>
     public AvaloniaList<ChartSeries> Series
     {
         get => _series;
@@ -444,12 +647,14 @@ public class CartesianChart : TemplatedControl
         }
     }
 
+    /// <summary>Gets or sets an optional <see cref="ChartAxis"/> configuring the horizontal X axis.</summary>
     public ChartAxis? XAxis
     {
         get => GetValue(XAxisProperty);
         set => SetValue(XAxisProperty, value);
     }
 
+    /// <summary>Gets or sets the collection of composable vertical Y axes (for single or multi-axis charts).</summary>
     public AvaloniaList<ChartAxis> YAxes
     {
         get => _yAxes;
@@ -470,131 +675,326 @@ public class CartesianChart : TemplatedControl
         }
     }
 
+    /// <summary>Gets or sets simple numeric values for single-series binding when <see cref="Series"/>, <see cref="ItemsSource"/>, and <see cref="DataSource"/> are not set.</summary>
     public IEnumerable<double>? Values { get => GetValue(ValuesProperty); set => SetValue(ValuesProperty, value); }
+
+    /// <summary>Gets or sets a sequence of <see cref="IChartDataPoint"/> items for single-series binding.</summary>
     public IEnumerable<IChartDataPoint>? ItemsSource { get => GetValue(ItemsSourceProperty); set => SetValue(ItemsSourceProperty, value); }
+
+    /// <summary>Gets or sets an arbitrary data sequence adapted via <see cref="ValueSelector"/> and optional metadata selectors.</summary>
     public IEnumerable? DataSource { get => GetValue(DataSourceProperty); set => SetValue(DataSourceProperty, value); }
+
+    /// <summary>Gets or sets a selector that extracts numeric values from items in <see cref="DataSource"/>.</summary>
     public Func<object, double>? ValueSelector { get => GetValue(ValueSelectorProperty); set => SetValue(ValueSelectorProperty, value); }
+
+    /// <summary>Gets or sets an optional selector that extracts category labels from items in <see cref="DataSource"/>.</summary>
     public Func<object, string?>? LabelSelector { get => GetValue(LabelSelectorProperty); set => SetValue(LabelSelectorProperty, value); }
+
+    /// <summary>Gets or sets an optional selector that extracts stable keys from items in <see cref="DataSource"/>.</summary>
     public Func<object, object?>? KeySelector { get => GetValue(KeySelectorProperty); set => SetValue(KeySelectorProperty, value); }
+
+    /// <summary>Gets or sets an optional selector that extracts tooltip text from items in <see cref="DataSource"/>.</summary>
     public Func<object, string?>? ToolTipSelector { get => GetValue(ToolTipSelectorProperty); set => SetValue(ToolTipSelectorProperty, value); }
+
+    /// <summary>Gets or sets an optional selector that extracts per-point brushes from items in <see cref="DataSource"/>.</summary>
     public Func<object, IBrush?>? BrushSelector { get => GetValue(BrushSelectorProperty); set => SetValue(BrushSelectorProperty, value); }
 
+    /// <summary>Gets or sets the manual minimum Y-axis value used when <see cref="AutoRange"/> is <see langword="false"/>.</summary>
     public double MinValue { get => GetValue(MinValueProperty); set => SetValue(MinValueProperty, value); }
+
+    /// <summary>Gets or sets the manual maximum Y-axis value used when <see cref="AutoRange"/> is <see langword="false"/>.</summary>
     public double MaxValue { get => GetValue(MaxValueProperty); set => SetValue(MaxValueProperty, value); }
+
+    /// <summary>Gets or sets whether the Y-axis range is computed automatically from the plotted values.</summary>
     public bool AutoRange { get => GetValue(AutoRangeProperty); set => SetValue(AutoRangeProperty, value); }
+
+    /// <summary>Gets or sets whether automatic Y-axis ranging always includes zero.</summary>
     public bool AutoRangeIncludeZero { get => GetValue(AutoRangeIncludeZeroProperty); set => SetValue(AutoRangeIncludeZeroProperty, value); }
+
+    /// <summary>Gets or sets the fractional padding ratio added beyond data extrema during automatic Y-axis ranging.</summary>
     public double AutoRangePaddingRatio { get => GetValue(AutoRangePaddingRatioProperty); set => SetValue(AutoRangePaddingRatioProperty, value); }
 
+    /// <summary>Gets or sets additional inner padding around the chart plot and axes.</summary>
     public Thickness PlotPadding { get => GetValue(PlotPaddingProperty); set => SetValue(PlotPaddingProperty, value); }
+
+    /// <summary>Gets or sets an optional background brush drawn inside the plot rectangle.</summary>
     public IBrush? PlotBackground { get => GetValue(PlotBackgroundProperty); set => SetValue(PlotBackgroundProperty, value); }
+
+    /// <summary>Gets or sets an optional border brush drawn around the plot rectangle.</summary>
     public IBrush? PlotBorderBrush { get => GetValue(PlotBorderBrushProperty); set => SetValue(PlotBorderBrushProperty, value); }
+
+    /// <summary>Gets or sets the border thickness drawn around the plot rectangle.</summary>
     public Thickness PlotBorderThickness { get => GetValue(PlotBorderThicknessProperty); set => SetValue(PlotBorderThicknessProperty, value); }
+
+    /// <summary>Gets or sets the corner radius applied to the plot rectangle background and border.</summary>
     public CornerRadius PlotCornerRadius { get => GetValue(PlotCornerRadiusProperty); set => SetValue(PlotCornerRadiusProperty, value); }
 
+    /// <summary>Gets or sets the stroke brush for horizontal grid lines.</summary>
     public IBrush GridLineBrush { get => GetValue(GridLineBrushProperty); set => SetValue(GridLineBrushProperty, value); }
+
+    /// <summary>Gets or sets the stroke thickness of grid lines in DIPs.</summary>
     public double GridLineThickness { get => GetValue(GridLineThicknessProperty); set => SetValue(GridLineThicknessProperty, value); }
+
+    /// <summary>Gets or sets an optional dash pattern for grid lines.</summary>
     public IReadOnlyList<double>? GridLineDashArray { get => GetValue(GridLineDashArrayProperty); set => SetValue(GridLineDashArrayProperty, value); }
+
+    /// <summary>Gets or sets whether horizontal grid lines are drawn across the plot.</summary>
     public bool ShowGridLines { get => GetValue(ShowGridLinesProperty); set => SetValue(ShowGridLinesProperty, value); }
+
+    /// <summary>Gets or sets whether vertical grid lines are drawn across the plot.</summary>
     public bool ShowVerticalGridLines { get => GetValue(ShowVerticalGridLinesProperty); set => SetValue(ShowVerticalGridLinesProperty, value); }
+
+    /// <summary>Gets or sets an optional brush override for vertical grid lines.</summary>
     public IBrush? VerticalGridLineBrush { get => GetValue(VerticalGridLineBrushProperty); set => SetValue(VerticalGridLineBrushProperty, value); }
 
+    /// <summary>Gets or sets whether solid axis border lines are drawn along visible axes.</summary>
     public bool ShowAxisLines { get => GetValue(ShowAxisLinesProperty); set => SetValue(ShowAxisLinesProperty, value); }
+
+    /// <summary>Gets or sets the brush for axis lines and tick marks.</summary>
     public IBrush AxisLineBrush { get => GetValue(AxisLineBrushProperty); set => SetValue(AxisLineBrushProperty, value); }
+
+    /// <summary>Gets or sets the stroke thickness of axis lines in DIPs.</summary>
     public double AxisLineThickness { get => GetValue(AxisLineThicknessProperty); set => SetValue(AxisLineThicknessProperty, value); }
+
+    /// <summary>Gets or sets whether an emphasized horizontal line is drawn at Y = 0 when zero lies within the scale.</summary>
     public bool ShowZeroBaseline { get => GetValue(ShowZeroBaselineProperty); set => SetValue(ShowZeroBaselineProperty, value); }
+
+    /// <summary>Gets or sets an optional stroke brush for the zero baseline.</summary>
     public IBrush? ZeroBaselineBrush { get => GetValue(ZeroBaselineBrushProperty); set => SetValue(ZeroBaselineBrushProperty, value); }
+
+    /// <summary>Gets or sets the stroke thickness of the zero baseline in DIPs.</summary>
     public double ZeroBaselineThickness { get => GetValue(ZeroBaselineThicknessProperty); set => SetValue(ZeroBaselineThicknessProperty, value); }
 
+    /// <summary>Gets or sets whether configured <see cref="Thresholds"/> are rendered and used to color matching values.</summary>
     public bool ShowThresholds { get => GetValue(ShowThresholdsProperty); set => SetValue(ShowThresholdsProperty, value); }
+
+    /// <summary>Gets or sets the collection of <see cref="ChartThreshold"/> rules evaluated against plotted values.</summary>
     public IEnumerable<ChartThreshold>? Thresholds { get => GetValue(ThresholdsProperty); set => SetValue(ThresholdsProperty, value); }
+
+    /// <summary>Gets or sets the default severity direction used when evaluating <see cref="Thresholds"/>.</summary>
     public ThresholdDirection ThresholdDirection { get => GetValue(ThresholdDirectionProperty); set => SetValue(ThresholdDirectionProperty, value); }
+
+    /// <summary>Gets or sets whether semantic labels are drawn alongside threshold guide lines.</summary>
     public bool ShowThresholdLabels { get => GetValue(ShowThresholdLabelsProperty); set => SetValue(ShowThresholdLabelsProperty, value); }
+
+    /// <summary>Gets or sets the font size of threshold guide labels in DIPs.</summary>
     public double ThresholdLabelFontSize { get => GetValue(ThresholdLabelFontSizeProperty); set => SetValue(ThresholdLabelFontSizeProperty, value); }
 
+    /// <summary>Gets or sets whether the horizontal X axis and its category labels are rendered.</summary>
     public bool ShowXAxis { get => GetValue(ShowXAxisProperty); set => SetValue(ShowXAxisProperty, value); }
+
+    /// <summary>Gets or sets a comma-separated fallback string of X-axis category labels.</summary>
     public string? XAxisLabels { get => GetValue(XAxisLabelsProperty); set => SetValue(XAxisLabelsProperty, value); }
+
+    /// <summary>Gets or sets a sequence of explicit X-axis category labels.</summary>
     public IEnumerable<string>? XAxisLabelsSource { get => GetValue(XAxisLabelsSourceProperty); set => SetValue(XAxisLabelsSourceProperty, value); }
+
+    /// <summary>Gets or sets the strategy used to reduce overlapping X-axis labels.</summary>
     public ChartLabelMode XAxisLabelMode { get => GetValue(XAxisLabelModeProperty); set => SetValue(XAxisLabelModeProperty, value); }
+
+    /// <summary>Gets or sets the label step used when <see cref="XAxisLabelMode"/> is <see cref="ChartLabelMode.Interval"/>.</summary>
     public int XAxisLabelInterval { get => GetValue(XAxisLabelIntervalProperty); set => SetValue(XAxisLabelIntervalProperty, value); }
+
+    /// <summary>Gets or sets the foreground brush for X-axis labels.</summary>
     public IBrush XAxisTextBrush { get => GetValue(XAxisTextBrushProperty); set => SetValue(XAxisTextBrushProperty, value); }
+
+    /// <summary>Gets or sets the font size of X-axis labels in DIPs.</summary>
     public double XAxisFontSize { get => GetValue(XAxisFontSizeProperty); set => SetValue(XAxisFontSizeProperty, value); }
+
+    /// <summary>Gets or sets the vertical space reserved for the X-axis label strip in DIPs.</summary>
     public double XAxisHeight { get => GetValue(XAxisHeightProperty); set => SetValue(XAxisHeightProperty, value); }
 
+    /// <summary>Gets or sets whether the primary vertical Y axis and its tick labels are rendered.</summary>
     public bool ShowYAxis { get => GetValue(ShowYAxisProperty); set => SetValue(ShowYAxisProperty, value); }
+
+    /// <summary>Gets or sets the desired number of horizontal grid lines and Y-axis ticks.</summary>
     public int GridLineCount { get => GetValue(GridLineCountProperty); set => SetValue(GridLineCountProperty, value); }
+
+    /// <summary>Gets or sets a comma-separated fallback string of explicit Y-axis labels.</summary>
     public string? YAxisLabels { get => GetValue(YAxisLabelsProperty); set => SetValue(YAxisLabelsProperty, value); }
+
+    /// <summary>Gets or sets a sequence of explicit Y-axis labels.</summary>
     public IEnumerable<string>? YAxisLabelsSource { get => GetValue(YAxisLabelsSourceProperty); set => SetValue(YAxisLabelsSourceProperty, value); }
+
+    /// <summary>Gets or sets the minimum horizontal width reserved for the primary Y axis in DIPs.</summary>
     public double YAxisWidth { get => GetValue(YAxisWidthProperty); set => SetValue(YAxisWidthProperty, value); }
+
+    /// <summary>Gets or sets the font size of Y-axis tick labels in DIPs.</summary>
     public double YAxisFontSize { get => GetValue(YAxisFontSizeProperty); set => SetValue(YAxisFontSizeProperty, value); }
+
+    /// <summary>Gets or sets the foreground brush for Y-axis tick labels.</summary>
     public IBrush YAxisTextBrush { get => GetValue(YAxisTextBrushProperty); set => SetValue(YAxisTextBrushProperty, value); }
 
+    /// <summary>Gets or sets whether transitions between data updates are animated.</summary>
     public bool IsAnimationEnabled { get => GetValue(IsAnimationEnabledProperty); set => SetValue(IsAnimationEnabledProperty, value); }
+
+    /// <summary>Gets or sets the duration of data transition animations.</summary>
     public TimeSpan AnimationDuration { get => GetValue(AnimationDurationProperty); set => SetValue(AnimationDurationProperty, value); }
+
+    /// <summary>Gets or sets an optional easing function applied to data transition animations.</summary>
     public Easing? AnimationEasing { get => GetValue(AnimationEasingProperty); set => SetValue(AnimationEasingProperty, value); }
+
+    /// <summary>Gets or sets the maximum number of items eligible for transition animation.</summary>
     public int AnimationItemLimit { get => GetValue(AnimationItemLimitProperty); set => SetValue(AnimationItemLimitProperty, value); }
+
+    /// <summary>Gets or sets the minimum throttle interval between live data refresh batches.</summary>
     public TimeSpan UpdateThrottleInterval { get => GetValue(UpdateThrottleIntervalProperty); set => SetValue(UpdateThrottleIntervalProperty, value); }
 
+    /// <summary>Gets or sets the point reduction algorithm used for large datasets.</summary>
     public ChartDownsampleMode DownsampleMode { get => GetValue(DownsampleModeProperty); set => SetValue(DownsampleModeProperty, value); }
+
+    /// <summary>Gets or sets the minimum point count before downsampling activates.</summary>
     public int DownsampleThreshold { get => GetValue(DownsampleThresholdProperty); set => SetValue(DownsampleThresholdProperty, value); }
+
+    /// <summary>Gets or sets an explicit target point cap when downsampling (<c>0</c> derives the cap from plot pixel width).</summary>
     public int MaxDisplayPoints { get => GetValue(MaxDisplayPointsProperty); set => SetValue(MaxDisplayPointsProperty, value); }
 
+    /// <summary>Gets or sets whether empty-state text is shown when no data items are available.</summary>
     public bool ShowEmptyText { get => GetValue(ShowEmptyTextProperty); set => SetValue(ShowEmptyTextProperty, value); }
+
+    /// <summary>Gets or sets the message displayed when the chart contains no data items.</summary>
     public string EmptyText { get => GetValue(EmptyTextProperty); set => SetValue(EmptyTextProperty, value); }
+
+    /// <summary>Gets or sets the foreground brush for empty-state text.</summary>
     public IBrush EmptyTextBrush { get => GetValue(EmptyTextBrushProperty); set => SetValue(EmptyTextBrushProperty, value); }
+
+    /// <summary>Gets or sets the font size of empty-state text in DIPs.</summary>
     public double EmptyTextFontSize { get => GetValue(EmptyTextFontSizeProperty); set => SetValue(EmptyTextFontSizeProperty, value); }
+
+    /// <summary>Gets or sets an optional data template displayed instead of plain <see cref="EmptyText"/> when the chart is empty.</summary>
     public IDataTemplate? EmptyContentTemplate { get => GetValue(EmptyContentTemplateProperty); set => SetValue(EmptyContentTemplateProperty, value); }
 
+    /// <summary>Gets or sets the zero-based index of the selected data point, or <c>-1</c> when nothing is selected.</summary>
     public int SelectedIndex { get => GetValue(SelectedIndexProperty); set => SetValue(SelectedIndexProperty, value); }
+
+    /// <summary>Gets or sets the currently selected <see cref="IChartDataPoint"/>, or <see langword="null"/> when nothing is selected.</summary>
     public IChartDataPoint? SelectedItem { get => GetValue(SelectedItemProperty); set => SetValue(SelectedItemProperty, value); }
+
+    /// <summary>Gets or sets an optional command invoked with the selected <see cref="IChartDataPoint"/> on click or keyboard activation.</summary>
     public ICommand? ItemClickCommand { get => GetValue(ItemClickCommandProperty); set => SetValue(ItemClickCommandProperty, value); }
 
+    /// <summary>Gets or sets whether interactive hover tooltips are enabled.</summary>
     public bool IsToolTipEnabled { get => GetValue(IsToolTipEnabledProperty); set => SetValue(IsToolTipEnabledProperty, value); }
+
+    /// <summary>Gets or sets whether tooltips display a single hovered point or all visible series at the hovered category.</summary>
     public ChartToolTipMode ToolTipMode { get => GetValue(ToolTipModeProperty); set => SetValue(ToolTipModeProperty, value); }
+
+    /// <summary>Gets or sets the background brush of the chart tooltip container.</summary>
     public IBrush ToolTipBackground { get => GetValue(ToolTipBackgroundProperty); set => SetValue(ToolTipBackgroundProperty, value); }
+
+    /// <summary>Gets or sets the foreground brush of default chart tooltip text.</summary>
     public IBrush ToolTipTextBrush { get => GetValue(ToolTipTextBrushProperty); set => SetValue(ToolTipTextBrushProperty, value); }
+
+    /// <summary>Gets or sets the font size of default chart tooltip text in DIPs.</summary>
     public double ToolTipFontSize { get => GetValue(ToolTipFontSizeProperty); set => SetValue(ToolTipFontSizeProperty, value); }
+
+    /// <summary>Gets or sets an optional custom data template for single-point tooltips.</summary>
     public IDataTemplate? ToolTipTemplate { get => GetValue(ToolTipTemplateProperty); set => SetValue(ToolTipTemplateProperty, value); }
+
+    /// <summary>Gets or sets an optional custom data template for <see cref="ChartToolTipMode.SharedCategory"/> tooltips.</summary>
     public IDataTemplate? SharedToolTipTemplate { get => GetValue(SharedToolTipTemplateProperty); set => SetValue(SharedToolTipTemplateProperty, value); }
+
+    /// <summary>Gets or sets whether the tooltip is hosted in an Avalonia <see cref="Popup"/> so it can extend outside chart bounds.</summary>
     public bool UsePopupToolTip { get => GetValue(UsePopupToolTipProperty); set => SetValue(UsePopupToolTipProperty, value); }
+
+    /// <summary>Gets or sets the inner padding of the chart tooltip container.</summary>
     public Thickness ToolTipPadding { get => GetValue(ToolTipPaddingProperty); set => SetValue(ToolTipPaddingProperty, value); }
+
+    /// <summary>Gets or sets the corner radius of the chart tooltip container.</summary>
     public CornerRadius ToolTipCornerRadius { get => GetValue(ToolTipCornerRadiusProperty); set => SetValue(ToolTipCornerRadiusProperty, value); }
+
+    /// <summary>Gets or sets an optional border brush for the chart tooltip container.</summary>
     public IBrush? ToolTipBorderBrush { get => GetValue(ToolTipBorderBrushProperty); set => SetValue(ToolTipBorderBrushProperty, value); }
+
+    /// <summary>Gets or sets the border thickness of the chart tooltip container.</summary>
     public Thickness ToolTipBorderThickness { get => GetValue(ToolTipBorderThicknessProperty); set => SetValue(ToolTipBorderThicknessProperty, value); }
+
+    /// <summary>Gets or sets optional drop shadows rendered around the chart tooltip container.</summary>
     public BoxShadows ToolTipBoxShadow { get => GetValue(ToolTipBoxShadowProperty); set => SetValue(ToolTipBoxShadowProperty, value); }
+
+    /// <summary>Gets or sets the horizontal distance between the pointer anchor and the tooltip in DIPs.</summary>
     public double ToolTipHorizontalOffset { get => GetValue(ToolTipHorizontalOffsetProperty); set => SetValue(ToolTipHorizontalOffsetProperty, value); }
+
+    /// <summary>Gets or sets the vertical distance between the pointer anchor and the tooltip in DIPs.</summary>
     public double ToolTipVerticalOffset { get => GetValue(ToolTipVerticalOffsetProperty); set => SetValue(ToolTipVerticalOffsetProperty, value); }
+
+    /// <summary>Gets or sets the grace period before hiding the tooltip after the pointer leaves a hit target.</summary>
     public TimeSpan ToolTipHideDelay { get => GetValue(ToolTipHideDelayProperty); set => SetValue(ToolTipHideDelayProperty, value); }
+
+    /// <summary>Gets or sets an optional custom formatter for numeric Y-axis tick labels.</summary>
     public Func<double, string>? YAxisLabelFormatter { get => GetValue(YAxisLabelFormatterProperty); set => SetValue(YAxisLabelFormatterProperty, value); }
+
+    /// <summary>Gets or sets an optional custom formatter producing default tooltip text for a data point.</summary>
     public Func<IChartDataPoint, string>? ToolTipFormatter { get => GetValue(ToolTipFormatterProperty); set => SetValue(ToolTipFormatterProperty, value); }
 
+    /// <summary>Gets or sets which hover crosshair guide lines are rendered over the plot.</summary>
     public ChartCrosshairMode CrosshairMode { get => GetValue(CrosshairModeProperty); set => SetValue(CrosshairModeProperty, value); }
+
+    /// <summary>Gets or sets the stroke brush for hover crosshair guide lines.</summary>
     public IBrush CrosshairBrush { get => GetValue(CrosshairBrushProperty); set => SetValue(CrosshairBrushProperty, value); }
+
+    /// <summary>Gets or sets the stroke thickness of hover crosshair guide lines in DIPs.</summary>
     public double CrosshairThickness { get => GetValue(CrosshairThicknessProperty); set => SetValue(CrosshairThicknessProperty, value); }
+
+    /// <summary>Gets or sets an optional dash pattern for hover crosshair guide lines.</summary>
     public IReadOnlyList<double>? CrosshairDashArray { get => GetValue(CrosshairDashArrayProperty); set => SetValue(CrosshairDashArrayProperty, value); }
+
+    /// <summary>Gets or sets whether hover crosshair lines snap to the nearest hovered data point.</summary>
     public bool SnapCrosshairToDataPoint { get => GetValue(SnapCrosshairToDataPointProperty); set => SetValue(SnapCrosshairToDataPointProperty, value); }
 
+    /// <summary>Gets or sets whether the series legend is rendered when multiple series are present.</summary>
     public bool ShowLegend { get => GetValue(ShowLegendProperty); set => SetValue(ShowLegendProperty, value); }
+
+    /// <summary>Gets or sets whether the legend is positioned above or below the plot area.</summary>
     public ChartLegendPlacement LegendPlacement { get => GetValue(LegendPlacementProperty); set => SetValue(LegendPlacementProperty, value); }
+
+    /// <summary>Gets or sets whether clicking a legend item toggles the corresponding series visibility.</summary>
     public bool IsLegendInteractive { get => GetValue(IsLegendInteractiveProperty); set => SetValue(IsLegendInteractiveProperty, value); }
+
+    /// <summary>Gets or sets the font size of built-in legend labels in DIPs.</summary>
     public double LegendFontSize { get => GetValue(LegendFontSizeProperty); set => SetValue(LegendFontSizeProperty, value); }
+
+    /// <summary>Gets or sets the foreground brush of built-in legend labels.</summary>
     public IBrush LegendTextBrush { get => GetValue(LegendTextBrushProperty); set => SetValue(LegendTextBrushProperty, value); }
+
+    /// <summary>Gets or sets an optional custom data template for rendering <see cref="ChartLegendItem"/> entries.</summary>
     public IDataTemplate? LegendItemTemplate { get => GetValue(LegendItemTemplateProperty); set => SetValue(LegendItemTemplateProperty, value); }
 
+    /// <summary>Gets or sets whether pointer-wheel horizontal zooming is enabled.</summary>
     public bool IsZoomEnabled { get => GetValue(IsZoomEnabledProperty); set => SetValue(IsZoomEnabledProperty, value); }
+
+    /// <summary>Gets or sets whether horizontal click-and-drag panning is enabled while zoomed in.</summary>
     public bool IsPanEnabled { get => GetValue(IsPanEnabledProperty); set => SetValue(IsPanEnabledProperty, value); }
+
+    /// <summary>Gets or sets whether drag-to-select horizontal box zooming is enabled.</summary>
     public bool IsBoxZoomEnabled { get => GetValue(IsBoxZoomEnabledProperty); set => SetValue(IsBoxZoomEnabledProperty, value); }
+
+    /// <summary>Gets or sets the fill brush drawn inside the active box-zoom selection rectangle.</summary>
     public IBrush BoxZoomFillBrush { get => GetValue(BoxZoomFillBrushProperty); set => SetValue(BoxZoomFillBrushProperty, value); }
+
+    /// <summary>Gets or sets the border brush drawn around the active box-zoom selection rectangle.</summary>
     public IBrush BoxZoomBorderBrush { get => GetValue(BoxZoomBorderBrushProperty); set => SetValue(BoxZoomBorderBrushProperty, value); }
+
+    /// <summary>Gets or sets the minimum number of visible category slots permitted while zooming.</summary>
     public int MinVisiblePoints { get => GetValue(MinVisiblePointsProperty); set => SetValue(MinVisiblePointsProperty, value); }
+
+    /// <summary>Gets or sets the normalized start ratio (<c>[0, 1]</c>) of the horizontal zoom window.</summary>
     public double ZoomStartRatio { get => GetValue(ZoomStartRatioProperty); set => SetValue(ZoomStartRatioProperty, value); }
+
+    /// <summary>Gets or sets the normalized end ratio (<c>[0, 1]</c>) of the horizontal zoom window.</summary>
     public double ZoomEndRatio { get => GetValue(ZoomEndRatioProperty); set => SetValue(ZoomEndRatioProperty, value); }
 
+    /// <summary>Gets or sets an optional custom render callback invoked behind series inside the clipped plot region.</summary>
     public Action<DrawingContext, ChartPlotContext>? PlotBackgroundRenderer { get => GetValue(PlotBackgroundRendererProperty); set => SetValue(PlotBackgroundRendererProperty, value); }
+
+    /// <summary>Gets or sets an optional custom render callback invoked on top of series inside the clipped plot region.</summary>
     public Action<DrawingContext, ChartPlotContext>? PlotOverlayRenderer { get => GetValue(PlotOverlayRendererProperty); set => SetValue(PlotOverlayRendererProperty, value); }
     #endregion
 
+    /// <summary>Gets the current flattened list of resolved data points displayed by the chart.</summary>
     protected IReadOnlyList<IChartDataPoint> ChartItems => _items;
 
+    /// <summary>Gets the current animated numeric values corresponding to <see cref="ChartItems"/>.</summary>
     protected IReadOnlyList<double> AnimatedValues => _animation.Values;
 
     internal IReadOnlyList<double> CurrentAnimatedValues => AnimatedValues;
@@ -723,10 +1123,10 @@ public class CartesianChart : TemplatedControl
     public void ApplyZoomOptions(ChartZoomOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
-        IsZoomEnabled = options.IsZoomEnabled;
-        IsPanEnabled = options.IsPanEnabled;
-        IsBoxZoomEnabled = options.IsBoxZoomEnabled;
-        MinVisiblePoints = Math.Max(1, options.MinVisiblePoints);
+        SetCurrentValue(IsZoomEnabledProperty, options.IsZoomEnabled);
+        SetCurrentValue(IsPanEnabledProperty, options.IsPanEnabled);
+        SetCurrentValue(IsBoxZoomEnabledProperty, options.IsBoxZoomEnabled);
+        SetCurrentValue(MinVisiblePointsProperty, Math.Max(1, options.MinVisiblePoints));
     }
 
     /// <summary>Returns the current <see cref="ChartPlotContext"/> reflecting plot bounds and resolved axis scales.</summary>
@@ -735,8 +1135,10 @@ public class CartesianChart : TemplatedControl
 
     internal IReadOnlyList<ChartSeries> GetActiveSeriesSnapshot() => _series;
 
+    /// <summary>Returns the fallback brush for a <see cref="ChartSeries"/> when it does not declare its own brush.</summary>
     protected virtual IBrush GetDefaultSeriesBrush(ChartSeries series) => AvioraControlPalette.Accent;
 
+    /// <summary>Builds the flattened list of <see cref="IChartDataPoint"/> items from the configured series or single-series data properties.</summary>
     protected virtual List<IChartDataPoint> BuildChartItems() =>
         _series.Count > 0
             ? ChartDataPipeline.BuildSeriesItems(_series)
@@ -752,6 +1154,7 @@ public class CartesianChart : TemplatedControl
                 XAxisLabelsSource,
                 XAxisLabels);
 
+    /// <summary>Returns additional observable collections owned by series that should be watched for collection changes.</summary>
     protected virtual IEnumerable<object?> GetAdditionalObservedCollections()
     {
         foreach (ChartSeries? series in _series)
@@ -765,6 +1168,7 @@ public class CartesianChart : TemplatedControl
         }
     }
 
+    /// <summary>Returns additional <see cref="AvaloniaObject"/> instances (such as series, axes, and thresholds) watched for property changes.</summary>
     protected virtual IEnumerable<AvaloniaObject?> GetAdditionalObservedObjects()
     {
         foreach (ChartSeries? series in _series)
@@ -800,6 +1204,7 @@ public class CartesianChart : TemplatedControl
         }
     }
 
+    /// <summary>Returns <see cref="IChartDataSource"/> instances attached to series that should be subscribed for live updates.</summary>
     protected virtual IEnumerable<IChartDataSource?> GetAdditionalObservedDataSources()
     {
         foreach (ChartSeries? series in _series)
@@ -811,6 +1216,7 @@ public class CartesianChart : TemplatedControl
         }
     }
 
+    /// <summary>Determines whether <paramref name="collection"/> supplies plotted data items rather than auxiliary metadata.</summary>
     protected virtual bool IsItemCollection(object? collection)
     {
         if (ReferenceEquals(collection, ItemsSource) ||
@@ -940,6 +1346,7 @@ public class CartesianChart : TemplatedControl
         return (_lastTemplatedLegendTopHeight, _lastTemplatedLegendBottomHeight);
     }
 
+    /// <inheritdoc />
     protected override void OnApplyTemplate(TemplateAppliedEventArgs e)
     {
         base.OnApplyTemplate(e);
@@ -964,6 +1371,7 @@ public class CartesianChart : TemplatedControl
         InvalidateChart(ChartInvalidationFlags.All);
     }
 
+    /// <inheritdoc />
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
@@ -1188,6 +1596,7 @@ public class CartesianChart : TemplatedControl
         property == ToolTipSelectorProperty ||
         property == BrushSelectorProperty;
 
+    /// <inheritdoc />
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
@@ -1202,6 +1611,7 @@ public class CartesianChart : TemplatedControl
         HandleNewData(immediate: true);
     }
 
+    /// <inheritdoc />
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnDetachedFromVisualTree(e);
@@ -1225,6 +1635,7 @@ public class CartesianChart : TemplatedControl
         _updateScheduler.Stop();
     }
 
+    /// <inheritdoc />
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
@@ -1288,6 +1699,7 @@ public class CartesianChart : TemplatedControl
         UpdateInteractionOverlay(currentPlot);
     }
 
+    /// <inheritdoc />
     protected override void OnPointerExited(PointerEventArgs e)
     {
         base.OnPointerExited(e);
@@ -1300,6 +1712,7 @@ public class CartesianChart : TemplatedControl
         ClearInteractionOverlay();
     }
 
+    /// <inheritdoc />
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
     {
         base.OnPointerWheelChanged(e);
@@ -1363,6 +1776,7 @@ public class CartesianChart : TemplatedControl
     private bool IsPointerWithinChart() =>
         IsPointerOver || _toolTip.Visual.IsPointerOver;
 
+    /// <inheritdoc />
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         base.OnPointerPressed(e);
@@ -1418,6 +1832,7 @@ public class CartesianChart : TemplatedControl
         SelectPointAt(pos, e);
     }
 
+    /// <inheritdoc />
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
@@ -1499,6 +1914,7 @@ public class CartesianChart : TemplatedControl
         e.Handled = true;
     }
 
+    /// <inheritdoc />
     protected override void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
@@ -1517,6 +1933,7 @@ public class CartesianChart : TemplatedControl
         }
     }
 
+    /// <inheritdoc />
     protected override Size MeasureOverride(Size availableSize)
     {
         double width = double.IsInfinity(availableSize.Width) ? 100 : Math.Max(0, availableSize.Width);
@@ -1592,6 +2009,7 @@ public class CartesianChart : TemplatedControl
         return desired;
     }
 
+    /// <inheritdoc />
     protected override Size ArrangeOverride(Size finalSize)
     {
         if (Template != null)
@@ -1639,6 +2057,7 @@ public class CartesianChart : TemplatedControl
         return finalSize;
     }
 
+    /// <inheritdoc />
     public sealed override void Render(DrawingContext context)
     {
         base.Render(context);
@@ -1655,6 +2074,7 @@ public class CartesianChart : TemplatedControl
         RenderChart(context);
     }
 
+    /// <summary>Renders the chart plot, axes, grid lines, thresholds, and series onto <paramref name="context"/>.</summary>
     protected virtual void RenderChart(DrawingContext context)
     {
         _compositeRenderer.Render(
@@ -1673,18 +2093,23 @@ public class CartesianChart : TemplatedControl
             AnimatedValues);
     }
 
+    /// <summary>Hit-tests the plotted data points at <paramref name="point"/> and returns the matched item index or <c>-1</c>.</summary>
     protected virtual int HitTestDataPoint(Point point) =>
         _compositeRenderer.HitTest(this, ChartItems, point);
 
+    /// <summary>Hit-tests the horizontal category slots at <paramref name="point"/> and returns the matched category index or <c>-1</c>.</summary>
     protected virtual int HitTestCategory(Point point) =>
         _compositeRenderer.HitTestCategory(this, ChartItems, point);
 
+    /// <summary>Returns the current plot bounding rectangle in control DIPs.</summary>
     protected virtual Rect GetCurrentPlotBounds() =>
         _compositeRenderer.GetPlotBounds(this, ChartItems);
 
+    /// <summary>Returns the total number of horizontal categories currently represented by the chart.</summary>
     protected virtual int GetCurrentCategoryCount() =>
         _compositeRenderer.GetCategoryCount(this, ChartItems);
 
+    /// <summary>Attempts to toggle visibility of the legend entry located at <paramref name="point"/>.</summary>
     protected virtual bool TryToggleLegendAt(Point point) =>
         _compositeRenderer.TryToggleLegendAt(this, ChartItems, point);
 
@@ -1710,6 +2135,7 @@ public class CartesianChart : TemplatedControl
         return _compositeRenderer.GetLegendItemBounds(this, ChartItems);
     }
 
+    /// <summary>Invalidates all cached layout, scale, geometry, and text rendering state.</summary>
     protected virtual void InvalidateChartState() =>
         InvalidateChartState(ChartInvalidationFlags.All);
 
@@ -2034,8 +2460,8 @@ public class CartesianChart : TemplatedControl
         _isSynchronizingSelection = true;
         try
         {
-            SelectedIndex = index;
-            SelectedItem = index >= 0 ? _items[index] : null;
+            SetCurrentValue(SelectedIndexProperty, index);
+            SetCurrentValue(SelectedItemProperty, index >= 0 ? _items[index] : null);
         }
         finally
         {
@@ -2080,6 +2506,7 @@ public class CartesianChart : TemplatedControl
         }
     }
 
+    /// <summary>Subscribes to change notifications on bound data collections, series, axes, thresholds, and custom data sources.</summary>
     protected void SubscribeToCollections()
     {
         if (_hasDetached && !_isAttached)
@@ -2288,8 +2715,10 @@ public class CartesianChart : TemplatedControl
         InvalidateChart(ChartInvalidationFlags.SeriesGeometry | ChartInvalidationFlags.LayoutAndScale | ChartInvalidationFlags.VisualOnly);
     }
 
+    /// <summary>Rebuilds chart items from bound data sources using the configured <see cref="UpdateThrottleInterval"/>.</summary>
     protected void HandleNewData() => HandleNewData(immediate: false);
 
+    /// <summary>Rebuilds chart items from bound data sources, optionally bypassing throttling.</summary>
     protected void HandleNewData(bool immediate)
     {
         if (!Dispatcher.UIThread.CheckAccess())
@@ -2518,5 +2947,3 @@ public class CartesianChart : TemplatedControl
         int HoveredItemIndex,
         int HoveredCategoryIndex);
 }
-
-#pragma warning restore CS1591

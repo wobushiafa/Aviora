@@ -5,8 +5,6 @@ using Avalonia.Media;
 
 namespace Aviora.Controls;
 
-#pragma warning disable CS1591
-
 /// <summary>
 /// Displays a value within a range on a customizable radial dial with optional zones, active arc, and center content slot.
 /// </summary>
@@ -36,20 +34,29 @@ public class DialGauge : GaugeBase
     private readonly Pen?[] _cachedMinorPens = new Pen?[3];
     private readonly IBrush?[] _cachedMinorBrushes = new IBrush?[3];
 
+    /// <summary>Defines the <see cref="TickColorMode"/> property.</summary>
     public static readonly StyledProperty<DialGaugeTickColorMode> TickColorModeProperty =
         AvaloniaProperty.Register<DialGauge, DialGaugeTickColorMode>(nameof(TickColorMode));
+
+    /// <summary>Defines the <see cref="LowRangeBrush"/> property.</summary>
     public static readonly StyledProperty<IBrush> LowRangeBrushProperty =
         AvaloniaProperty.Register<DialGauge, IBrush>(
             nameof(LowRangeBrush),
             AvioraControlPalette.Accent);
+
+    /// <summary>Defines the <see cref="MediumRangeBrush"/> property.</summary>
     public static readonly StyledProperty<IBrush> MediumRangeBrushProperty =
         AvaloniaProperty.Register<DialGauge, IBrush>(
             nameof(MediumRangeBrush),
             AvioraControlPalette.Warning);
+
+    /// <summary>Defines the <see cref="HighRangeBrush"/> property.</summary>
     public static readonly StyledProperty<IBrush> HighRangeBrushProperty =
         AvaloniaProperty.Register<DialGauge, IBrush>(
             nameof(HighRangeBrush),
             AvioraControlPalette.Danger);
+
+    /// <summary>Defines the <see cref="TickLabelInterval"/> property.</summary>
     public static readonly StyledProperty<int> TickLabelIntervalProperty =
         AvaloniaProperty.Register<DialGauge, int>(nameof(TickLabelInterval), 5);
 
@@ -65,14 +72,24 @@ public class DialGauge : GaugeBase
             TickLabelIntervalProperty);
     }
 
+    /// <summary>Gets or sets how ticks are colored along the dial scale.</summary>
     public DialGaugeTickColorMode TickColorMode { get => GetValue(TickColorModeProperty); set => SetValue(TickColorModeProperty, value); }
+
+    /// <summary>Gets or sets the tick brush used for the lower portion of the scale when <see cref="TickColorMode"/> is <see cref="DialGaugeTickColorMode.Range"/>.</summary>
     public IBrush LowRangeBrush { get => GetValue(LowRangeBrushProperty); set => SetValue(LowRangeBrushProperty, value); }
+
+    /// <summary>Gets or sets the tick brush used for the middle portion of the scale when <see cref="TickColorMode"/> is <see cref="DialGaugeTickColorMode.Range"/>.</summary>
     public IBrush MediumRangeBrush { get => GetValue(MediumRangeBrushProperty); set => SetValue(MediumRangeBrushProperty, value); }
+
+    /// <summary>Gets or sets the tick brush used for the upper portion of the scale when <see cref="TickColorMode"/> is <see cref="DialGaugeTickColorMode.Range"/>.</summary>
     public IBrush HighRangeBrush { get => GetValue(HighRangeBrushProperty); set => SetValue(HighRangeBrushProperty, value); }
+
+    /// <summary>Gets or sets the step interval between labeled major ticks.</summary>
     public int TickLabelInterval { get => GetValue(TickLabelIntervalProperty); set => SetValue(TickLabelIntervalProperty, value); }
     internal new static double NormalizeValue(double value, double minimum, double maximum) => GaugeBase.NormalizeValue(value, minimum, maximum);
     internal new string FormatTickLabel(double value) => base.FormatTickLabel(value);
 
+    /// <inheritdoc />
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
@@ -92,6 +109,7 @@ public class DialGauge : GaugeBase
         }
     }
 
+    /// <inheritdoc />
     protected override Size MeasureOverride(Size availableSize)
     {
         const double defaultWidth = 240;
@@ -102,6 +120,7 @@ public class DialGauge : GaugeBase
             double.IsInfinity(availableSize.Height) ? defaultHeight : Math.Min(defaultHeight, Math.Max(0, availableSize.Height)));
     }
 
+    /// <inheritdoc />
     public override void Render(DrawingContext context)
     {
         base.Render(context);
@@ -255,6 +274,7 @@ public class DialGauge : GaugeBase
         }
     }
 
+    /// <summary>Renders the dial arc, major and minor tick marks, and tick labels.</summary>
     protected virtual void DrawScale(
         DrawingContext context,
         double centerX,
@@ -378,6 +398,7 @@ public class DialGauge : GaugeBase
         return pens[bucket]!;
     }
 
+    /// <summary>Renders the tapered indicator needle rotated to the current value.</summary>
     protected virtual void DrawNeedle(
         DrawingContext context,
         double centerX,
@@ -394,6 +415,7 @@ public class DialGauge : GaugeBase
         }
     }
 
+    /// <summary>Renders the central pivot cap of the dial needle.</summary>
     protected virtual void DrawPivot(
         DrawingContext context,
         double centerX,

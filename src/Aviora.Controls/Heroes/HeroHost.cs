@@ -77,6 +77,10 @@ public class HeroHost : ContentControl
             double.NaN,
             validate: value => double.IsNaN(value) || (double.IsFinite(value) && value >= 0));
 
+    /// <summary>Defines the read-only <see cref="ActiveFlightCount"/> property.</summary>
+    public static readonly DirectProperty<HeroHost, int> ActiveFlightCountProperty =
+        AvaloniaProperty.RegisterDirect<HeroHost, int>(nameof(ActiveFlightCount), host => host.ActiveFlightCount);
+
     private readonly Dictionary<object, List<Hero>> _heroesByTag = new(EqualityComparer<object>.Default);
     private readonly Dictionary<object, DepartureRecord> _departures = new(EqualityComparer<object>.Default);
     private readonly Dictionary<object, ActiveFlight> _activeFlights = new(EqualityComparer<object>.Default);
@@ -88,6 +92,7 @@ public class HeroHost : ContentControl
     private Image? _flightDestImage;
     private bool _arrivalDispatchScheduled;
     private bool _animationFrameRequested;
+    private int _activeFlightCount;
 
     /// <summary>Occurs when a hero shuttle flight begins.</summary>
     public event EventHandler<HeroFlightEventArgs>? HeroFlightStarted;
@@ -165,7 +170,7 @@ public class HeroHost : ContentControl
     }
 
     /// <summary>Gets the number of hero shuttles currently in flight.</summary>
-    public int ActiveFlightCount => _activeFlights.Count;
+    public int ActiveFlightCount => _activeFlightCount;
 
     internal int SnapshotCaptureCount { get; private set; }
 
@@ -830,6 +835,7 @@ public class HeroHost : ContentControl
 
         departure.Dispose();
         _activeFlights[tag] = flight;
+        SetAndRaise(ActiveFlightCountProperty, ref _activeFlightCount, _activeFlights.Count);
         PseudoClasses.Set(":animating", _activeFlights.Count > 0);
 
         HeroFlightStarted?.Invoke(
@@ -1140,6 +1146,7 @@ public class HeroHost : ContentControl
             return;
         }
 
+        SetAndRaise(ActiveFlightCountProperty, ref _activeFlightCount, _activeFlights.Count);
         PseudoClasses.Set(":animating", _activeFlights.Count > 0);
         flight.StopAnimations();
         if (flight.ShuttleBorder is not null)

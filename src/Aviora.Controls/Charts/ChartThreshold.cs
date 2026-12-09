@@ -5,18 +5,6 @@ using Aviora.Core.Charts;
 namespace Aviora.Controls;
 
 /// <summary>
-/// Defines which side of a threshold represents increasing severity.
-/// </summary>
-public enum ThresholdDirection
-{
-    /// <summary>Higher values match progressively higher thresholds.</summary>
-    HigherIsMoreSevere,
-
-    /// <summary>Lower values match progressively lower thresholds.</summary>
-    LowerIsMoreSevere,
-}
-
-/// <summary>
 /// Defines a bindable value boundary, line styling, optional region band, and brush used after that boundary is crossed.
 /// </summary>
 public class ChartThreshold : StyledElement, IThresholdRule
@@ -116,7 +104,7 @@ public class ChartThreshold : StyledElement, IThresholdRule
 
     /// <summary>
     /// Gets or sets an optional upper or lower bound for the shaded band. When <see cref="double.NaN"/>,
-    /// the band extends toward the extreme side indicated by <see cref="Direction"/> or the chart's <see cref="ThresholdDirection"/>.
+    /// the band extends toward the extreme side indicated by <see cref="Direction"/> or the chart's <see cref="CartesianChart.ThresholdDirection"/>.
     /// </summary>
     public double BandEndValue
     {

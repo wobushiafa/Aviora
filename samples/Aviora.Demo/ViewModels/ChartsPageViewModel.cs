@@ -143,6 +143,14 @@ public partial class ChartsPageViewModel : DemoPageViewModel
 
     public IReadOnlyList<string> QuarterLabels { get; } = ["Q1", "Q2", "Q3", "Q4", "Q5", "Q6"];
 
+    public IReadOnlyList<double> ComboRevenueValues { get; } = [120_000, 165_000, 148_000, 210_000, 245_000, 290_000];
+
+    public IReadOnlyList<double> ComboMarginValues { get; } = [22.5, 25.0, 23.8, 28.4, 31.2, 34.0];
+
+    public Func<double, string> CurrencyAxisFormatter { get; } = value => $"${value:N0}";
+
+    public Func<double, string> PercentAxisFormatter { get; } = value => $"{value:0.#}%";
+
     public IReadOnlyList<ColumnChartSeries> MultiColumnSeries { get; } =
     [
         new ColumnChartSeries

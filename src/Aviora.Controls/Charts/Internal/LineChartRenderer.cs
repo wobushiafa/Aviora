@@ -1054,7 +1054,7 @@ internal sealed class LineChartRenderer : CartesianChartRenderer<LineChart>
             return;
         }
 
-        double tensionFactor = (1.0 / 6.0) * Math.Clamp(lineTension, 0.0, 2.0);
+        double tensionFactor = ChartCurveMath.ComputeSmoothTensionFactor(lineTension);
         for (int index = 0; index < n - 1; index++)
         {
             Point current = points[index].Position;
@@ -1104,13 +1104,19 @@ internal sealed class LineChartRenderer : CartesianChartRenderer<LineChart>
         Point following,
         double tension)
     {
-        var first = new Point(
-            current.X + ((next.X - previous.X) * tension),
-            current.Y + ((next.Y - previous.Y) * tension));
-        var second = new Point(
-            next.X - ((following.X - current.X) * tension),
-            next.Y - ((following.Y - current.Y) * tension));
-        return (first, second);
+        CubicBezierControls controls = ChartCurveMath.ComputeCatmullRomControls(
+            previous.X,
+            previous.Y,
+            current.X,
+            current.Y,
+            next.X,
+            next.Y,
+            following.X,
+            following.Y,
+            tension);
+        return (
+            new Point(controls.Control1X, controls.Control1Y),
+            new Point(controls.Control2X, controls.Control2Y));
     }
 
     internal static (Point First, Point Second)[] ComputeMonotoneBezierControls(IReadOnlyList<Point> points)
@@ -1149,7 +1155,7 @@ internal sealed class LineChartRenderer : CartesianChartRenderer<LineChart>
             d[k] = (points[k + 1].Y - points[k].Y) / h[k];
         }
 
-        FinalizeMonotoneSlopes(n, h, d, m);
+        ChartCurveMath.FinalizeMonotoneSlopes(n, h, d, m);
     }
 
     internal static void ComputeMonotoneSlopes(SKPoint[] points, double[] h, double[] d, double[] m)
@@ -1162,7 +1168,7 @@ internal sealed class LineChartRenderer : CartesianChartRenderer<LineChart>
             d[k] = (points[k + 1].Y - points[k].Y) / h[k];
         }
 
-        FinalizeMonotoneSlopes(n, h, d, m);
+        ChartCurveMath.FinalizeMonotoneSlopes(n, h, d, m);
     }
 
     private static void ComputeMonotoneSlopes(IReadOnlyList<LinePoint> points, double[] h, double[] d, double[] m)
@@ -1177,48 +1183,7 @@ internal sealed class LineChartRenderer : CartesianChartRenderer<LineChart>
             d[k] = (p1.Y - p0.Y) / h[k];
         }
 
-        FinalizeMonotoneSlopes(n, h, d, m);
-    }
-
-    private static void FinalizeMonotoneSlopes(int n, double[] h, double[] d, double[] m)
-    {
-        int segmentCount = n - 1;
-        m[0] = d[0];
-        m[n - 1] = d[segmentCount - 1];
-
-        for (int k = 1; k < n - 1; k++)
-        {
-            if (d[k - 1] * d[k] <= 0)
-            {
-                m[k] = 0;
-            }
-            else
-            {
-                double w1 = (2 * h[k]) + h[k - 1];
-                double w2 = h[k] + (2 * h[k - 1]);
-                m[k] = (w1 + w2) / ((w1 / d[k - 1]) + (w2 / d[k]));
-            }
-        }
-
-        for (int k = 0; k < segmentCount; k++)
-        {
-            if (Math.Abs(d[k]) <= 1e-12)
-            {
-                m[k] = 0;
-                m[k + 1] = 0;
-                continue;
-            }
-
-            double alpha = m[k] / d[k];
-            double beta = m[k + 1] / d[k];
-            double mag = (alpha * alpha) + (beta * beta);
-            if (mag > 9.0)
-            {
-                double tau = 3.0 / Math.Sqrt(mag);
-                m[k] = tau * alpha * d[k];
-                m[k + 1] = tau * beta * d[k];
-            }
-        }
+        ChartCurveMath.FinalizeMonotoneSlopes(n, h, d, m);
     }
 
     private SkiaLineBatchSnapshot GetOrCreateSkiaSnapshot(

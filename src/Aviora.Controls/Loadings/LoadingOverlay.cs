@@ -89,10 +89,6 @@ public class LoadingOverlay : ContentControl, ILoadingHost
             TimeSpan.FromMilliseconds(900),
             validate: value => value > TimeSpan.Zero);
 
-    /// <summary>Provides compatibility for the former <c>AnimationDuration</c> styled property.</summary>
-    [Obsolete("Use IndicatorAnimationDurationProperty instead.")]
-    public static readonly StyledProperty<TimeSpan> AnimationDurationProperty = IndicatorAnimationDurationProperty;
-
     /// <summary>Defines the <see cref="IsAnimationEnabled"/> property.</summary>
     public static readonly StyledProperty<bool> IsAnimationEnabledProperty =
         AvaloniaProperty.Register<LoadingOverlay, bool>(nameof(IsAnimationEnabled), true);
@@ -219,14 +215,6 @@ public class LoadingOverlay : ContentControl, ILoadingHost
     {
         get => GetValue(IndicatorAnimationDurationProperty);
         set => SetValue(IndicatorAnimationDurationProperty, value);
-    }
-
-    /// <summary>Gets or sets the time required for one indicator animation cycle.</summary>
-    [Obsolete("Use IndicatorAnimationDuration instead.")]
-    public TimeSpan AnimationDuration
-    {
-        get => IndicatorAnimationDuration;
-        set => IndicatorAnimationDuration = value;
     }
 
     /// <summary>Gets or sets whether overlay fade transitions are enabled.</summary>
