@@ -52,26 +52,56 @@ public partial class MainWindow : Window
             drawer.SurfacePadding = new Thickness(24);
         }
 
-        if (AppHost.HeroHost is { } heroHost && DataContext is MainWindowViewModel vm)
+        if (DataContext is MainWindowViewModel vm)
         {
-            heroHost.Duration = vm.HeroPage.FlightDuration;
-            heroHost.FlightMode = vm.HeroPage.SelectedFlightMode;
-            heroHost.IsAnimationEnabled = vm.HeroPage.IsAnimationEnabled;
-            vm.HeroPage.PropertyChanged += (_, args) =>
+            if (AppHost.HeroHost is { } heroHost)
             {
-                if (args.PropertyName == nameof(HeroPageViewModel.FlightDuration))
+                heroHost.Duration = vm.HeroPage.FlightDuration;
+                heroHost.FlightMode = vm.HeroPage.SelectedFlightMode;
+                heroHost.IsAnimationEnabled = vm.HeroPage.IsAnimationEnabled;
+                vm.HeroPage.PropertyChanged += (_, args) =>
                 {
-                    heroHost.Duration = vm.HeroPage.FlightDuration;
-                }
-                else if (args.PropertyName == nameof(HeroPageViewModel.SelectedFlightMode))
+                    if (args.PropertyName == nameof(HeroPageViewModel.FlightDuration))
+                    {
+                        heroHost.Duration = vm.HeroPage.FlightDuration;
+                    }
+                    else if (args.PropertyName == nameof(HeroPageViewModel.SelectedFlightMode))
+                    {
+                        heroHost.FlightMode = vm.HeroPage.SelectedFlightMode;
+                    }
+                    else if (args.PropertyName == nameof(HeroPageViewModel.IsAnimationEnabled))
+                    {
+                        heroHost.IsAnimationEnabled = vm.HeroPage.IsAnimationEnabled;
+                    }
+                };
+            }
+
+            if (AppHost.ToastHost is { } toastHost)
+            {
+                void SyncToastHost()
                 {
-                    heroHost.FlightMode = vm.HeroPage.SelectedFlightMode;
+                    toastHost.StackLayoutMode = vm.ToastPage.SelectedStackLayoutMode;
+                    toastHost.MaxStackedVisible = vm.ToastPage.MaxStackedVisible;
+                    toastHost.StackPeekOffset = vm.ToastPage.StackPeekOffset;
+                    toastHost.StackScaleStep = vm.ToastPage.StackScaleStep;
+                    toastHost.StackTiltAngle = vm.ToastPage.StackTiltAngle;
+                    toastHost.ExpandStackOnPointerOver = vm.ToastPage.ExpandStackOnPointerOver;
                 }
-                else if (args.PropertyName == nameof(HeroPageViewModel.IsAnimationEnabled))
+
+                SyncToastHost();
+                vm.ToastPage.PropertyChanged += (_, args) =>
                 {
-                    heroHost.IsAnimationEnabled = vm.HeroPage.IsAnimationEnabled;
-                }
-            };
+                    if (args.PropertyName is nameof(ToastPageViewModel.SelectedStackLayoutMode)
+                        or nameof(ToastPageViewModel.MaxStackedVisible)
+                        or nameof(ToastPageViewModel.StackPeekOffset)
+                        or nameof(ToastPageViewModel.StackScaleStep)
+                        or nameof(ToastPageViewModel.StackTiltAngle)
+                        or nameof(ToastPageViewModel.ExpandStackOnPointerOver))
+                    {
+                        SyncToastHost();
+                    }
+                };
+            }
         }
     }
 }

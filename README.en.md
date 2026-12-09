@@ -23,7 +23,7 @@ Aviora is a modern, cross-platform open-source control library for [Avalonia](ht
 - `LoadingOverlay`: global loading mask with asynchronous scopes, `CancellationToken`, content factories, per-request overrides, fade transitions, and focus trapping.
 - `Drawer`: multiple placements, overlay/push modes, pluggable `IOverlayTransition`, GPU compositor animations, and service options.
 - `Dialog`: modal custom content with asynchronous results, single-layer navigation and stacking, pluggable `IOverlayTransition`, focus trapping, and configurable alignment/scale.
-- `ToastHost`: global notifications with single shared deadline timer, configurable stack ordering, O(N) FLIP reflow, GPU compositor animations, and custom container factories.
+- `ToastHost`: global notifications with single shared deadline timer, configurable stack ordering, 3D perspective card stacking with hover-to-expand, O(N) FLIP reflow, GPU compositor animations, and custom container factories.
 - `HeroHost` / `Hero` / `HeroOverlay` / `HeroTransitionControl`: tag-indexed shared-element transitions with linear/arc flights, overshoot easing support, custom shuttle templates, and fullscreen overlays.
 - [`SmoothScrollAssist`](docs/smooth-scroll.md): universal attached properties with container-level inherited options, exponential damping and duration/easing curves, built-in presets, vertical/horizontal axes, trackpad pass-through, and automatic yielding to interactive child controls.
 
@@ -319,8 +319,14 @@ Place `ToastHost` at the outermost window layer and connect the global service. 
 <aviora:ToastHost x:Name="ToastHost"
                   Placement="TopRight"
                   MaxVisible="0"
+                  StackLayoutMode="Stacked"
+                  MaxStackedVisible="3"
+                  StackPeekOffset="12"
+                  StackScaleStep="0.05"
+                  StackTiltAngle="4"
+                  ExpandStackOnPointerOver="True"
                   IsClickDismissEnabled="True"
-                  AnimationDuration="0:0:0.22"
+                  EntryAnimationDuration="0:0:0.22"
                   ExitAnimationDuration="0:0:0.15">
   <!-- Pages, Drawer, Dialog, and LoadingOverlay -->
 </aviora:ToastHost>
@@ -351,7 +357,7 @@ IToastSession session = toastService.Show(new ToastRequest("The file was moved t
 ToastDismissReason reason = await session.Completion;
 ```
 
-Set `ToastTemplate` to replace the notification content or `ToastTheme` to replace the complete ControlTheme. Clicking non-interactive toast content dismisses it by default; the action and close buttons retain their own behavior, and complex custom content can opt out with `IsClickDismissEnabled="False"`. Custom themes can target the `:information`, `:success`, `:warning`, `:error`, `:dismissible`, `:actionable`, and `:untitled` pseudoclasses. `AnimationDuration` controls entry timing, `ExitAnimationDuration` makes exit faster, and `ReflowAnimationDuration` controls the smooth repositioning of remaining notifications when a notification enters or leaves the stack; bind `IsAnimationEnabled` to the application's reduced-motion preference to disable translation and fading.
+Set `ToastTemplate` to replace the notification content or `ToastTheme` to replace the complete ControlTheme. Clicking non-interactive toast content dismisses it by default; the action and close buttons retain their own behavior, and complex custom content can opt out with `IsClickDismissEnabled="False"`. Set `StackLayoutMode="Stacked"` to enable the 3D stacked card deck mode: notifications in each placement region compact with depth-based scaling, 3D X-axis perspective tilt, and layered peek offsets (customizable via `MaxStackedVisible`, `StackPeekOffset`, `StackScaleStep`, `StackOpacityStep`, `StackTiltAngle`, `StackExpandDuration`, `StackExpandEasing`, and `StackCollapseDelay`), automatically expand per placement when hovered (coordinating with `PauseOnPointerOver`), collapse after a grace delay on pointer exit, and also support programmatic two-way control via `IsStackExpanded`. Custom themes can target `:information`, `:success`, `:warning`, `:error`, `:dismissible`, `:actionable`, `:untitled`, `:stacked`, `:stack-front`, `:stack-hidden` on `Toast` and `:stack-expanded` on `ToastHost`. `EntryAnimationDuration` controls entry timing, `ExitAnimationDuration` makes exit faster, and `ReflowAnimationDuration` controls the smooth repositioning of remaining notifications when a notification enters or leaves the stack; bind `IsAnimationEnabled` to the application's reduced-motion preference to disable translation and fading.
 
 ## Build from source
 

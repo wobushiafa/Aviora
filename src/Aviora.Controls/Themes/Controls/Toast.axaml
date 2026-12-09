@@ -24,7 +24,7 @@
                 BoxShadow="{TemplateBinding BoxShadow}"
                 CornerRadius="{TemplateBinding CornerRadius}"
                 Padding="{TemplateBinding Padding}">
-          <Grid ColumnDefinitions="4,*,Auto" ColumnSpacing="12">
+          <Grid Name="PART_ContentLayout" ColumnDefinitions="4,*,Auto" ColumnSpacing="12">
             <Border Name="PART_SeverityIndicator"
                     Background="{DynamicResource AvioraInfoBrush}"
                     CornerRadius="2" />
@@ -37,6 +37,7 @@
                          TextWrapping="Wrap" />
               <ContentPresenter Content="{TemplateBinding Content}"
                                 ContentTemplate="{TemplateBinding ContentTemplate}"
+                                TextWrapping="Wrap"
                                 HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
                                 VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
               <Button Name="PART_Action"
@@ -88,6 +89,17 @@
     <Style Selector="^:dismissible /template/ #PART_Close" x:SetterTargetType="Button">
       <Setter Property="IsVisible" Value="True" />
     </Style>
+    <Style Selector="^ /template/ #PART_ContentLayout" x:SetterTargetType="Grid">
+      <Setter Property="Opacity" Value="1" />
+      <Setter Property="Transitions">
+        <Transitions>
+          <DoubleTransition Property="Opacity" Duration="0:0:0.18" />
+        </Transitions>
+      </Setter>
+    </Style>
+    <Style Selector="^:stacked:not(:stack-front) /template/ #PART_ContentLayout" x:SetterTargetType="Grid">
+      <Setter Property="Opacity" Value="0" />
+    </Style>
   </ControlTheme>
 
   <ControlTheme x:Key="{x:Type controls:ToastHost}"
@@ -102,30 +114,30 @@
                             HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
                             VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}" />
 
-          <StackPanel Name="PART_TopLeftToasts"
-                      Margin="{TemplateBinding ToastMargin}"
-                      HorizontalAlignment="Left"
-                      VerticalAlignment="Top" />
-          <StackPanel Name="PART_TopCenterToasts"
-                      Margin="{TemplateBinding ToastMargin}"
-                      HorizontalAlignment="Center"
-                      VerticalAlignment="Top" />
-          <StackPanel Name="PART_TopRightToasts"
-                      Margin="{TemplateBinding ToastMargin}"
-                      HorizontalAlignment="Right"
-                      VerticalAlignment="Top" />
-          <StackPanel Name="PART_BottomLeftToasts"
-                      Margin="{TemplateBinding ToastMargin}"
-                      HorizontalAlignment="Left"
-                      VerticalAlignment="Bottom" />
-          <StackPanel Name="PART_BottomCenterToasts"
-                      Margin="{TemplateBinding ToastMargin}"
-                      HorizontalAlignment="Center"
-                      VerticalAlignment="Bottom" />
-          <StackPanel Name="PART_BottomRightToasts"
-                      Margin="{TemplateBinding ToastMargin}"
-                      HorizontalAlignment="Right"
-                      VerticalAlignment="Bottom" />
+          <controls:ToastStackPanel Name="PART_TopLeftToasts"
+                                    Margin="{TemplateBinding ToastMargin}"
+                                    HorizontalAlignment="Left"
+                                    VerticalAlignment="Top" />
+          <controls:ToastStackPanel Name="PART_TopCenterToasts"
+                                    Margin="{TemplateBinding ToastMargin}"
+                                    HorizontalAlignment="Center"
+                                    VerticalAlignment="Top" />
+          <controls:ToastStackPanel Name="PART_TopRightToasts"
+                                    Margin="{TemplateBinding ToastMargin}"
+                                    HorizontalAlignment="Right"
+                                    VerticalAlignment="Top" />
+          <controls:ToastStackPanel Name="PART_BottomLeftToasts"
+                                    Margin="{TemplateBinding ToastMargin}"
+                                    HorizontalAlignment="Left"
+                                    VerticalAlignment="Bottom" />
+          <controls:ToastStackPanel Name="PART_BottomCenterToasts"
+                                    Margin="{TemplateBinding ToastMargin}"
+                                    HorizontalAlignment="Center"
+                                    VerticalAlignment="Bottom" />
+          <controls:ToastStackPanel Name="PART_BottomRightToasts"
+                                    Margin="{TemplateBinding ToastMargin}"
+                                    HorizontalAlignment="Right"
+                                    VerticalAlignment="Bottom" />
         </Panel>
       </ControlTemplate>
     </Setter>

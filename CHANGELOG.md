@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Added 3D stacked card deck mode (`ToastStackLayoutMode.Stacked`, `ToastStackPanel`) on `ToastHost` with per-placement hover-to-expand and grace-delayed collapse, customizable `MaxStackedVisible`, `StackPeekOffset`, `StackScaleStep`, `StackOpacityStep`, `StackTiltAngle`, `StackExpandDuration`, `StackExpandEasing`, `StackCollapseDelay`, `ExpandStackOnPointerOver`, and two-way `IsStackExpanded`, plus `:stacked`/`:stack-front`/`:stack-hidden` (`Toast`) and `:stack-expanded` (`ToastHost`) pseudo-classes, uniform-width deck alignment, overhang clipping for variable-height cards, and wrapped plain-string toast content.
+
 ## [0.8.0] - 2026-12-09
 
 ### Added

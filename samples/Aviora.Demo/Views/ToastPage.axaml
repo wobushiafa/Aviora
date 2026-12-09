@@ -12,14 +12,19 @@
   <Grid RowDefinitions="Auto,*" RowSpacing="20">
     <StackPanel Spacing="4">
       <TextBlock FontSize="24" FontWeight="SemiBold" Text="Toast" />
-      <TextBlock Opacity="0.65" Text="Global, concurrent notifications through IToastService" />
+      <TextBlock Opacity="0.65" Text="Global notifications with 3D stacked deck and hover-to-expand via IToastService" />
     </StackPanel>
 
     <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
       <StackPanel Margin="0,0,4,24" Spacing="18">
         <controls:AvioraCard>
-          <Grid RowDefinitions="Auto,Auto,Auto" RowSpacing="14">
-            <TextBlock FontSize="18" FontWeight="SemiBold" Text="Notification type" />
+          <Grid RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="14">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+              <TextBlock VerticalAlignment="Center" FontSize="18" FontWeight="SemiBold" Text="Notification type" />
+              <Button Grid.Column="1"
+                      Command="{Binding ShowStackedBurstCommand}"
+                      Content="Show 4 stacked toasts" />
+            </Grid>
             <Grid Grid.Row="1" ColumnDefinitions="*,*,*,*" ColumnSpacing="10">
               <Button HorizontalContentAlignment="Center"
                       Command="{Binding ShowInformationCommand}"
@@ -37,7 +42,20 @@
                       Command="{Binding ShowErrorCommand}"
                       Content="Error" />
             </Grid>
-            <Border Grid.Row="2"
+            <Grid Grid.Row="2" ColumnDefinitions="*,*,*" ColumnSpacing="10">
+              <Button HorizontalContentAlignment="Center"
+                      Command="{Binding ShowActionCommand}"
+                      Content="Show action toast" />
+              <Button Grid.Column="1"
+                      HorizontalContentAlignment="Center"
+                      Command="{Binding DismissLastCommand}"
+                      Content="Dismiss last" />
+              <Button Grid.Column="2"
+                      HorizontalContentAlignment="Center"
+                      Command="{Binding ClearAllCommand}"
+                      Content="Clear all" />
+            </Grid>
+            <Border Grid.Row="3"
                     Padding="12,9"
                     Background="{DynamicResource SystemControlBackgroundChromeMediumLowBrush}"
                     CornerRadius="4">
@@ -47,25 +65,68 @@
         </controls:AvioraCard>
 
         <controls:AvioraCard>
-          <Grid ColumnDefinitions="*,*" ColumnSpacing="24">
-            <StackPanel Spacing="10">
-              <TextBlock FontSize="18" FontWeight="SemiBold" Text="Placement" />
-              <ComboBox ItemsSource="{Binding Placements}"
-                        SelectedItem="{Binding SelectedPlacement}" />
-              <ToggleSwitch Content="Persistent notification"
-                            IsChecked="{Binding IsPersistent}" />
+          <StackPanel Spacing="16">
+            <StackPanel Spacing="3">
+              <TextBlock FontSize="18" FontWeight="SemiBold" Text="3D Stack &amp; Hover Expand" />
+              <TextBlock Opacity="0.65"
+                         TextWrapping="Wrap"
+                         Text="Switch between compact 3D deck (hover to unfold) and expanded list, and tune depth geometry in real time." />
             </StackPanel>
 
-            <StackPanel Grid.Column="1" Spacing="10">
-              <TextBlock FontSize="18" FontWeight="SemiBold" Text="Interaction" />
-              <Button HorizontalContentAlignment="Center"
-                      Command="{Binding ShowActionCommand}"
-                      Content="Show action toast" />
-              <Button HorizontalContentAlignment="Center"
-                      Command="{Binding DismissLastCommand}"
-                      Content="Dismiss last toast" />
-            </StackPanel>
-          </Grid>
+            <Grid ColumnDefinitions="*,*" ColumnSpacing="24">
+              <StackPanel Spacing="12">
+                <StackPanel Spacing="6">
+                  <TextBlock Text="Layout mode" />
+                  <ComboBox ItemsSource="{Binding StackLayoutModes}"
+                            SelectedItem="{Binding SelectedStackLayoutMode}" />
+                </StackPanel>
+                <StackPanel Spacing="6">
+                  <TextBlock Text="Placement" />
+                  <ComboBox ItemsSource="{Binding Placements}"
+                            SelectedItem="{Binding SelectedPlacement}" />
+                </StackPanel>
+                <ToggleSwitch Content="Expand stack on pointer hover"
+                              IsChecked="{Binding ExpandStackOnPointerOver}" />
+                <ToggleSwitch Content="Persistent notifications"
+                              IsChecked="{Binding IsPersistent}" />
+              </StackPanel>
+
+              <StackPanel Grid.Column="1" Spacing="12">
+                <StackPanel Spacing="4">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock Text="Visible stack layers" />
+                    <TextBlock Grid.Column="1" Opacity="0.65" Text="{Binding MaxStackedVisible}" />
+                  </Grid>
+                  <Slider Minimum="1" Maximum="5" TickFrequency="1" IsSnapToTickEnabled="True"
+                          Value="{Binding MaxStackedVisible}" />
+                </StackPanel>
+
+                <StackPanel Spacing="4">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock Text="Peek offset" />
+                    <TextBlock Grid.Column="1" Opacity="0.65" Text="{Binding StackPeekOffset, StringFormat={}{0:0} px}" />
+                  </Grid>
+                  <Slider Minimum="4" Maximum="28" Value="{Binding StackPeekOffset}" />
+                </StackPanel>
+
+                <StackPanel Spacing="4">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock Text="Scale step" />
+                    <TextBlock Grid.Column="1" Opacity="0.65" Text="{Binding StackScaleStep, StringFormat={}{0:0.00}}" />
+                  </Grid>
+                  <Slider Minimum="0" Maximum="0.14" Value="{Binding StackScaleStep}" />
+                </StackPanel>
+
+                <StackPanel Spacing="4">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock Text="3D tilt angle" />
+                    <TextBlock Grid.Column="1" Opacity="0.65" Text="{Binding StackTiltAngle, StringFormat={}{0:0.0}°}" />
+                  </Grid>
+                  <Slider Minimum="-12" Maximum="16" Value="{Binding StackTiltAngle}" />
+                </StackPanel>
+              </StackPanel>
+            </Grid>
+          </StackPanel>
         </controls:AvioraCard>
       </StackPanel>
     </ScrollViewer>

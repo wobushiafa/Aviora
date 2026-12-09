@@ -383,7 +383,7 @@ public class ToastTests
             host.ToastOpened += (_, args) =>
             {
                 var openedGroup = Assert.IsType<TransformGroup>(args.Toast.RenderTransform);
-                var openedTransform = Assert.IsType<TranslateTransform>(openedGroup.Children[1]);
+                var openedTransform = openedGroup.Children.OfType<TranslateTransform>().Last();
                 opacityOnOpen = args.Toast.Opacity;
                 offsetXOnOpen = openedTransform.X;
                 controlTransitionsOnOpen = args.Toast.Transitions;
@@ -406,7 +406,7 @@ public class ToastTests
 
             Toast toast = Assert.Single(host.ActiveToasts);
             var group = Assert.IsType<TransformGroup>(toast.RenderTransform);
-            var entryTransform = Assert.IsType<TranslateTransform>(group.Children[1]);
+            var entryTransform = group.Children.OfType<TranslateTransform>().Last();
 
             Assert.Equal(0, opacityOnOpen);
             Assert.Equal(16, offsetXOnOpen);
@@ -500,7 +500,7 @@ public class ToastTests
 
             Toast first = Assert.Single(host.ActiveToasts);
             var firstGroup = Assert.IsType<TransformGroup>(first.RenderTransform);
-            var reflowTransform = Assert.IsType<TranslateTransform>(firstGroup.Children[0]);
+            var reflowTransform = firstGroup.Children.OfType<TranslateTransform>().First();
 
             double? reflowYOnInsert = null;
             Avalonia.Animation.Transitions? reflowTransitionsOnInsert = null;
@@ -922,6 +922,333 @@ public class ToastTests
         {
             window.Close();
         }
+    }
+
+    [AvaloniaFact]
+    public async Task Stacked_mode_arranges_3D_deck_with_uniform_width_depth_transforms_opacity_zindex_and_overhang_clip()
+    {
+        var service = new ToastService();
+        var host = CreateHost(service);
+        host.StackLayoutMode = ToastStackLayoutMode.Stacked;
+        host.MaxStackedVisible = 3;
+        host.StackPeekOffset = 12;
+        host.StackScaleStep = 0.05;
+        host.StackOpacityStep = 0.15;
+        host.StackTiltAngle = 4.0;
+        var window = new Window { Width = 900, Height = 560, Content = host };
+
+        try
+        {
+            window.Show();
+            await FlushDispatcherAsync();
+
+            service.Show(new ToastRequest("Oldest hidden layer") { Title = "Archived", Placement = ToastPlacement.TopRight });
+            service.Show(new ToastRequest("Cached artifacts.") { Title = "Build", Placement = ToastPlacement.TopRight });
+            service.Show(new ToastRequest("This is a much taller multi-line warning notification body that wraps across multiple lines inside the card to verify overhang clipping in collapsed 3D deck mode.") { Title = "Memory", Placement = ToastPlacement.TopRight });
+            service.Show(new ToastRequest("Done.") { Title = "Ready", Placement = ToastPlacement.TopRight });
+
+            service.Show(new ToastRequest("Oldest bottom") { Title = "Archived", Placement = ToastPlacement.BottomRight });
+            service.Show(new ToastRequest("Connected.") { Title = "Telemetry", Placement = ToastPlacement.BottomRight });
+            service.Show(new ToastRequest("Another taller multi-line warning message that exceeds the front toast height so bottom overhang clipping is exercised cleanly.") { Title = "Pressure", Placement = ToastPlacement.BottomRight });
+            service.Show(new ToastRequest("All passed.") { Title = "Verified", Placement = ToastPlacement.BottomRight });
+
+            await FlushDispatcherAsync();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            Dispatcher.UIThread.RunJobs();
+
+            // Template parts still satisfy StackPanel compatibility while using ToastStackPanel.
+            StackPanel topRight = host.GetVisualDescendants().OfType<StackPanel>().Single(p => p.Name == ToastHost.TopRightPartName);
+            StackPanel bottomRight = host.GetVisualDescendants().OfType<StackPanel>().Single(p => p.Name == ToastHost.BottomRightPartName);
+            Assert.IsType<ToastStackPanel>(topRight);
+            Assert.IsType<ToastStackPanel>(bottomRight);
+            Assert.Equal(4, topRight.Children.Count);
+            Assert.Equal(4, bottomRight.Children.Count);
+
+            Toast trFront = Assert.IsType<Toast>(topRight.Children[0]);
+            Toast trMid = Assert.IsType<Toast>(topRight.Children[1]);
+            Toast trBack = Assert.IsType<Toast>(topRight.Children[2]);
+            Toast trHidden = Assert.IsType<Toast>(topRight.Children[3]);
+
+            // Uniform widths across the stacked deck + wrapped multi-line height on taller card.
+            Assert.Equal(trFront.Bounds.Width, trMid.Bounds.Width, precision: 1);
+            Assert.Equal(trFront.Bounds.Width, trBack.Bounds.Width, precision: 1);
+            Assert.True(trMid.Bounds.Height > trFront.Bounds.Height + 10);
+
+            // Collapsed panel height = front card + (MaxStackedVisible - 1) * StackPeekOffset.
+            Assert.Equal(trFront.Bounds.Height + 24, topRight.Bounds.Height, precision: 1);
+
+            // Front card visuals & pseudo-classes.
+            Assert.Equal(4, trFront.ZIndex);
+            Assert.Equal(1.0, trFront.Opacity, precision: 3);
+            Assert.True(trFront.IsHitTestVisible);
+            Assert.Null(trFront.Clip);
+            Assert.Contains(":stacked", trFront.Classes);
+            Assert.Contains(":stack-front", trFront.Classes);
+            Assert.DoesNotContain(":stack-hidden", trFront.Classes);
+            AssertStackTransform(trFront, expectedScale: 1.0, expectedAngleX: 0.0);
+
+            // Layer 2 (depth = 1, taller card gets overhang clip).
+            Assert.Equal(3, trMid.ZIndex);
+            Assert.Equal(0.85, trMid.Opacity, precision: 3);
+            Assert.False(trMid.IsHitTestVisible);
+            Assert.NotNull(trMid.Clip);
+            Assert.Contains(":stacked", trMid.Classes);
+            Assert.DoesNotContain(":stack-front", trMid.Classes);
+            Assert.DoesNotContain(":stack-hidden", trMid.Classes);
+            AssertStackTransform(trMid, expectedScale: 0.95, expectedAngleX: 4.0);
+
+            // Layer 3 (depth = 2).
+            Assert.Equal(2, trBack.ZIndex);
+            Assert.Equal(0.70, trBack.Opacity, precision: 3);
+            Assert.False(trBack.IsHitTestVisible);
+            AssertStackTransform(trBack, expectedScale: 0.90, expectedAngleX: 8.0);
+
+            // Layer 4 (depth = 3 >= MaxStackedVisible -> hidden).
+            Assert.Equal(1, trHidden.ZIndex);
+            Assert.Equal(0.0, trHidden.Opacity, precision: 3);
+            Assert.False(trHidden.IsHitTestVisible);
+            Assert.Contains(":stack-hidden", trHidden.Classes);
+
+            // BottomRight mirrors tilt sign and clips bottom overhang cleanly.
+            Toast brFront = Assert.IsType<Toast>(bottomRight.Children[0]);
+            Toast brMid = Assert.IsType<Toast>(bottomRight.Children[1]);
+            Toast brBack = Assert.IsType<Toast>(bottomRight.Children[2]);
+            Assert.Equal(brFront.Bounds.Width, brMid.Bounds.Width, precision: 1);
+            Assert.True(brMid.Bounds.Height > brFront.Bounds.Height + 10);
+            Assert.Equal(brFront.Bounds.Height + 24, bottomRight.Bounds.Height, precision: 1);
+            Assert.Null(brFront.Clip);
+            Assert.NotNull(brMid.Clip);
+            AssertStackTransform(brMid, expectedScale: 0.95, expectedAngleX: -4.0);
+            AssertStackTransform(brBack, expectedScale: 0.90, expectedAngleX: -8.0);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Hovering_stacked_placement_expands_only_hovered_region_and_collapses_after_delay()
+    {
+        var service = new ToastService();
+        var host = CreateHost(service);
+        host.StackLayoutMode = ToastStackLayoutMode.Stacked;
+        host.MaxStackedVisible = 3;
+        host.StackCollapseDelay = TimeSpan.FromMilliseconds(120);
+        var window = new Window { Width = 900, Height = 560, Content = host };
+
+        try
+        {
+            window.Show();
+            await FlushDispatcherAsync();
+
+            for (int i = 1; i <= 4; i++)
+            {
+                service.Show(new ToastRequest($"Bottom #{i}") { Title = $"B{i}", Placement = ToastPlacement.BottomRight });
+            }
+
+            for (int i = 1; i <= 3; i++)
+            {
+                service.Show(new ToastRequest($"Top #{i}") { Title = $"T{i}", Placement = ToastPlacement.TopRight });
+            }
+
+            await FlushDispatcherAsync();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            Dispatcher.UIThread.RunJobs();
+
+            ToastStackPanel bottomRight = host.GetVisualDescendants().OfType<ToastStackPanel>().Single(p => p.Name == ToastHost.BottomRightPartName);
+            ToastStackPanel topRight = host.GetVisualDescendants().OfType<ToastStackPanel>().Single(p => p.Name == ToastHost.TopRightPartName);
+            double collapsedBottomHeight = bottomRight.Bounds.Height;
+            Assert.False(host.IsStackExpanded);
+            Assert.DoesNotContain(":stack-expanded", host.Classes);
+
+            Point brCenter = bottomRight.TranslatePoint(new Point(bottomRight.Bounds.Width * 0.5, bottomRight.Bounds.Height * 0.5), window)!.Value;
+            window.MouseMove(brCenter, RawInputModifiers.None);
+            await FlushDispatcherAsync();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            Dispatcher.UIThread.RunJobs();
+
+            // BottomRight expanded, TopRight stayed collapsed.
+            Assert.True(host.IsStackExpanded);
+            Assert.Contains(":stack-expanded", host.Classes);
+            Assert.True(bottomRight.Bounds.Height > collapsedBottomHeight + 100);
+
+            foreach (Toast brToast in bottomRight.Children.OfType<Toast>())
+            {
+                Assert.Equal(1.0, brToast.Opacity, precision: 3);
+                Assert.True(brToast.IsHitTestVisible);
+                Assert.Null(brToast.Clip);
+                Assert.DoesNotContain(":stacked", brToast.Classes);
+                Assert.DoesNotContain(":stack-hidden", brToast.Classes);
+                AssertStackTransform(brToast, expectedScale: 1.0, expectedAngleX: 0.0);
+            }
+
+            Toast trDepth1 = Assert.IsType<Toast>(topRight.Children[1]);
+            Assert.Contains(":stacked", trDepth1.Classes);
+            AssertStackTransform(trDepth1, expectedScale: 0.95, expectedAngleX: 4.0);
+
+            // Moving pointer away does NOT collapse immediately (grace delay), and re-entering cancels collapse.
+            window.MouseMove(new Point(10, 10), RawInputModifiers.None);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(host.IsStackExpanded);
+
+            await Task.Delay(40);
+            Point brExpandedCenter = bottomRight.TranslatePoint(new Point(bottomRight.Bounds.Width * 0.5, bottomRight.Bounds.Height * 0.5), window)!.Value;
+            window.MouseMove(brExpandedCenter, RawInputModifiers.None);
+            Dispatcher.UIThread.RunJobs();
+            await Task.Delay(130);
+            await FlushDispatcherAsync();
+            Assert.True(host.IsStackExpanded);
+
+            // Leaving and waiting past StackCollapseDelay collapses cleanly.
+            window.MouseMove(new Point(10, 10), RawInputModifiers.None);
+            Dispatcher.UIThread.RunJobs();
+            await Task.Delay(200);
+            await FlushDispatcherAsync();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.False(host.IsStackExpanded);
+            Assert.DoesNotContain(":stack-expanded", host.Classes);
+            Assert.Equal(collapsedBottomHeight, bottomRight.Bounds.Height, precision: 1);
+            Toast brDepth1 = Assert.IsType<Toast>(bottomRight.Children[1]);
+            Assert.Contains(":stacked", brDepth1.Classes);
+            AssertStackTransform(brDepth1, expectedScale: 0.95, expectedAngleX: -4.0);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Hovering_stacked_placement_pauses_lifetimes_in_region_and_resumes_after_collapse()
+    {
+        var service = new ToastService();
+        var host = CreateHost(service);
+        host.StackLayoutMode = ToastStackLayoutMode.Stacked;
+        host.PauseOnPointerOver = true;
+        host.StackCollapseDelay = TimeSpan.FromMilliseconds(50);
+        var window = new Window { Width = 900, Height = 560, Content = host };
+
+        try
+        {
+            window.Show();
+            await FlushDispatcherAsync();
+
+            IToastSession br1 = service.Show(new ToastRequest("BR 1") { Placement = ToastPlacement.BottomRight, Duration = TimeSpan.FromMilliseconds(120) });
+            IToastSession br2 = service.Show(new ToastRequest("BR 2") { Placement = ToastPlacement.BottomRight, Duration = TimeSpan.FromMilliseconds(140) });
+            IToastSession tr1 = service.Show(new ToastRequest("TR 1") { Placement = ToastPlacement.TopRight, Duration = TimeSpan.FromMilliseconds(80) });
+            await FlushDispatcherAsync();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            Dispatcher.UIThread.RunJobs();
+
+            ToastStackPanel bottomRight = host.GetVisualDescendants().OfType<ToastStackPanel>().Single(p => p.Name == ToastHost.BottomRightPartName);
+            Point brCenter = bottomRight.TranslatePoint(new Point(bottomRight.Bounds.Width * 0.5, bottomRight.Bounds.Height * 0.5), window)!.Value;
+            window.MouseMove(brCenter, RawInputModifiers.None);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(host.IsStackExpanded);
+
+            // TopRight toast expires normally while hovered BottomRight toasts stay paused.
+            Assert.Equal(ToastDismissReason.Timeout, await tr1.Completion.WaitAsync(TimeSpan.FromSeconds(2)));
+            await Task.Delay(120);
+            await FlushDispatcherAsync();
+            Assert.False(br1.Completion.IsCompleted);
+            Assert.False(br2.Completion.IsCompleted);
+
+            // Leaving collapses BottomRight and resumes both paused lifetimes.
+            window.MouseMove(new Point(10, 10), RawInputModifiers.None);
+            Dispatcher.UIThread.RunJobs();
+            await Task.WhenAll(br1.Completion, br2.Completion).WaitAsync(TimeSpan.FromSeconds(2));
+            await FlushDispatcherAsync();
+
+            Assert.Empty(host.ActiveToasts);
+            Assert.False(host.IsStackExpanded);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Programmatic_IsStackExpanded_runtime_mode_switch_OldestOnTop_and_disabled_hover_work()
+    {
+        var service = new ToastService();
+        var host = CreateHost(service);
+        host.StackLayoutMode = ToastStackLayoutMode.Stacked;
+        host.StackOrder = ToastStackOrder.OldestOnTop;
+        host.ExpandStackOnPointerOver = false;
+        var window = new Window { Width = 900, Height = 560, Content = host };
+
+        try
+        {
+            window.Show();
+            await FlushDispatcherAsync();
+
+            service.Show(new ToastRequest("Older") { Title = "First", Placement = ToastPlacement.BottomRight });
+            service.Show(new ToastRequest("Newer") { Title = "Second", Placement = ToastPlacement.BottomRight });
+            await FlushDispatcherAsync();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            Dispatcher.UIThread.RunJobs();
+
+            ToastStackPanel bottomRight = host.GetVisualDescendants().OfType<ToastStackPanel>().Single(p => p.Name == ToastHost.BottomRightPartName);
+            Toast older = Assert.IsType<Toast>(bottomRight.Children[0]);
+            Toast newer = Assert.IsType<Toast>(bottomRight.Children[1]);
+
+            // OldestOnTop at BottomRight places newest toast at the front (depth 0) and older toast behind (depth 1).
+            Assert.Contains(":stack-front", newer.Classes);
+            Assert.DoesNotContain(":stack-front", older.Classes);
+            Assert.Equal(2, newer.ZIndex);
+            Assert.Equal(1, older.ZIndex);
+            AssertStackTransform(newer, expectedScale: 1.0, expectedAngleX: 0.0);
+            AssertStackTransform(older, expectedScale: 0.95, expectedAngleX: -4.0);
+
+            // Hovering does not expand when ExpandStackOnPointerOver is false.
+            Point brCenter = bottomRight.TranslatePoint(new Point(bottomRight.Bounds.Width * 0.5, bottomRight.Bounds.Height * 0.5), window)!.Value;
+            window.MouseMove(brCenter, RawInputModifiers.None);
+            await FlushDispatcherAsync();
+            Assert.False(host.IsStackExpanded);
+
+            // Programmatic IsStackExpanded expands and holds open.
+            host.IsStackExpanded = true;
+            await FlushDispatcherAsync();
+            Assert.Contains(":stack-expanded", host.Classes);
+            AssertStackTransform(older, expectedScale: 1.0, expectedAngleX: 0.0);
+            Assert.True(older.IsHitTestVisible);
+
+            host.IsStackExpanded = false;
+            await FlushDispatcherAsync();
+            Assert.DoesNotContain(":stack-expanded", host.Classes);
+            AssertStackTransform(older, expectedScale: 0.95, expectedAngleX: -4.0);
+
+            // Runtime switching back to Expanded resets transforms, z-index, pseudo-classes, and alignment.
+            host.StackLayoutMode = ToastStackLayoutMode.Expanded;
+            await FlushDispatcherAsync();
+            Assert.Equal(HorizontalAlignment.Right, newer.HorizontalAlignment);
+            Assert.Equal(HorizontalAlignment.Right, older.HorizontalAlignment);
+            Assert.Equal(0, newer.ZIndex);
+            Assert.Equal(0, older.ZIndex);
+            Assert.True(older.IsHitTestVisible);
+            Assert.DoesNotContain(":stacked", newer.Classes);
+            Assert.DoesNotContain(":stack-front", newer.Classes);
+            Assert.DoesNotContain(":stacked", older.Classes);
+            AssertStackTransform(older, expectedScale: 1.0, expectedAngleX: 0.0);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    private static void AssertStackTransform(Toast toast, double expectedScale, double expectedAngleX)
+    {
+        TransformGroup group = Assert.IsType<TransformGroup>(toast.RenderTransform);
+        ScaleTransform scale = group.Children.OfType<ScaleTransform>().Single();
+        Rotate3DTransform tilt = group.Children.OfType<Rotate3DTransform>().Single();
+        Assert.Equal(expectedScale, scale.ScaleX, precision: 3);
+        Assert.Equal(expectedScale, scale.ScaleY, precision: 3);
+        Assert.Equal(expectedAngleX, tilt.AngleX, precision: 3);
     }
 
     private sealed class RecordingToastTransition : IOverlayTransition

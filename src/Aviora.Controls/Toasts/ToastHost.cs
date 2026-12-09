@@ -8,6 +8,7 @@ using Avalonia.Controls.Metadata;
 using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
+using Avalonia.Data;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -28,7 +29,7 @@ namespace Aviora.Controls;
 [TemplatePart(BottomLeftPartName, typeof(StackPanel))]
 [TemplatePart(BottomCenterPartName, typeof(StackPanel))]
 [TemplatePart(BottomRightPartName, typeof(StackPanel))]
-[PseudoClasses(":has-toasts")]
+[PseudoClasses(":has-toasts", ":stack-expanded")]
 public class ToastHost : ContentControl, IToastHost
 {
     /// <summary>The default identifier used to match service requests to a host.</summary>
@@ -120,6 +121,70 @@ public class ToastHost : ContentControl, IToastHost
     public static readonly StyledProperty<ToastStackOrder> StackOrderProperty =
         AvaloniaProperty.Register<ToastHost, ToastStackOrder>(nameof(StackOrder), ToastStackOrder.NewestOnTop);
 
+    /// <summary>Defines the <see cref="StackLayoutMode"/> property.</summary>
+    public static readonly StyledProperty<ToastStackLayoutMode> StackLayoutModeProperty =
+        AvaloniaProperty.Register<ToastHost, ToastStackLayoutMode>(nameof(StackLayoutMode), ToastStackLayoutMode.Expanded);
+
+    /// <summary>Defines the <see cref="MaxStackedVisible"/> property.</summary>
+    public static readonly StyledProperty<int> MaxStackedVisibleProperty =
+        AvaloniaProperty.Register<ToastHost, int>(nameof(MaxStackedVisible), 3, validate: value => value >= 1);
+
+    /// <summary>Defines the <see cref="StackPeekOffset"/> property.</summary>
+    public static readonly StyledProperty<double> StackPeekOffsetProperty =
+        AvaloniaProperty.Register<ToastHost, double>(
+            nameof(StackPeekOffset),
+            12.0,
+            validate: value => double.IsFinite(value) && value >= 0);
+
+    /// <summary>Defines the <see cref="StackScaleStep"/> property.</summary>
+    public static readonly StyledProperty<double> StackScaleStepProperty =
+        AvaloniaProperty.Register<ToastHost, double>(
+            nameof(StackScaleStep),
+            0.05,
+            validate: value => double.IsFinite(value) && value >= 0 && value < 0.5);
+
+    /// <summary>Defines the <see cref="StackOpacityStep"/> property.</summary>
+    public static readonly StyledProperty<double> StackOpacityStepProperty =
+        AvaloniaProperty.Register<ToastHost, double>(
+            nameof(StackOpacityStep),
+            0.15,
+            validate: value => double.IsFinite(value) && value >= 0 && value <= 1.0);
+
+    /// <summary>Defines the <see cref="StackTiltAngle"/> property.</summary>
+    public static readonly StyledProperty<double> StackTiltAngleProperty =
+        AvaloniaProperty.Register<ToastHost, double>(
+            nameof(StackTiltAngle),
+            4.0,
+            validate: value => double.IsFinite(value) && value >= -30 && value <= 30);
+
+    /// <summary>Defines the <see cref="StackExpandDuration"/> property.</summary>
+    public static readonly StyledProperty<TimeSpan> StackExpandDurationProperty =
+        AvaloniaProperty.Register<ToastHost, TimeSpan>(
+            nameof(StackExpandDuration),
+            TimeSpan.FromMilliseconds(260),
+            validate: value => value >= TimeSpan.Zero);
+
+    /// <summary>Defines the <see cref="StackExpandEasing"/> property.</summary>
+    public static readonly StyledProperty<Easing> StackExpandEasingProperty =
+        AvaloniaProperty.Register<ToastHost, Easing>(nameof(StackExpandEasing), new CubicEaseOut());
+
+    /// <summary>Defines the <see cref="StackCollapseDelay"/> property.</summary>
+    public static readonly StyledProperty<TimeSpan> StackCollapseDelayProperty =
+        AvaloniaProperty.Register<ToastHost, TimeSpan>(
+            nameof(StackCollapseDelay),
+            TimeSpan.FromMilliseconds(160),
+            validate: value => value >= TimeSpan.Zero);
+
+    /// <summary>Defines the <see cref="ExpandStackOnPointerOver"/> property.</summary>
+    public static readonly StyledProperty<bool> ExpandStackOnPointerOverProperty =
+        AvaloniaProperty.Register<ToastHost, bool>(nameof(ExpandStackOnPointerOver), true);
+
+    /// <summary>Defines the <see cref="IsStackExpanded"/> property.</summary>
+    public static readonly StyledProperty<bool> IsStackExpandedProperty =
+        AvaloniaProperty.Register<ToastHost, bool>(
+            nameof(IsStackExpanded),
+            defaultBindingMode: BindingMode.TwoWay);
+
     /// <summary>Defines the <see cref="OverlayTransition"/> property.</summary>
     public static readonly StyledProperty<IOverlayTransition?> OverlayTransitionProperty =
         AvaloniaProperty.Register<ToastHost, IOverlayTransition?>(nameof(OverlayTransition));
@@ -148,8 +213,14 @@ public class ToastHost : ContentControl, IToastHost
     public static readonly DirectProperty<ToastHost, int> ActiveCountProperty =
         AvaloniaProperty.RegisterDirect<ToastHost, int>(nameof(ActiveCount), host => host.ActiveCount);
 
+    private const double StackPerspectiveDepth = 800.0;
+
     private readonly List<ToastEntry> _activeEntries = [];
     private readonly List<ToastPresentation> _waiting = [];
+    private readonly PlacementStackState[] _placementStates =
+    [
+        new(), new(), new(), new(), new(), new(),
+    ];
     private StackPanel? _topLeft;
     private StackPanel? _topCenter;
     private StackPanel? _topRight;
@@ -160,6 +231,8 @@ public class ToastHost : ContentControl, IToastHost
     private IToastHostService? _attachedService;
     private string? _attachedHostId;
     private int _activeCount;
+    private bool _isExplicitlyExpanded;
+    private bool _isSyncingStackExpanded;
 
     static ToastHost()
     {
@@ -169,6 +242,14 @@ public class ToastHost : ContentControl, IToastHost
         ToastSpacingProperty.Changed.AddClassHandler<ToastHost>((host, _) => host.ApplyPanelSpacing());
         ToastTemplateProperty.Changed.AddClassHandler<ToastHost>((host, _) => host.UpdateActiveVisuals());
         ToastThemeProperty.Changed.AddClassHandler<ToastHost>((host, _) => host.UpdateActiveVisuals());
+        StackOrderProperty.Changed.AddClassHandler<ToastHost>((host, _) => host.OnStackConfigurationChanged(animate: false));
+        StackLayoutModeProperty.Changed.AddClassHandler<ToastHost>((host, _) => host.OnStackLayoutModeChanged());
+        MaxStackedVisibleProperty.Changed.AddClassHandler<ToastHost>((host, _) => host.OnStackConfigurationChanged(animate: true));
+        StackPeekOffsetProperty.Changed.AddClassHandler<ToastHost>((host, _) => host.OnStackConfigurationChanged(animate: true));
+        StackScaleStepProperty.Changed.AddClassHandler<ToastHost>((host, _) => host.OnStackConfigurationChanged(animate: true));
+        StackOpacityStepProperty.Changed.AddClassHandler<ToastHost>((host, _) => host.OnStackConfigurationChanged(animate: true));
+        StackTiltAngleProperty.Changed.AddClassHandler<ToastHost>((host, _) => host.OnStackConfigurationChanged(animate: true));
+        IsStackExpandedProperty.Changed.AddClassHandler<ToastHost>((host, e) => host.OnIsStackExpandedChanged(e.GetNewValue<bool>()));
     }
 
     /// <summary>Gets or sets the service whose requests this host presents.</summary>
@@ -249,6 +330,83 @@ public class ToastHost : ContentControl, IToastHost
     {
         get => GetValue(StackOrderProperty);
         set => SetValue(StackOrderProperty, value);
+    }
+
+    /// <summary>Gets or sets whether notifications display as an expanded list or a compact 3D stacked deck.</summary>
+    public ToastStackLayoutMode StackLayoutMode
+    {
+        get => GetValue(StackLayoutModeProperty);
+        set => SetValue(StackLayoutModeProperty, value);
+    }
+
+    /// <summary>Gets or sets the maximum number of visible card layers in a collapsed 3D toast deck.</summary>
+    public int MaxStackedVisible
+    {
+        get => GetValue(MaxStackedVisibleProperty);
+        set => SetValue(MaxStackedVisibleProperty, value);
+    }
+
+    /// <summary>Gets or sets the vertical peek distance in DIPs for each deeper layer in a collapsed 3D toast deck.</summary>
+    public double StackPeekOffset
+    {
+        get => GetValue(StackPeekOffsetProperty);
+        set => SetValue(StackPeekOffsetProperty, value);
+    }
+
+    /// <summary>Gets or sets the scale reduction applied per depth layer in a collapsed 3D toast deck.</summary>
+    public double StackScaleStep
+    {
+        get => GetValue(StackScaleStepProperty);
+        set => SetValue(StackScaleStepProperty, value);
+    }
+
+    /// <summary>Gets or sets the opacity reduction applied per depth layer in a collapsed 3D toast deck.</summary>
+    public double StackOpacityStep
+    {
+        get => GetValue(StackOpacityStepProperty);
+        set => SetValue(StackOpacityStepProperty, value);
+    }
+
+    /// <summary>Gets or sets the perspective X-axis tilt angle in degrees applied per depth layer in a collapsed 3D toast deck.</summary>
+    public double StackTiltAngle
+    {
+        get => GetValue(StackTiltAngleProperty);
+        set => SetValue(StackTiltAngleProperty, value);
+    }
+
+    /// <summary>Gets or sets the duration of expand, collapse, and depth-shift transitions in stacked mode.</summary>
+    public TimeSpan StackExpandDuration
+    {
+        get => GetValue(StackExpandDurationProperty);
+        set => SetValue(StackExpandDurationProperty, value);
+    }
+
+    /// <summary>Gets or sets the easing function used for expand, collapse, and depth-shift transitions in stacked mode.</summary>
+    public Easing StackExpandEasing
+    {
+        get => GetValue(StackExpandEasingProperty);
+        set => SetValue(StackExpandEasingProperty, value);
+    }
+
+    /// <summary>Gets or sets the grace delay after the pointer leaves a stacked region before the deck collapses.</summary>
+    public TimeSpan StackCollapseDelay
+    {
+        get => GetValue(StackCollapseDelayProperty);
+        set => SetValue(StackCollapseDelayProperty, value);
+    }
+
+    /// <summary>Gets or sets whether hovering over a stacked toast region automatically expands the deck.</summary>
+    public bool ExpandStackOnPointerOver
+    {
+        get => GetValue(ExpandStackOnPointerOverProperty);
+        set => SetValue(ExpandStackOnPointerOverProperty, value);
+    }
+
+    /// <summary>Gets or sets whether stacked toast decks are currently expanded.</summary>
+    public bool IsStackExpanded
+    {
+        get => GetValue(IsStackExpandedProperty);
+        set => SetValue(IsStackExpandedProperty, value);
     }
 
     /// <summary>Gets or sets an optional custom enter/exit transition strategy for toasts.</summary>
@@ -374,6 +532,7 @@ public class ToastHost : ContentControl, IToastHost
     /// <inheritdoc />
     protected override void OnApplyTemplate(TemplateAppliedEventArgs e)
     {
+        DetachPanelEventHandlers();
         ClearPanelChildren();
         base.OnApplyTemplate(e);
         _topLeft = e.NameScope.Find<StackPanel>(TopLeftPartName);
@@ -382,11 +541,18 @@ public class ToastHost : ContentControl, IToastHost
         _bottomLeft = e.NameScope.Find<StackPanel>(BottomLeftPartName);
         _bottomCenter = e.NameScope.Find<StackPanel>(BottomCenterPartName);
         _bottomRight = e.NameScope.Find<StackPanel>(BottomRightPartName);
+        AttachPanelEventHandlers();
         ApplyPanelSpacing();
+        SyncAllPanelStackConfigs();
 
         foreach (ToastEntry entry in _activeEntries)
         {
             AddToPanel(entry);
+        }
+
+        if (StackLayoutMode == ToastStackLayoutMode.Stacked)
+        {
+            ApplyAllStackedVisuals(animate: false);
         }
 
         PromoteWaiting();
@@ -413,6 +579,7 @@ public class ToastHost : ContentControl, IToastHost
         }
 
         ResetPresentations();
+        DetachPanelEventHandlers();
         DisposeLifetimeTimer();
         base.OnDetachedFromVisualTree(e);
     }
@@ -453,9 +620,12 @@ public class ToastHost : ContentControl, IToastHost
         Toast control = CreateToastContainer(presentation.Request, presentation.Content)
             ?? throw new InvalidOperationException("CreateToastContainer cannot return null.");
         control.Placement = placement;
-        if (!control.IsSet(HorizontalAlignmentProperty))
+        bool hasUserHorizontalAlignment = control.IsSet(HorizontalAlignmentProperty);
+        if (!hasUserHorizontalAlignment)
         {
-            control.HorizontalAlignment = GetToastHorizontalAlignment(placement);
+            control.HorizontalAlignment = StackLayoutMode == ToastStackLayoutMode.Stacked
+                ? HorizontalAlignment.Stretch
+                : GetToastHorizontalAlignment(placement);
         }
 
         if (actionCommand is not null)
@@ -464,6 +634,8 @@ public class ToastHost : ContentControl, IToastHost
         }
 
         IOverlayTransition? customTransition = OverlayTransition;
+        var stackScale = new ScaleTransform(1, 1);
+        var stackTilt = new Rotate3DTransform { Depth = StackPerspectiveDepth };
         var reflowTransform = new TranslateTransform();
         var transform = new TranslateTransform();
         if (customTransition is null)
@@ -471,14 +643,17 @@ public class ToastHost : ContentControl, IToastHost
             control.Opacity = 0;
             control.RenderTransform = new TransformGroup
             {
-                Children = { reflowTransform, transform },
+                Children = { stackScale, stackTilt, reflowTransform, transform },
             };
-            control.RenderTransformOrigin = RelativePoint.Center;
+            control.RenderTransformOrigin = StackLayoutMode == ToastStackLayoutMode.Stacked
+                ? GetStackTransformOrigin(placement)
+                : RelativePoint.Center;
         }
 
         TimeSpan duration = presentation.Request.Duration ?? DefaultDuration;
-        var entry = new ToastEntry(presentation, control, transform, reflowTransform, placement, duration)
+        var entry = new ToastEntry(presentation, control, transform, reflowTransform, stackScale, stackTilt, placement, duration)
         {
+            HasUserHorizontalAlignment = hasUserHorizontalAlignment,
             UsesCustomTransition = customTransition is not null,
             ActiveCustomTransition = customTransition,
         };
@@ -541,10 +716,28 @@ public class ToastHost : ContentControl, IToastHost
             entry.IsEntryPending = true;
         }
 
-        Dictionary<ToastEntry, double> previousPositions = CapturePanelPositions(placement);
+        bool isStacked = StackLayoutMode == ToastStackLayoutMode.Stacked;
+        Dictionary<ToastEntry, double>? previousPositions = isStacked
+            ? null
+            : CapturePanelPositions(placement);
+        if (isStacked)
+        {
+            PrepareStackedTransition(placement, animate: GetStackExpandDuration() > TimeSpan.Zero);
+        }
+
         _activeEntries.Add(entry);
         AddToPanel(entry);
-        AnimateReflowOnInsert(entry, previousPositions);
+        if (isStacked)
+        {
+            UpdatePanelHitTestBackground(placement);
+            ApplyInitialStackedVisualsForNewEntry(entry);
+            ApplyStackedVisuals(placement, animate: GetStackExpandDuration() > TimeSpan.Zero);
+        }
+        else
+        {
+            AnimateReflowOnInsert(entry, previousPositions!);
+        }
+
         ActiveCount = _activeEntries.Count;
         OnToastOpened(new ToastOpenedEventArgs(presentation.Id, presentation.Request, control));
 
@@ -577,6 +770,7 @@ public class ToastHost : ContentControl, IToastHost
 
         entry.IsEntryPending = false;
         TimeSpan entryDuration = GetEntryAnimationDuration();
+        float targetOpacity = (float)Math.Clamp(entry.TargetOpacity, 0.0, 1.0);
         ConfigureTransitions(entry, EntryAnimationEasing, entryDuration);
         entry.Transform.X = 0;
         entry.Transform.Y = 0;
@@ -585,8 +779,8 @@ public class ToastHost : ContentControl, IToastHost
         {
             entry.IsEntryAnimating = false;
             entry.IsCompositionOpacityActive = false;
-            OverlayCompositionAnimator.StopOpacity(entry.Control, 1.0f);
-            entry.Control.Opacity = 1;
+            OverlayCompositionAnimator.StopOpacity(entry.Control, targetOpacity);
+            entry.Control.Opacity = targetOpacity;
             StartLifetime(entry);
             return;
         }
@@ -594,20 +788,20 @@ public class ToastHost : ContentControl, IToastHost
         if (OverlayCompositionAnimator.TryAnimateOpacity(
             entry.Control,
             0.0f,
-            1.0f,
+            targetOpacity,
             entryDuration,
             EntryAnimationEasing))
         {
             entry.IsCompositionOpacityActive = true;
             entry.OpacityFrom = 0.0f;
-            entry.OpacityTo = 1.0f;
+            entry.OpacityTo = targetOpacity;
             entry.OpacityStartTimestamp = Stopwatch.GetTimestamp();
             entry.OpacityDuration = entryDuration;
             entry.OpacityEasing = EntryAnimationEasing;
         }
         else
         {
-            entry.Control.Opacity = 1;
+            entry.Control.Opacity = targetOpacity;
         }
 
         entry.IsEntryAnimating = true;
@@ -624,9 +818,10 @@ public class ToastHost : ContentControl, IToastHost
                 entry.IsEntryAnimating = false;
                 if (entry.IsActive && !entry.IsClosing && entry.IsCompositionOpacityActive)
                 {
+                    float finalOpacity = (float)Math.Clamp(entry.TargetOpacity, 0.0, 1.0);
                     entry.IsCompositionOpacityActive = false;
-                    OverlayCompositionAnimator.StopOpacity(entry.Control, 1.0f);
-                    OverlayCompositionAnimator.SetOpacityWithoutTransition(entry.Control, 1.0);
+                    OverlayCompositionAnimator.StopOpacity(entry.Control, finalOpacity);
+                    OverlayCompositionAnimator.SetOpacityWithoutTransition(entry.Control, finalOpacity);
                 }
 
                 StartLifetime(entry);
@@ -740,9 +935,26 @@ public class ToastHost : ContentControl, IToastHost
 
         double removedY = entry.Control.Bounds.Position.Y;
         double removedHeight = entry.Control.Bounds.Height;
-        Dictionary<ToastEntry, double> previousPositions = CapturePanelPositions(entry.Placement);
+        ToastPlacement placement = entry.Placement;
+        bool isStacked = StackLayoutMode == ToastStackLayoutMode.Stacked;
+        Dictionary<ToastEntry, double>? previousPositions = isStacked
+            ? null
+            : CapturePanelPositions(placement);
+        if (isStacked)
+        {
+            PrepareStackedTransition(placement, animate: GetStackExpandDuration() > TimeSpan.Zero);
+        }
+
         DetachControl(entry);
-        AnimateReflowOnRemove(previousPositions, removedY, removedHeight);
+        if (isStacked)
+        {
+            HandleStackedPlacementCountChanged(placement, animate: GetStackExpandDuration() > TimeSpan.Zero);
+        }
+        else
+        {
+            AnimateReflowOnRemove(previousPositions!, removedY, removedHeight);
+        }
+
         ActiveCount = _activeEntries.Count;
         _attachedService?.Complete(this, _attachedHostId ?? HostId, entry.Presentation.Id, reason);
         OnToastClosed(
@@ -758,7 +970,7 @@ public class ToastHost : ContentControl, IToastHost
             entry.IsEntryAnimating ||
             entry.Remaining == Timeout.InfiniteTimeSpan ||
             entry.IsLifetimeRunning ||
-            (PauseOnPointerOver && entry.Control.IsPointerOver))
+            (PauseOnPointerOver && (entry.Control.IsPointerOver || IsPlacementPausedByHover(entry.Placement))))
         {
             return;
         }
@@ -936,7 +1148,8 @@ public class ToastHost : ContentControl, IToastHost
         }
 
         ToastEntry? entry = FindEntry(sender);
-        if (entry is { IsClosing: false, IsLifetimeRunning: false })
+        if (entry is { IsClosing: false, IsLifetimeRunning: false } &&
+            !IsPlacementPausedByHover(entry.Placement))
         {
             StartLifetime(entry);
         }
@@ -1340,6 +1553,7 @@ public class ToastHost : ContentControl, IToastHost
         }
 
         _lifetimeTimer?.Stop();
+        ResetAllPlacementStackStates();
         ActiveCount = 0;
         ClearPanelChildren();
 
@@ -1381,12 +1595,18 @@ public class ToastHost : ContentControl, IToastHost
         entry.Control.DismissRequested -= OnToastDismissRequested;
         entry.Control.PointerEntered -= OnToastPointerEntered;
         entry.Control.PointerExited -= OnToastPointerExited;
+        entry.Control.Clip = null;
+        entry.Control.ZIndex = 0;
+        entry.Control.IsHitTestVisible = true;
+        entry.Control.SetStackVisualState(isStacked: false, isFront: false, isHidden: false);
         GetPanel(entry.Placement)?.Children.Remove(entry.Control);
         if (!entry.UsesCustomTransition)
         {
             entry.Control.Transitions = null;
             entry.Transform.Transitions = null;
             entry.ReflowTransform.Transitions = null;
+            entry.StackScale.Transitions = null;
+            entry.StackTilt.Transitions = null;
         }
     }
 
@@ -1395,6 +1615,819 @@ public class ToastHost : ContentControl, IToastHost
         foreach (StackPanel? panel in GetPanels())
         {
             panel?.Children.Clear();
+        }
+    }
+
+    private TimeSpan GetStackExpandDuration() =>
+        IsAnimationEnabled ? StackExpandDuration : TimeSpan.Zero;
+
+    private static bool IsBottomPlacement(ToastPlacement placement) =>
+        placement is ToastPlacement.BottomLeft or ToastPlacement.BottomCenter or ToastPlacement.BottomRight;
+
+    private static RelativePoint GetStackTransformOrigin(ToastPlacement placement) =>
+        IsBottomPlacement(placement)
+            ? new RelativePoint(0.5, 0.0, RelativeUnit.Relative)
+            : new RelativePoint(0.5, 1.0, RelativeUnit.Relative);
+
+    private static int GetPlacementIndex(ToastPlacement placement) => placement switch
+    {
+        ToastPlacement.TopLeft => 0,
+        ToastPlacement.TopCenter => 1,
+        ToastPlacement.TopRight => 2,
+        ToastPlacement.BottomLeft => 3,
+        ToastPlacement.BottomCenter => 4,
+        ToastPlacement.BottomRight => 5,
+        _ => 2,
+    };
+
+    private static ToastPlacement GetPlacementFromIndex(int index) => index switch
+    {
+        0 => ToastPlacement.TopLeft,
+        1 => ToastPlacement.TopCenter,
+        2 => ToastPlacement.TopRight,
+        3 => ToastPlacement.BottomLeft,
+        4 => ToastPlacement.BottomCenter,
+        5 => ToastPlacement.BottomRight,
+        _ => ToastPlacement.TopRight,
+    };
+
+    private ToastPlacement? TryGetPlacementForPanel(object? panel)
+    {
+        if (ReferenceEquals(panel, _topLeft)) return ToastPlacement.TopLeft;
+        if (ReferenceEquals(panel, _topCenter)) return ToastPlacement.TopCenter;
+        if (ReferenceEquals(panel, _topRight)) return ToastPlacement.TopRight;
+        if (ReferenceEquals(panel, _bottomLeft)) return ToastPlacement.BottomLeft;
+        if (ReferenceEquals(panel, _bottomCenter)) return ToastPlacement.BottomCenter;
+        if (ReferenceEquals(panel, _bottomRight)) return ToastPlacement.BottomRight;
+        return null;
+    }
+
+    private PlacementStackState GetPlacementState(ToastPlacement placement) =>
+        _placementStates[GetPlacementIndex(placement)];
+
+    private bool IsPlacementPausedByHover(ToastPlacement placement)
+    {
+        if (StackLayoutMode != ToastStackLayoutMode.Stacked || !PauseOnPointerOver)
+        {
+            return false;
+        }
+
+        PlacementStackState state = GetPlacementState(placement);
+        return state.IsPointerOver && state.IsExpanded;
+    }
+
+    private void AttachPanelEventHandlers()
+    {
+        for (int i = 0; i < 6; i++)
+        {
+            ToastPlacement placement = GetPlacementFromIndex(i);
+            StackPanel? panel = GetPanel(placement);
+            if (panel is null)
+            {
+                continue;
+            }
+
+            panel.PointerEntered += OnPanelPointerEntered;
+            panel.PointerExited += OnPanelPointerExited;
+            if (panel is ToastStackPanel stackPanel)
+            {
+                stackPanel.IsBottomAnchored = IsBottomPlacement(placement);
+                stackPanel.StackedArranged += OnStackedPanelArranged;
+            }
+        }
+    }
+
+    private void DetachPanelEventHandlers()
+    {
+        for (int i = 0; i < 6; i++)
+        {
+            _placementStates[i].DisposeCollapseTimer();
+            StackPanel? panel = GetPanel(GetPlacementFromIndex(i));
+            if (panel is null)
+            {
+                continue;
+            }
+
+            panel.PointerEntered -= OnPanelPointerEntered;
+            panel.PointerExited -= OnPanelPointerExited;
+            if (panel is ToastStackPanel stackPanel)
+            {
+                stackPanel.StackedArranged -= OnStackedPanelArranged;
+            }
+        }
+    }
+
+    private void SyncAllPanelStackConfigs()
+    {
+        bool isStacked = StackLayoutMode == ToastStackLayoutMode.Stacked;
+        for (int i = 0; i < 6; i++)
+        {
+            ToastPlacement placement = GetPlacementFromIndex(i);
+            StackPanel? panel = GetPanel(placement);
+            if (panel is ToastStackPanel stackPanel)
+            {
+                stackPanel.IsStackedLayout = isStacked;
+                stackPanel.IsBottomAnchored = IsBottomPlacement(placement);
+                stackPanel.IsExpanded = _placementStates[i].IsExpanded;
+                stackPanel.MaxStackedVisible = MaxStackedVisible;
+                stackPanel.StackPeekOffset = StackPeekOffset;
+                stackPanel.StackOrder = StackOrder;
+            }
+
+            UpdatePanelHitTestBackground(placement);
+        }
+    }
+
+    private void UpdatePanelHitTestBackground(ToastPlacement placement)
+    {
+        StackPanel? panel = GetPanel(placement);
+        if (panel is null)
+        {
+            return;
+        }
+
+        bool needsHitSurface = StackLayoutMode == ToastStackLayoutMode.Stacked && panel.Children.Count > 0;
+        panel.Background = needsHitSurface ? Brushes.Transparent : null;
+    }
+
+    private void OnStackLayoutModeChanged()
+    {
+        bool isStacked = StackLayoutMode == ToastStackLayoutMode.Stacked;
+        if (!isStacked)
+        {
+            ResetAllPlacementStackStates();
+        }
+        else if (_isExplicitlyExpanded)
+        {
+            for (int i = 0; i < 6; i++)
+            {
+                StackPanel? panel = GetPanel(GetPlacementFromIndex(i));
+                _placementStates[i].IsExpanded = panel is { Children.Count: > 0 };
+            }
+        }
+
+        SyncAllPanelStackConfigs();
+
+        for (int i = 0; i < _activeEntries.Count; i++)
+        {
+            ToastEntry entry = _activeEntries[i];
+            if (!entry.HasUserHorizontalAlignment)
+            {
+                entry.Control.HorizontalAlignment = isStacked
+                    ? HorizontalAlignment.Stretch
+                    : GetToastHorizontalAlignment(entry.Placement);
+            }
+
+            if (entry.UsesCustomTransition)
+            {
+                continue;
+            }
+
+            entry.Control.RenderTransformOrigin = isStacked
+                ? GetStackTransformOrigin(entry.Placement)
+                : RelativePoint.Center;
+            if (!isStacked)
+            {
+                ResetEntryStackVisuals(entry);
+            }
+        }
+
+        if (isStacked)
+        {
+            ApplyAllStackedVisuals(animate: GetStackExpandDuration() > TimeSpan.Zero);
+        }
+
+        SyncHostStackExpandedState();
+    }
+
+    private void OnStackConfigurationChanged(bool animate)
+    {
+        SyncAllPanelStackConfigs();
+        if (StackLayoutMode == ToastStackLayoutMode.Stacked)
+        {
+            ApplyAllStackedVisuals(animate: animate && GetStackExpandDuration() > TimeSpan.Zero);
+        }
+    }
+
+    private void OnIsStackExpandedChanged(bool expanded)
+    {
+        if (_isSyncingStackExpanded)
+        {
+            return;
+        }
+
+        _isExplicitlyExpanded = expanded;
+        PseudoClasses.Set(":stack-expanded", expanded);
+
+        if (StackLayoutMode != ToastStackLayoutMode.Stacked)
+        {
+            return;
+        }
+
+        bool animate = GetStackExpandDuration() > TimeSpan.Zero;
+        for (int i = 0; i < 6; i++)
+        {
+            ToastPlacement placement = GetPlacementFromIndex(i);
+            PlacementStackState state = _placementStates[i];
+            state.DisposeCollapseTimer();
+            StackPanel? panel = GetPanel(placement);
+            bool targetExpanded = expanded && panel is { Children.Count: > 0 };
+            if (state.IsExpanded != targetExpanded)
+            {
+                SetPlacementExpanded(placement, targetExpanded, animate, syncHostProperty: false);
+            }
+        }
+    }
+
+    private void OnPanelPointerEntered(object? sender, PointerEventArgs e)
+    {
+        if (StackLayoutMode != ToastStackLayoutMode.Stacked || !ExpandStackOnPointerOver)
+        {
+            return;
+        }
+
+        if (TryGetPlacementForPanel(sender) is not { } placement)
+        {
+            return;
+        }
+
+        StackPanel? panel = GetPanel(placement);
+        if (panel is null || panel.Children.Count == 0)
+        {
+            return;
+        }
+
+        PlacementStackState state = GetPlacementState(placement);
+        state.IsPointerOver = true;
+        state.DisposeCollapseTimer();
+
+        if (!state.IsExpanded)
+        {
+            SetPlacementExpanded(placement, expanded: true, animate: GetStackExpandDuration() > TimeSpan.Zero);
+        }
+
+        if (PauseOnPointerOver)
+        {
+            PausePlacementLifetimes(placement);
+        }
+    }
+
+    private void OnPanelPointerExited(object? sender, PointerEventArgs e)
+    {
+        if (TryGetPlacementForPanel(sender) is not { } placement)
+        {
+            return;
+        }
+
+        PlacementStackState state = GetPlacementState(placement);
+        state.IsPointerOver = false;
+
+        if (StackLayoutMode != ToastStackLayoutMode.Stacked || !ExpandStackOnPointerOver)
+        {
+            return;
+        }
+
+        if (_isExplicitlyExpanded)
+        {
+            if (PauseOnPointerOver)
+            {
+                ResumePlacementLifetimes(placement);
+            }
+
+            return;
+        }
+
+        TimeSpan delay = StackCollapseDelay;
+        if (delay <= TimeSpan.Zero)
+        {
+            CollapsePlacementAfterHover(placement);
+            return;
+        }
+
+        state.DisposeCollapseTimer();
+        IDisposable? timer = null;
+        timer = DispatcherTimer.RunOnce(
+            () =>
+            {
+                if (ReferenceEquals(state.CollapseTimer, timer))
+                {
+                    state.CollapseTimer = null;
+                }
+
+                if (!state.IsPointerOver && !_isExplicitlyExpanded)
+                {
+                    CollapsePlacementAfterHover(placement);
+                }
+            },
+            delay,
+            DispatcherPriority.Normal);
+        state.CollapseTimer = timer;
+    }
+
+    private void CollapsePlacementAfterHover(ToastPlacement placement)
+    {
+        SetPlacementExpanded(placement, expanded: false, animate: GetStackExpandDuration() > TimeSpan.Zero);
+        if (PauseOnPointerOver)
+        {
+            ResumePlacementLifetimes(placement);
+        }
+    }
+
+    private void PausePlacementLifetimes(ToastPlacement placement)
+    {
+        for (int i = 0; i < _activeEntries.Count; i++)
+        {
+            ToastEntry entry = _activeEntries[i];
+            if (entry.Placement == placement && !entry.IsClosing)
+            {
+                StopLifetime(entry, preserveRemaining: true);
+            }
+        }
+    }
+
+    private void ResumePlacementLifetimes(ToastPlacement placement)
+    {
+        for (int i = 0; i < _activeEntries.Count; i++)
+        {
+            ToastEntry entry = _activeEntries[i];
+            if (entry.Placement == placement &&
+                !entry.IsClosing &&
+                !entry.IsLifetimeRunning &&
+                !entry.Control.IsPointerOver)
+            {
+                StartLifetime(entry);
+            }
+        }
+    }
+
+    private void SetPlacementExpanded(
+        ToastPlacement placement,
+        bool expanded,
+        bool animate,
+        bool syncHostProperty = true)
+    {
+        PlacementStackState state = GetPlacementState(placement);
+        if (state.IsExpanded == expanded)
+        {
+            return;
+        }
+
+        PrepareStackedTransition(placement, animate);
+        state.IsExpanded = expanded;
+
+        if (GetPanel(placement) is ToastStackPanel stackPanel)
+        {
+            stackPanel.IsExpanded = expanded;
+        }
+
+        ApplyStackedVisuals(placement, animate);
+
+        if (syncHostProperty)
+        {
+            SyncHostStackExpandedState();
+        }
+    }
+
+    private void SyncHostStackExpandedState()
+    {
+        bool anyExpanded = false;
+        for (int i = 0; i < _placementStates.Length; i++)
+        {
+            if (_placementStates[i].IsExpanded)
+            {
+                anyExpanded = true;
+                break;
+            }
+        }
+
+        PseudoClasses.Set(":stack-expanded", anyExpanded);
+        if (IsStackExpanded != anyExpanded)
+        {
+            _isSyncingStackExpanded = true;
+            try
+            {
+                SetCurrentValue(IsStackExpandedProperty, anyExpanded);
+            }
+            finally
+            {
+                _isSyncingStackExpanded = false;
+            }
+        }
+    }
+
+    private void ResetAllPlacementStackStates()
+    {
+        for (int i = 0; i < _placementStates.Length; i++)
+        {
+            PlacementStackState state = _placementStates[i];
+            state.DisposeCollapseTimer();
+            state.IsPointerOver = false;
+            state.IsExpanded = false;
+            state.PendingFlipAnchorPositions = null;
+            state.AnimateNextArrange = false;
+
+            ToastPlacement placement = GetPlacementFromIndex(i);
+            if (GetPanel(placement) is ToastStackPanel stackPanel)
+            {
+                stackPanel.IsExpanded = false;
+                stackPanel.Background = null;
+            }
+        }
+
+        SyncHostStackExpandedState();
+    }
+
+    private void PrepareStackedTransition(ToastPlacement placement, bool animate)
+    {
+        StackPanel? panel = GetPanel(placement);
+        PlacementStackState state = GetPlacementState(placement);
+        if (panel is null || panel.Bounds.Height <= 0 || panel.Children.Count == 0)
+        {
+            state.PendingFlipAnchorPositions = null;
+            state.AnimateNextArrange = animate;
+            return;
+        }
+
+        bool isBottom = IsBottomPlacement(placement);
+        double panelHeight = panel.Bounds.Height;
+        Dictionary<ToastEntry, double> anchors = new(panel.Children.Count);
+
+        for (int i = 0; i < _activeEntries.Count; i++)
+        {
+            ToastEntry entry = _activeEntries[i];
+            if (entry.Placement != placement || entry.UsesCustomTransition || entry.IsClosing || entry.IsEntryPending)
+            {
+                continue;
+            }
+
+            if (entry.Control.Bounds.Height <= 0)
+            {
+                continue;
+            }
+
+            double reflowY = entry.ReflowTransform.Y;
+            double anchor = isBottom
+                ? (panelHeight - entry.Control.Bounds.Top) - reflowY
+                : entry.Control.Bounds.Top + reflowY;
+            anchors[entry] = anchor;
+        }
+
+        state.PendingFlipAnchorPositions = anchors;
+        state.AnimateNextArrange = animate;
+    }
+
+    private void OnStackedPanelArranged(ToastStackPanel panel, Size finalSize)
+    {
+        if (StackLayoutMode != ToastStackLayoutMode.Stacked ||
+            TryGetPlacementForPanel(panel) is not { } placement)
+        {
+            return;
+        }
+
+        PlacementStackState state = GetPlacementState(placement);
+        Dictionary<ToastEntry, double>? oldAnchors = state.PendingFlipAnchorPositions;
+        bool animate = state.AnimateNextArrange && GetStackExpandDuration() > TimeSpan.Zero;
+        state.PendingFlipAnchorPositions = null;
+        state.AnimateNextArrange = false;
+
+        bool isBottom = IsBottomPlacement(placement);
+        TimeSpan duration = animate ? StackExpandDuration : TimeSpan.Zero;
+
+        if (oldAnchors is { Count: > 0 } && animate)
+        {
+            foreach (KeyValuePair<ToastEntry, double> pair in oldAnchors)
+            {
+                ToastEntry entry = pair.Key;
+                if (!entry.IsActive || entry.IsClosing || entry.UsesCustomTransition || entry.IsEntryPending)
+                {
+                    continue;
+                }
+
+                double newAnchor = isBottom
+                    ? finalSize.Height - entry.Control.Bounds.Top
+                    : entry.Control.Bounds.Top;
+                double deltaY = isBottom
+                    ? newAnchor - pair.Value
+                    : pair.Value - newAnchor;
+
+                if (Math.Abs(deltaY) <= 0.25)
+                {
+                    continue;
+                }
+
+                entry.ReflowTransform.Transitions = null;
+                entry.ReflowTransform.Y = deltaY;
+                ConfigureStackReflowTransition(entry, duration);
+                entry.ReflowTransform.Y = 0;
+            }
+        }
+        else
+        {
+            for (int i = 0; i < _activeEntries.Count; i++)
+            {
+                ToastEntry entry = _activeEntries[i];
+                if (entry.Placement == placement && !entry.UsesCustomTransition && !entry.IsClosing)
+                {
+                    entry.ReflowTransform.Transitions = null;
+                    entry.ReflowTransform.Y = 0;
+                }
+            }
+        }
+
+        UpdateStackedOverhangClips(placement, panel, finalSize.Height);
+    }
+
+    private void HandleStackedPlacementCountChanged(ToastPlacement placement, bool animate)
+    {
+        StackPanel? panel = GetPanel(placement);
+        PlacementStackState state = GetPlacementState(placement);
+        UpdatePanelHitTestBackground(placement);
+
+        if (panel is null || panel.Children.Count == 0)
+        {
+            state.DisposeCollapseTimer();
+            state.IsPointerOver = false;
+            state.IsExpanded = false;
+            state.PendingFlipAnchorPositions = null;
+            state.AnimateNextArrange = false;
+            if (panel is ToastStackPanel stackPanel)
+            {
+                stackPanel.IsExpanded = false;
+            }
+
+            SyncHostStackExpandedState();
+            return;
+        }
+
+        ApplyStackedVisuals(placement, animate);
+    }
+
+    private void ApplyAllStackedVisuals(bool animate)
+    {
+        for (int i = 0; i < 6; i++)
+        {
+            ToastPlacement placement = GetPlacementFromIndex(i);
+            if (GetPanel(placement) is { Children.Count: > 0 })
+            {
+                ApplyStackedVisuals(placement, animate);
+            }
+        }
+    }
+
+    private void ApplyInitialStackedVisualsForNewEntry(ToastEntry entry)
+    {
+        if (entry.UsesCustomTransition || GetPanel(entry.Placement) is not { } panel)
+        {
+            return;
+        }
+
+        int count = panel.Children.Count;
+        int childIndex = panel.Children.IndexOf(entry.Control);
+        if (childIndex < 0 || count <= 0)
+        {
+            return;
+        }
+
+        bool isBottom = IsBottomPlacement(entry.Placement);
+        int depth = panel is ToastStackPanel sp
+            ? sp.GetDepthIndex(childIndex, count)
+            : childIndex;
+        bool isExpanded = GetPlacementState(entry.Placement).IsExpanded;
+        (double scale, double angleX, double opacity, bool isHidden) = ComputeStackTargets(depth, isExpanded, isBottom);
+
+        entry.TargetOpacity = opacity;
+        entry.Control.ZIndex = Math.Max(0, count - depth);
+        entry.StackScale.Transitions = null;
+        entry.StackScale.ScaleX = scale;
+        entry.StackScale.ScaleY = scale;
+        entry.StackTilt.Transitions = null;
+        entry.StackTilt.AngleX = angleX;
+        entry.Control.IsHitTestVisible = isExpanded || depth == 0;
+        entry.Control.SetStackVisualState(isStacked: !isExpanded, isFront: depth == 0, isHidden: !isExpanded && isHidden);
+
+        if (!entry.IsEntryPending)
+        {
+            entry.Control.Opacity = opacity;
+        }
+    }
+
+    private void ApplyStackedVisuals(ToastPlacement placement, bool animate)
+    {
+        if (StackLayoutMode != ToastStackLayoutMode.Stacked || GetPanel(placement) is not { } panel)
+        {
+            return;
+        }
+
+        int count = panel.Children.Count;
+        if (count == 0)
+        {
+            return;
+        }
+
+        bool isBottom = IsBottomPlacement(placement);
+        bool isExpanded = GetPlacementState(placement).IsExpanded;
+        TimeSpan duration = animate && IsAnimationEnabled ? StackExpandDuration : TimeSpan.Zero;
+        ToastStackPanel? stackPanel = panel as ToastStackPanel;
+
+        for (int i = 0; i < count; i++)
+        {
+            if (panel.Children[i] is not Toast toastControl)
+            {
+                continue;
+            }
+
+            ToastEntry? entry = FindEntry(toastControl);
+            if (entry is null || entry.UsesCustomTransition || entry.IsClosing)
+            {
+                continue;
+            }
+
+            int depth = stackPanel is not null ? stackPanel.GetDepthIndex(i, count) : i;
+            (double targetScale, double targetAngleX, double targetOpacity, bool isHidden) =
+                ComputeStackTargets(depth, isExpanded, isBottom);
+
+            entry.TargetOpacity = targetOpacity;
+            toastControl.ZIndex = Math.Max(0, count - depth);
+            toastControl.IsHitTestVisible = isExpanded || depth == 0;
+            toastControl.SetStackVisualState(isStacked: !isExpanded, isFront: depth == 0, isHidden: !isExpanded && isHidden);
+
+            ConfigureStackTransformTransitions(entry, duration);
+            entry.StackScale.ScaleX = targetScale;
+            entry.StackScale.ScaleY = targetScale;
+            entry.StackTilt.AngleX = targetAngleX;
+
+            if (!entry.IsEntryPending && !entry.IsEntryAnimating)
+            {
+                if (entry.IsCompositionOpacityActive)
+                {
+                    float currentOpacity = GetCurrentOpacity(entry);
+                    entry.IsCompositionOpacityActive = false;
+                    OverlayCompositionAnimator.StopOpacity(toastControl, currentOpacity);
+                    OverlayCompositionAnimator.SetOpacityWithoutTransition(toastControl, currentOpacity);
+                }
+
+                ConfigureStackOpacityTransition(entry, duration);
+                toastControl.Opacity = targetOpacity;
+            }
+        }
+
+        if (stackPanel is not null && panel.Bounds.Height > 0)
+        {
+            UpdateStackedOverhangClips(placement, stackPanel, panel.Bounds.Height);
+        }
+    }
+
+    private void UpdateStackedOverhangClips(ToastPlacement placement, ToastStackPanel panel, double panelHeight)
+    {
+        bool isExpanded = GetPlacementState(placement).IsExpanded;
+        bool isBottom = IsBottomPlacement(placement);
+        int count = panel.Children.Count;
+        const double shadowPad = 48.0;
+
+        for (int i = 0; i < count; i++)
+        {
+            if (panel.Children[i] is not Toast toast)
+            {
+                continue;
+            }
+
+            int depth = panel.GetDepthIndex(i, count);
+            if (isExpanded || depth == 0 || toast.Bounds.Width <= 0 || toast.Bounds.Height <= 0)
+            {
+                toast.Clip = null;
+                continue;
+            }
+
+            if (!isBottom && toast.Bounds.Top < -0.5)
+            {
+                double clipTop = -toast.Bounds.Top;
+                double clipHeight = Math.Max(0, toast.Bounds.Height - clipTop) + shadowPad;
+                toast.Clip = new RectangleGeometry(new Rect(-shadowPad, clipTop, toast.Bounds.Width + (shadowPad * 2), clipHeight));
+            }
+            else if (isBottom && toast.Bounds.Bottom > panelHeight + 0.5)
+            {
+                double visibleHeight = Math.Max(0, panelHeight - toast.Bounds.Top);
+                toast.Clip = new RectangleGeometry(new Rect(-shadowPad, -shadowPad, toast.Bounds.Width + (shadowPad * 2), visibleHeight + shadowPad));
+            }
+            else
+            {
+                toast.Clip = null;
+            }
+        }
+    }
+
+    private (double Scale, double AngleX, double Opacity, bool IsHidden) ComputeStackTargets(
+        int depth,
+        bool isExpanded,
+        bool isBottom)
+    {
+        if (isExpanded || depth <= 0)
+        {
+            return (1.0, 0.0, 1.0, false);
+        }
+
+        int maxVisible = Math.Max(1, MaxStackedVisible);
+        bool isHidden = depth >= maxVisible;
+        int visualDepth = Math.Min(depth, maxVisible);
+        double scale = Math.Max(0.5, 1.0 - (visualDepth * StackScaleStep));
+        double sign = isBottom ? -1.0 : 1.0;
+        double angleX = sign * visualDepth * StackTiltAngle;
+        double opacity = isHidden ? 0.0 : Math.Clamp(1.0 - (depth * StackOpacityStep), 0.0, 1.0);
+        return (scale, angleX, opacity, isHidden);
+    }
+
+    private void ConfigureStackTransformTransitions(ToastEntry entry, TimeSpan duration)
+    {
+        if (duration <= TimeSpan.Zero)
+        {
+            entry.StackScale.Transitions = null;
+            entry.StackTilt.Transitions = null;
+            return;
+        }
+
+        Easing easing = StackExpandEasing;
+        entry.StackScale.Transitions = new Transitions
+        {
+            new DoubleTransition
+            {
+                Property = ScaleTransform.ScaleXProperty,
+                Duration = duration,
+                Easing = easing,
+            },
+            new DoubleTransition
+            {
+                Property = ScaleTransform.ScaleYProperty,
+                Duration = duration,
+                Easing = easing,
+            },
+        };
+        entry.StackTilt.Transitions = new Transitions
+        {
+            new DoubleTransition
+            {
+                Property = Rotate3DTransform.AngleXProperty,
+                Duration = duration,
+                Easing = easing,
+            },
+        };
+    }
+
+    private void ConfigureStackReflowTransition(ToastEntry entry, TimeSpan duration)
+    {
+        if (duration <= TimeSpan.Zero)
+        {
+            entry.ReflowTransform.Transitions = null;
+            return;
+        }
+
+        entry.ReflowTransform.Transitions = new Transitions
+        {
+            new DoubleTransition
+            {
+                Property = TranslateTransform.YProperty,
+                Duration = duration,
+                Easing = StackExpandEasing,
+            },
+        };
+    }
+
+    private void ConfigureStackOpacityTransition(ToastEntry entry, TimeSpan duration)
+    {
+        if (duration <= TimeSpan.Zero)
+        {
+            entry.Control.Transitions = null;
+            return;
+        }
+
+        entry.Control.Transitions = new Transitions
+        {
+            new DoubleTransition
+            {
+                Property = Visual.OpacityProperty,
+                Duration = duration,
+                Easing = StackExpandEasing,
+            },
+        };
+    }
+
+    private void ResetEntryStackVisuals(ToastEntry entry)
+    {
+        entry.TargetOpacity = 1.0;
+        entry.StackScale.Transitions = null;
+        entry.StackScale.ScaleX = 1.0;
+        entry.StackScale.ScaleY = 1.0;
+        entry.StackTilt.Transitions = null;
+        entry.StackTilt.AngleX = 0.0;
+        entry.ReflowTransform.Transitions = null;
+        entry.ReflowTransform.Y = 0;
+        ConfigureReflowTransition(entry);
+        entry.Control.Clip = null;
+        entry.Control.ZIndex = 0;
+        entry.Control.IsHitTestVisible = true;
+        entry.Control.SetStackVisualState(isStacked: false, isFront: false, isHidden: false);
+        if (!entry.IsEntryPending && !entry.IsEntryAnimating && !entry.IsClosing)
+        {
+            entry.Control.Opacity = 1.0;
         }
     }
 
@@ -1408,11 +2441,32 @@ public class ToastHost : ContentControl, IToastHost
         yield return _bottomRight;
     }
 
+    private sealed class PlacementStackState
+    {
+        public bool IsPointerOver { get; set; }
+
+        public bool IsExpanded { get; set; }
+
+        public IDisposable? CollapseTimer { get; set; }
+
+        public Dictionary<ToastEntry, double>? PendingFlipAnchorPositions { get; set; }
+
+        public bool AnimateNextArrange { get; set; }
+
+        public void DisposeCollapseTimer()
+        {
+            CollapseTimer?.Dispose();
+            CollapseTimer = null;
+        }
+    }
+
     private sealed class ToastEntry(
         ToastPresentation presentation,
         Toast control,
         TranslateTransform transform,
         TranslateTransform reflowTransform,
+        ScaleTransform stackScale,
+        Rotate3DTransform stackTilt,
         ToastPlacement placement,
         TimeSpan duration)
     {
@@ -1424,7 +2478,13 @@ public class ToastHost : ContentControl, IToastHost
 
         public TranslateTransform ReflowTransform { get; } = reflowTransform;
 
+        public ScaleTransform StackScale { get; } = stackScale;
+
+        public Rotate3DTransform StackTilt { get; } = stackTilt;
+
         public ToastPlacement Placement { get; } = placement;
+
+        public double TargetOpacity { get; set; } = 1.0;
 
         public TimeSpan Remaining { get; set; } = duration;
 
@@ -1441,6 +2501,8 @@ public class ToastHost : ContentControl, IToastHost
         public bool IsEntryPending { get; set; }
 
         public bool IsEntryAnimating { get; set; }
+
+        public bool HasUserHorizontalAlignment { get; set; }
 
         public bool UsesCustomTransition { get; set; }
 

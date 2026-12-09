@@ -24,6 +24,7 @@ public partial class MainWindowViewModel : ViewModelBase
         IToastService toastService)
     {
         HeroPage = new HeroPageViewModel();
+        ToastPage = new ToastPageViewModel(toastService);
         Pages =
         [
             new ChartsPageViewModel(),
@@ -36,13 +37,15 @@ public partial class MainWindowViewModel : ViewModelBase
             HeroPage,
             new DrawerPageViewModel(drawerService),
             new DialogPageViewModel(dialogService),
-            new ToastPageViewModel(toastService),
+            ToastPage,
         ];
         _selectedPage = Pages[0];
         _isDarkTheme = Application.Current?.ActualThemeVariant == ThemeVariant.Dark;
     }
 
     public HeroPageViewModel HeroPage { get; }
+
+    public ToastPageViewModel ToastPage { get; }
 
     public IReadOnlyList<DemoPageViewModel> Pages { get; }
 

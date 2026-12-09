@@ -23,7 +23,7 @@ Aviora 是一个面向 [Avalonia](https://avaloniaui.net/) 的现代化、跨平
 - `LoadingOverlay`：支持异步作用域、取消令牌、自定义内容工厂、单次覆盖参数、淡入淡出过渡与焦点陷阱的全局加载遮罩。
 - `Drawer`：支持多方向、Push/Overlay 模式、自定义 `IOverlayTransition`、GPU 合成器动画及服务选项的抽屉。
 - `Dialog`：支持异步结果、单层导航与堆叠、自定义 `IOverlayTransition`、焦点陷阱与可配置对齐/缩放的模态对话框。
-- `ToastHost`：支持单一定时器调度、六方位堆叠顺序、FLIP 流畅重排、GPU 合成器动画及自定义容器工厂的全局通知宿主。
+- `ToastHost`：支持单一定时器调度、六方位堆叠顺序、3D 透视卡片堆叠与悬停平滑展开、FLIP 流畅重排、GPU 合成器动画及自定义容器工厂的全局通知宿主。
 - `HeroHost` / `Hero` / `HeroOverlay` / `HeroTransitionControl`：支持标签索引共享元素跨视图飞行过渡（直线与弧线轨迹、过冲曲线保留、自定义穿梭模板）及全屏遮罩动画。
 - [`SmoothScrollAssist`](docs/smooth-scroll.md)：通用平滑滚动附加属性，支持容器级继承配置、指数阻尼与 `Easing` 双曲线模式、内置手感预设、纵/横双轴、触控板直通与交互子控件自动让出。
 
@@ -319,8 +319,14 @@ DialogResult childResult = await dialogService.ShowAsync(new DialogRequest(child
 <aviora:ToastHost x:Name="ToastHost"
                   Placement="TopRight"
                   MaxVisible="0"
+                  StackLayoutMode="Stacked"
+                  MaxStackedVisible="3"
+                  StackPeekOffset="12"
+                  StackScaleStep="0.05"
+                  StackTiltAngle="4"
+                  ExpandStackOnPointerOver="True"
                   IsClickDismissEnabled="True"
-                  AnimationDuration="0:0:0.22"
+                  EntryAnimationDuration="0:0:0.22"
                   ExitAnimationDuration="0:0:0.15">
   <!-- 页面、Drawer、Dialog 和 LoadingOverlay -->
 </aviora:ToastHost>
@@ -351,7 +357,7 @@ IToastSession session = toastService.Show(new ToastRequest("文件已移入归�
 ToastDismissReason reason = await session.Completion;
 ```
 
-设置 `ToastTemplate` 可替换通知内容区域；设置 `ToastTheme` 可替换整条通知的 ControlTheme。默认点击通知的非交互内容区域即可关闭；动作按钮和关闭按钮不会触发该行为，复杂自定义内容可设置 `IsClickDismissEnabled="False"`。自定义主题可使用 `:information`、`:success`、`:warning`、`:error`、`:dismissible`、`:actionable` 和 `:untitled` 伪类。`AnimationDuration` 控制进入时长，`ExitAnimationDuration` 控制更快的退出时长，`ReflowAnimationDuration` 控制新增或关闭通知后其余通知的平滑重排；将 `IsAnimationEnabled` 绑定到应用的“减少动态效果”设置即可关闭位移和淡入淡出。
+设置 `ToastTemplate` 可替换通知内容区域；设置 `ToastTheme` 可替换整条通知的 ControlTheme。默认点击通知的非交互内容区域即可关闭；动作按钮和关闭按钮不会触发该行为，复杂自定义内容可设置 `IsClickDismissEnabled="False"`。设置 `StackLayoutMode="Stacked"` 可启用 3D 透视卡片堆叠模式：同方位通知按纵深缩放、3D X 轴倾斜并收拢显示（可通过 `MaxStackedVisible`、`StackPeekOffset`、`StackScaleStep`、`StackOpacityStep`、`StackTiltAngle`、`StackExpandDuration`、`StackExpandEasing`、`StackCollapseDelay` 深度定制），鼠标移入单个方位即可单独平滑展开该方位并配合 `PauseOnPointerOver` 暂停计时，移出后经宽限延迟自动收起，也可通过双向绑定 `IsStackExpanded` 编程控制展开状态。自定义主题可使用 `:information`、`:success`、`:warning`、`:error`、`:dismissible`、`:actionable`、`:untitled`、`:stacked`、`:stack-front`、`:stack-hidden`（`Toast`）及 `:stack-expanded`（`ToastHost`）伪类。`EntryAnimationDuration` 控制进入时长，`ExitAnimationDuration` 控制更快的退出时长，`ReflowAnimationDuration` 控制新增或关闭通知后其余通知的平滑重排；将 `IsAnimationEnabled` 绑定到应用的“减少动态效果”设置即可关闭位移和淡入淡出。
 
 ## 从源码构建
 

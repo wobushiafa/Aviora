@@ -1,3 +1,4 @@
+using Aviora.Controls;
 using Aviora.Presentation.Toasts;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -10,14 +11,34 @@ public partial class ToastPageViewModel(IToastService toastService) : DemoPageVi
 
     public IReadOnlyList<ToastPlacement> Placements { get; } = Enum.GetValues<ToastPlacement>();
 
-    [ObservableProperty]
-    private ToastPlacement _selectedPlacement = ToastPlacement.TopRight;
+    public IReadOnlyList<ToastStackLayoutMode> StackLayoutModes { get; } = Enum.GetValues<ToastStackLayoutMode>();
 
     [ObservableProperty]
-    private bool _isPersistent;
+    private ToastPlacement _selectedPlacement = ToastPlacement.BottomRight;
 
     [ObservableProperty]
-    private string _toastStatus = "Ready";
+    private ToastStackLayoutMode _selectedStackLayoutMode = ToastStackLayoutMode.Stacked;
+
+    [ObservableProperty]
+    private int _maxStackedVisible = 3;
+
+    [ObservableProperty]
+    private double _stackPeekOffset = 12;
+
+    [ObservableProperty]
+    private double _stackScaleStep = 0.05;
+
+    [ObservableProperty]
+    private double _stackTiltAngle = 4;
+
+    [ObservableProperty]
+    private bool _expandStackOnPointerOver = true;
+
+    [ObservableProperty]
+    private bool _isPersistent = true;
+
+    [ObservableProperty]
+    private string _toastStatus = "Ready — try 'Show 4 stacked toasts' and hover over the deck to expand";
 
     [RelayCommand]
     private void ShowInformation() => Show(
@@ -44,6 +65,24 @@ public partial class ToastPageViewModel(IToastService toastService) : DemoPageVi
         ToastSeverity.Error);
 
     [RelayCommand]
+    private void ShowStackedBurst()
+    {
+        Show("Telemetry pipeline initialized.", "Connected", ToastSeverity.Information);
+        Show("Build artifacts verified and cached.", "Build succeeded", ToastSeverity.Success);
+        Show("Memory pressure reached 84% threshold.", "High memory usage", ToastSeverity.Warning);
+        _lastSession = toastService.Show(new ToastRequest("Release v0.8.0 is ready to deploy.")
+        {
+            Title = "Deployment ready",
+            Severity = ToastSeverity.Success,
+            Placement = SelectedPlacement,
+            Duration = IsPersistent ? Timeout.InfiniteTimeSpan : null,
+            ActionText = "Deploy",
+            ActionCommand = UndoCommand,
+        });
+        ToastStatus = $"4 notifications stacked at {SelectedPlacement} — hover over the deck to expand";
+    }
+
+    [RelayCommand]
     private void ShowAction()
     {
         _lastSession = toastService.Show(new ToastRequest("The selected item was moved to the archive.")
@@ -67,7 +106,14 @@ public partial class ToastPageViewModel(IToastService toastService) : DemoPageVi
     }
 
     [RelayCommand]
-    private void Undo() => ToastStatus = "Archive action undone";
+    private void ClearAll()
+    {
+        int cleared = toastService.Clear();
+        ToastStatus = cleared > 0 ? $"Cleared {cleared} notification(s)" : "No active notifications";
+    }
+
+    [RelayCommand]
+    private void Undo() => ToastStatus = "Toast action invoked";
 
     private void Show(object content, string title, ToastSeverity severity)
     {

@@ -18,7 +18,7 @@ namespace Aviora.Controls;
 [TemplatePart(ActionPartName, typeof(Button))]
 [TemplatePart(ClosePartName, typeof(Button))]
 [TemplatePart(ContentPresenterPartName, typeof(ContentPresenter))]
-[PseudoClasses(":information", ":success", ":warning", ":error", ":dismissible", ":actionable", ":untitled")]
+[PseudoClasses(":information", ":success", ":warning", ":error", ":dismissible", ":actionable", ":untitled", ":stacked", ":stack-front", ":stack-hidden")]
 public class Toast : ContentControl
 {
     internal const string SeverityIndicatorPartName = "PART_SeverityIndicator";
@@ -195,6 +195,13 @@ public class Toast : ContentControl
             AutomationProperties.SetName(_closeButton, DismissAutomationName);
             ToolTip.SetTip(_closeButton, DismissAutomationName);
         }
+    }
+
+    internal void SetStackVisualState(bool isStacked, bool isFront, bool isHidden)
+    {
+        PseudoClasses.Set(":stacked", isStacked);
+        PseudoClasses.Set(":stack-front", isFront);
+        PseudoClasses.Set(":stack-hidden", isHidden);
     }
 
     private void UpdatePseudoClasses()
