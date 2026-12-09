@@ -7,9 +7,9 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Rendering.Composition;
-using Avalonia.Rendering.Composition.Animations;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Aviora.Controls.Presentation;
 
 namespace Aviora.Controls;
 
@@ -24,6 +24,8 @@ public class HeroTransitionControl : ContentControl
     internal const string OutgoingSnapshotPartName = "PART_OutgoingSnapshot";
     internal const string ContentPresenterPartName = "PART_ContentPresenter";
 
+    private static readonly Easing DefaultEasing = new CubicEaseOut();
+
     /// <summary>Defines the <see cref="IsAnimationEnabled"/> property.</summary>
     public static readonly StyledProperty<bool> IsAnimationEnabledProperty =
         AvaloniaProperty.Register<HeroTransitionControl, bool>(nameof(IsAnimationEnabled), true);
@@ -37,13 +39,20 @@ public class HeroTransitionControl : ContentControl
 
     /// <summary>Defines the <see cref="TransitionEasing"/> property.</summary>
     public static readonly StyledProperty<Easing?> TransitionEasingProperty =
-        AvaloniaProperty.Register<HeroTransitionControl, Easing?>(nameof(TransitionEasing), new CubicEaseOut());
+        AvaloniaProperty.Register<HeroTransitionControl, Easing?>(nameof(TransitionEasing), DefaultEasing);
 
     /// <summary>Defines the <see cref="TransitionMode"/> property.</summary>
     public static readonly StyledProperty<HeroContentTransitionMode> TransitionModeProperty =
         AvaloniaProperty.Register<HeroTransitionControl, HeroContentTransitionMode>(
             nameof(TransitionMode),
             HeroContentTransitionMode.Fade);
+
+    /// <summary>Defines the <see cref="MaxSnapshotSize"/> property.</summary>
+    public static readonly StyledProperty<double> MaxSnapshotSizeProperty =
+        AvaloniaProperty.Register<HeroTransitionControl, double>(
+            nameof(MaxSnapshotSize),
+            1280.0,
+            validate: value => double.IsFinite(value) && value >= 0);
 
     private Image? _outgoingImage;
     private ContentControl? _presenter;
@@ -83,6 +92,18 @@ public class HeroTransitionControl : ContentControl
         get => GetValue(TransitionModeProperty);
         set => SetValue(TransitionModeProperty, value);
     }
+
+    /// <summary>
+    /// Gets or sets the maximum pixel dimension (width or height) for captured outgoing snapshots.
+    /// Set to <c>0</c> to disable dimension capping.
+    /// </summary>
+    public double MaxSnapshotSize
+    {
+        get => GetValue(MaxSnapshotSizeProperty);
+        set => SetValue(MaxSnapshotSizeProperty, value);
+    }
+
+    internal PixelSize? LastSnapshotPixelSize { get; private set; }
 
     /// <inheritdoc />
     protected override void OnApplyTemplate(TemplateAppliedEventArgs e)
@@ -169,14 +190,12 @@ public class HeroTransitionControl : ContentControl
         _isTransitioning = true;
         _startTimestamp = Stopwatch.GetTimestamp();
 
-        CompositionVisual? outgoingVisual = ElementComposition.GetElementVisual(_outgoingImage);
-        CompositionVisual? presenterVisual = ElementComposition.GetElementVisual(_presenter);
-
-        if (outgoingVisual is not null && presenterVisual is not null)
+        if (OverlayCompositionAnimator.TryGetVisual(_outgoingImage, out CompositionVisual? outgoingVisual) &&
+            OverlayCompositionAnimator.TryGetVisual(_presenter, out CompositionVisual? presenterVisual))
         {
             _outgoingImage.SetCurrentValue(Visual.OpacityProperty, 1.0);
             _presenter.SetCurrentValue(Visual.OpacityProperty, 1.0);
-            StartCompositionTransition(outgoingVisual, presenterVisual, outgoingSize, newContent is null);
+            StartCompositionTransition(outgoingVisual!, presenterVisual!, outgoingSize, newContent is null);
             return;
         }
 
@@ -194,32 +213,19 @@ public class HeroTransitionControl : ContentControl
         bool isNewContentNull)
     {
         TimeSpan duration = TransitionDuration;
-        Easing easing = TransitionEasing ?? new CubicEaseOut();
-        Compositor compositor = outgoingVisual.Compositor;
+        Easing easing = TransitionEasing ?? DefaultEasing;
 
-        outgoingVisual.StopAnimation("Opacity");
-        outgoingVisual.StopAnimation("Scale");
-        outgoingVisual.StopAnimation("Translation");
-        presenterVisual.StopAnimation("Opacity");
-        presenterVisual.StopAnimation("Translation");
+        outgoingVisual.StopAnimation(OverlayCompositionAnimator.OpacityPropertyName);
+        outgoingVisual.StopAnimation(OverlayCompositionAnimator.ScalePropertyName);
+        outgoingVisual.StopAnimation(OverlayCompositionAnimator.TranslationPropertyName);
+        presenterVisual.StopAnimation(OverlayCompositionAnimator.OpacityPropertyName);
+        presenterVisual.StopAnimation(OverlayCompositionAnimator.TranslationPropertyName);
 
-        outgoingVisual.Opacity = 1.0f;
-        ScalarKeyFrameAnimation outFade = compositor.CreateScalarKeyFrameAnimation();
-        outFade.Duration = duration;
-        outFade.StopBehavior = AnimationStopBehavior.SetToFinalValue;
-        outFade.InsertKeyFrame(0.0f, 1.0f);
-        outFade.InsertKeyFrame(1.0f, 0.0f, easing);
-        outgoingVisual.StartAnimation("Opacity", outFade);
+        OverlayCompositionAnimator.AnimateOpacity(outgoingVisual, 1.0f, 0.0f, duration, easing);
 
         if (!isNewContentNull)
         {
-            presenterVisual.Opacity = 0.0f;
-            ScalarKeyFrameAnimation inFade = compositor.CreateScalarKeyFrameAnimation();
-            inFade.Duration = duration;
-            inFade.StopBehavior = AnimationStopBehavior.SetToFinalValue;
-            inFade.InsertKeyFrame(0.0f, 0.0f);
-            inFade.InsertKeyFrame(1.0f, 1.0f, easing);
-            presenterVisual.StartAnimation("Opacity", inFade);
+            OverlayCompositionAnimator.AnimateOpacity(presenterVisual, 0.0f, 1.0f, duration, easing);
         }
         else
         {
@@ -230,52 +236,45 @@ public class HeroTransitionControl : ContentControl
         {
             case HeroContentTransitionMode.FadeScale:
             {
-                outgoingVisual.CenterPoint = new Vector3D(outgoingSize.Width * 0.5, outgoingSize.Height * 0.5, 0);
-                outgoingVisual.Scale = new Vector3D(1, 1, 1);
-                Vector3DKeyFrameAnimation outScale = compositor.CreateVector3DKeyFrameAnimation();
-                outScale.Duration = duration;
-                outScale.StopBehavior = AnimationStopBehavior.SetToFinalValue;
-                outScale.InsertKeyFrame(0.0f, new Vector3D(1, 1, 1));
-                outScale.InsertKeyFrame(1.0f, new Vector3D(0.97, 0.97, 1), easing);
-                outgoingVisual.StartAnimation("Scale", outScale);
+                OverlayCompositionAnimator.AnimateScale(
+                    outgoingVisual,
+                    new Vector3D(1, 1, 1),
+                    new Vector3D(0.97, 0.97, 1),
+                    new Vector3D(outgoingSize.Width * 0.5, outgoingSize.Height * 0.5, 0),
+                    duration,
+                    easing);
                 break;
             }
             case HeroContentTransitionMode.SlideVertical:
             {
-                outgoingVisual.Translation = new Vector3D(0, 0, 0);
-                Vector3DKeyFrameAnimation outSlide = compositor.CreateVector3DKeyFrameAnimation();
-                outSlide.Duration = duration;
-                outSlide.StopBehavior = AnimationStopBehavior.SetToFinalValue;
-                outSlide.InsertKeyFrame(0.0f, new Vector3D(0, 0, 0));
-                outSlide.InsertKeyFrame(1.0f, new Vector3D(0, -14.0, 0), easing);
-                outgoingVisual.StartAnimation("Translation", outSlide);
-
-                presenterVisual.Translation = new Vector3D(0, 18.0, 0);
-                Vector3DKeyFrameAnimation inSlide = compositor.CreateVector3DKeyFrameAnimation();
-                inSlide.Duration = duration;
-                inSlide.StopBehavior = AnimationStopBehavior.SetToFinalValue;
-                inSlide.InsertKeyFrame(0.0f, new Vector3D(0, 18.0, 0));
-                inSlide.InsertKeyFrame(1.0f, new Vector3D(0, 0, 0), easing);
-                presenterVisual.StartAnimation("Translation", inSlide);
+                OverlayCompositionAnimator.AnimateTranslation(
+                    outgoingVisual,
+                    new Vector3D(0, 0, 0),
+                    new Vector3D(0, -14.0, 0),
+                    duration,
+                    easing);
+                OverlayCompositionAnimator.AnimateTranslation(
+                    presenterVisual,
+                    new Vector3D(0, 18.0, 0),
+                    new Vector3D(0, 0, 0),
+                    duration,
+                    easing);
                 break;
             }
             case HeroContentTransitionMode.SlideHorizontal:
             {
-                outgoingVisual.Translation = new Vector3D(0, 0, 0);
-                Vector3DKeyFrameAnimation outSlide = compositor.CreateVector3DKeyFrameAnimation();
-                outSlide.Duration = duration;
-                outSlide.StopBehavior = AnimationStopBehavior.SetToFinalValue;
-                outSlide.InsertKeyFrame(0.0f, new Vector3D(0, 0, 0));
-                outSlide.InsertKeyFrame(1.0f, new Vector3D(-20.0, 0, 0), easing);
-                outgoingVisual.StartAnimation("Translation", outSlide);
-
-                presenterVisual.Translation = new Vector3D(24.0, 0, 0);
-                Vector3DKeyFrameAnimation inSlide = compositor.CreateVector3DKeyFrameAnimation();
-                inSlide.Duration = duration;
-                inSlide.StopBehavior = AnimationStopBehavior.SetToFinalValue;
-                inSlide.InsertKeyFrame(0.0f, new Vector3D(24.0, 0, 0));
-                inSlide.InsertKeyFrame(1.0f, new Vector3D(0, 0, 0), easing);
-                presenterVisual.StartAnimation("Translation", inSlide);
+                OverlayCompositionAnimator.AnimateTranslation(
+                    outgoingVisual,
+                    new Vector3D(0, 0, 0),
+                    new Vector3D(-20.0, 0, 0),
+                    duration,
+                    easing);
+                OverlayCompositionAnimator.AnimateTranslation(
+                    presenterVisual,
+                    new Vector3D(24.0, 0, 0),
+                    new Vector3D(0, 0, 0),
+                    duration,
+                    easing);
                 break;
             }
         }
@@ -322,11 +321,12 @@ public class HeroTransitionControl : ContentControl
         double elapsedMs = (Stopwatch.GetTimestamp() - _startTimestamp) * 1000.0 / Stopwatch.Frequency;
         double durationMs = Math.Max(1.0, TransitionDuration.TotalMilliseconds);
         double rawT = Math.Clamp(elapsedMs / durationMs, 0.0, 1.0);
-        Easing easing = TransitionEasing ?? new CubicEaseOut();
-        double t = Math.Clamp(easing.Ease(rawT), 0.0, 1.0);
+        Easing easing = TransitionEasing ?? DefaultEasing;
+        double t = easing.Ease(rawT);
+        double opacityT = Math.Clamp(t, 0.0, 1.0);
 
-        _outgoingImage.SetCurrentValue(Visual.OpacityProperty, 1.0 - t);
-        _presenter.SetCurrentValue(Visual.OpacityProperty, _presenter.Content is null ? 1.0 : t);
+        _outgoingImage.SetCurrentValue(Visual.OpacityProperty, 1.0 - opacityT);
+        _presenter.SetCurrentValue(Visual.OpacityProperty, _presenter.Content is null ? 1.0 : opacityT);
         ApplyTransforms(t);
 
         if (rawT >= 1.0)
@@ -349,7 +349,7 @@ public class HeroTransitionControl : ContentControl
         {
             case HeroContentTransitionMode.FadeScale:
             {
-                double outScale = 1.0 - (0.03 * t);
+                double outScale = Math.Max(0.01, 1.0 - (0.03 * t));
                 _outScale.ScaleX = outScale;
                 _outScale.ScaleY = outScale;
                 if (!ReferenceEquals(_outgoingImage.RenderTransform, _outScale))
@@ -412,32 +412,21 @@ public class HeroTransitionControl : ContentControl
 
         if (_presenter is not null)
         {
-            CompositionVisual? presenterVisual = ElementComposition.GetElementVisual(_presenter);
-            if (presenterVisual is not null)
-            {
-                presenterVisual.StopAnimation("Opacity");
-                presenterVisual.StopAnimation("Translation");
-                presenterVisual.Opacity = 1.0f;
-                presenterVisual.Translation = new Vector3D(0, 0, 0);
-            }
-
+            OverlayCompositionAnimator.StopAll(
+                _presenter,
+                finalOpacity: 1.0f,
+                finalTranslation: new Vector3D(0, 0, 0));
             _presenter.SetCurrentValue(Visual.OpacityProperty, 1.0);
             _presenter.RenderTransform = null;
         }
 
         if (_outgoingImage is not null)
         {
-            CompositionVisual? outgoingVisual = ElementComposition.GetElementVisual(_outgoingImage);
-            if (outgoingVisual is not null)
-            {
-                outgoingVisual.StopAnimation("Opacity");
-                outgoingVisual.StopAnimation("Scale");
-                outgoingVisual.StopAnimation("Translation");
-                outgoingVisual.Opacity = 0.0f;
-                outgoingVisual.Scale = new Vector3D(1, 1, 1);
-                outgoingVisual.Translation = new Vector3D(0, 0, 0);
-            }
-
+            OverlayCompositionAnimator.StopAll(
+                _outgoingImage,
+                finalOpacity: 0.0f,
+                finalTranslation: new Vector3D(0, 0, 0),
+                finalScale: new Vector3D(1, 1, 1));
             _outgoingImage.IsVisible = false;
             _outgoingImage.SetCurrentValue(Visual.OpacityProperty, 0.0);
             _outgoingImage.RenderTransform = null;
@@ -487,13 +476,26 @@ public class HeroTransitionControl : ContentControl
         double area = presenter.Bounds.Width * presenter.Bounds.Height;
         double rawScale = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1.0;
         double scale = area > 250_000 ? 1.0 : Math.Min(rawScale, 1.5);
-        int pixelWidth = Math.Max(1, (int)Math.Ceiling(presenter.Bounds.Width * scale));
-        int pixelHeight = Math.Max(1, (int)Math.Ceiling(presenter.Bounds.Height * scale));
+        double maxDimension = MaxSnapshotSize;
+        if (maxDimension > 0)
+        {
+            double longestEdge = Math.Max(presenter.Bounds.Width, presenter.Bounds.Height) * scale;
+            if (longestEdge > maxDimension)
+            {
+                scale *= maxDimension / longestEdge;
+            }
+        }
+
+        int maxPixels = maxDimension > 0 ? Math.Max(1, (int)Math.Floor(maxDimension)) : int.MaxValue;
+        int pixelWidth = Math.Clamp((int)Math.Ceiling(presenter.Bounds.Width * scale), 1, maxPixels);
+        int pixelHeight = Math.Clamp((int)Math.Ceiling(presenter.Bounds.Height * scale), 1, maxPixels);
 
         try
         {
-            RenderTargetBitmap bitmap = new(new PixelSize(pixelWidth, pixelHeight), new Vector(96 * scale, 96 * scale));
+            PixelSize pixelSize = new(pixelWidth, pixelHeight);
+            RenderTargetBitmap bitmap = new(pixelSize, new Vector(96 * scale, 96 * scale));
             bitmap.Render(presenter);
+            LastSnapshotPixelSize = pixelSize;
             return bitmap;
         }
         catch

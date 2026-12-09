@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Windows.Input;
 using Avalonia;
 using Avalonia.Animation;
@@ -12,6 +13,7 @@ using Avalonia.Media.Immutable;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Aviora.Controls.Internal;
+using Aviora.Controls.Presentation;
 using Aviora.Presentation.Dialogs;
 
 namespace Aviora.Controls;
@@ -172,6 +174,18 @@ public class Dialog : ContentControl, IDialogHost
     private HostOptions? _hostOptions;
     private IDialogHostService? _attachedService;
     private string? _attachedHostId;
+    private bool _isOverlayCompositionActive;
+    private float _overlayFromOpacity;
+    private float _overlayToOpacity;
+    private long _overlayAnimStartTimestamp;
+    private TimeSpan _overlayAnimDuration;
+    private Easing? _overlayAnimEasing;
+    private bool _isSurfaceCloseCompositionActive;
+    private float _surfaceCloseFromOpacity;
+    private double _surfaceCloseFromScale;
+    private long _surfaceCloseStartTimestamp;
+    private TimeSpan _surfaceCloseDuration;
+    private Easing? _surfaceCloseEasing;
     private bool _internalChange;
     private bool _isPresented;
     private bool _isVisualOpen;
@@ -341,6 +355,7 @@ public class Dialog : ContentControl, IDialogHost
     /// <inheritdoc />
     protected override void OnApplyTemplate(TemplateAppliedEventArgs e)
     {
+        StopCompositionAnimations();
         if (_overlay is not null)
         {
             _overlay.PointerReleased -= OnOverlayPointerReleased;
@@ -387,6 +402,7 @@ public class Dialog : ContentControl, IDialogHost
     {
         _transitionVersion++;
         CancelPendingTimers();
+        StopCompositionAnimations();
         _isOpenTransitionPending = false;
         _previousFocus = null;
         _activeRequest = null;
@@ -646,6 +662,7 @@ public class Dialog : ContentControl, IDialogHost
             _isOpenTransitionPending = false;
             _isPresented = true;
             _isVisualOpen = true;
+            StopCompositionAnimations(finalOverlayOpacity: IsOverlayVisible ? 1.0f : 0.0f);
             ClearTransitions();
             ApplyVisualState(true);
             ConfigureTransitions();
@@ -656,15 +673,19 @@ public class Dialog : ContentControl, IDialogHost
 
         if (_isPresented && _surface is not null && _overlay is not null && !_isOpenTransitionPending)
         {
+            float currentOverlayOpacity = GetCurrentOverlayOpacity();
+            StopSurfaceCloseCompositionForReopen();
             ConfigureTransitions();
             _isVisualOpen = true;
-            ApplyVisualState(true);
+            ApplySurfaceVisualState(open: true);
+            AnimateOverlayOpacity(currentOverlayOpacity, IsOverlayVisible ? 1.0f : 0.0f, openDuration);
             FocusDialogContent();
             ScheduleOpened(version, openDuration);
             return;
         }
 
         _isOpenTransitionPending = true;
+        StopCompositionAnimations(finalOverlayOpacity: 0.0f);
         ClearTransitions();
         _isPresented = true;
         _isVisualOpen = false;
@@ -683,9 +704,11 @@ public class Dialog : ContentControl, IDialogHost
         _isOpenTransitionPending = false;
         ConfigureTransitions();
         _isVisualOpen = true;
-        ApplyVisualState(true);
+        TimeSpan duration = GetEffectiveAnimationDuration();
+        ApplySurfaceVisualState(open: true);
+        AnimateOverlayOpacity(0.0f, IsOverlayVisible ? 1.0f : 0.0f, duration);
         FocusDialogContent();
-        ScheduleOpened(version, GetEffectiveAnimationDuration());
+        ScheduleOpened(version, duration);
     }
 
     private void ScheduleOpened(int version, TimeSpan duration)
@@ -697,6 +720,7 @@ public class Dialog : ContentControl, IDialogHost
         {
             if (version == _transitionVersion && IsOpen)
             {
+                CompleteOverlayComposition(IsOverlayVisible ? 1.0f : 0.0f);
                 Opened?.Invoke(this, EventArgs.Empty);
             }
 
@@ -710,6 +734,7 @@ public class Dialog : ContentControl, IDialogHost
                 _openedTimer = null;
                 if (IsOpen)
                 {
+                    CompleteOverlayComposition(IsOverlayVisible ? 1.0f : 0.0f);
                     Opened?.Invoke(this, EventArgs.Empty);
                 }
             }
@@ -733,16 +758,24 @@ public class Dialog : ContentControl, IDialogHost
         bool wasOpenTransitionPending = _isOpenTransitionPending;
         _isOpenTransitionPending = false;
         _isVisualOpen = false;
+
+        float currentOverlayOpacity = GetCurrentOverlayOpacity();
+        (float currentSurfaceOpacity, double currentSurfaceScale) = GetCurrentSurfaceState();
+
         ConfigureTransitions();
-        ApplyVisualState(false);
         var duration = !wasOpenTransitionPending && _isPresented && _surface is not null && IsAnimationEnabled
             ? AnimationDuration
             : TimeSpan.Zero;
         if (duration <= TimeSpan.Zero)
         {
+            StopCompositionAnimations(finalOverlayOpacity: 0.0f);
+            ApplyVisualState(false);
             FinishClose(version, reason, result);
             return;
         }
+
+        AnimateOverlayOpacity(currentOverlayOpacity, 0.0f, duration);
+        AnimateSurfaceClose(currentSurfaceOpacity, currentSurfaceScale, duration);
 
         _closeTimer = DispatcherTimer.RunOnce(() =>
         {
@@ -762,12 +795,33 @@ public class Dialog : ContentControl, IDialogHost
             return;
         }
 
+        StopCompositionAnimations(finalOverlayOpacity: 0.0f, finalSurfaceOpacity: 0.0f);
+
         bool hadActiveRequest = _activeRequest is not null;
         int clearedNestedCount = _clearedNestedCount;
         _activeRequest = null;
         _clearedNestedCount = 0;
         _isPresented = false;
-        ApplyVisualState(false);
+
+        if (_overlay is not null)
+        {
+            _overlay.IsVisible = false;
+            _overlay.IsHitTestVisible = false;
+            OverlayCompositionAnimator.SetOpacityWithoutTransition(_overlay, 0);
+        }
+
+        if (_surface is not null)
+        {
+            _surface.IsVisible = false;
+            _surface.IsHitTestVisible = false;
+            OverlayCompositionAnimator.SetOpacityWithoutTransition(_surface, 0);
+        }
+
+        if (_scaleTransform is not null)
+        {
+            OverlayCompositionAnimator.SetScaleWithoutTransition(_scaleTransform, 0.96, 0.96);
+        }
+
         Closed?.Invoke(this, new DialogClosedEventArgs(reason, result));
         if (!IsOpen)
         {
@@ -847,11 +901,23 @@ public class Dialog : ContentControl, IDialogHost
     {
         if (_overlay is not null)
         {
+            double targetOverlayOpacity = open && IsOverlayVisible ? 1 : 0;
+            if (_isOverlayCompositionActive)
+            {
+                _isOverlayCompositionActive = false;
+                OverlayCompositionAnimator.StopOpacity(_overlay, (float)targetOverlayOpacity);
+            }
+
             _overlay.IsVisible = _isPresented;
             _overlay.IsHitTestVisible = _isPresented;
-            _overlay.Opacity = open && IsOverlayVisible ? 1 : 0;
+            _overlay.Opacity = targetOverlayOpacity;
         }
 
+        ApplySurfaceVisualState(open);
+    }
+
+    private void ApplySurfaceVisualState(bool open)
+    {
         if (_surface is not null)
         {
             _surface.IsVisible = _isPresented;
@@ -867,6 +933,164 @@ public class Dialog : ContentControl, IDialogHost
         }
     }
 
+    private void AnimateOverlayOpacity(float fromOpacity, float targetOpacity, TimeSpan duration)
+    {
+        if (_overlay is null)
+        {
+            return;
+        }
+
+        _overlay.IsVisible = _isPresented;
+        _overlay.IsHitTestVisible = _isPresented;
+
+        if (duration <= TimeSpan.Zero || Math.Abs(targetOpacity - fromOpacity) <= 0.001f)
+        {
+            _isOverlayCompositionActive = false;
+            OverlayCompositionAnimator.StopOpacity(_overlay, targetOpacity);
+            OverlayCompositionAnimator.SetOpacityWithoutTransition(_overlay, targetOpacity);
+            return;
+        }
+
+        if (OverlayCompositionAnimator.TryAnimateOpacity(_overlay, fromOpacity, targetOpacity, duration, AnimationEasing))
+        {
+            _isOverlayCompositionActive = true;
+            _overlayFromOpacity = fromOpacity;
+            _overlayToOpacity = targetOpacity;
+            _overlayAnimStartTimestamp = Stopwatch.GetTimestamp();
+            _overlayAnimDuration = duration;
+            _overlayAnimEasing = AnimationEasing;
+            return;
+        }
+
+        _isOverlayCompositionActive = false;
+        _overlay.Opacity = targetOpacity;
+    }
+
+    private void AnimateSurfaceClose(float fromOpacity, double fromScale, TimeSpan duration)
+    {
+        if (_surface is null)
+        {
+            return;
+        }
+
+        _surface.IsVisible = _isPresented;
+        _surface.IsHitTestVisible = false;
+
+        if (duration > TimeSpan.Zero &&
+            _scaleTransform is not null &&
+            OverlayCompositionAnimator.HasCompositionVisual(_surface))
+        {
+            OverlayCompositionAnimator.SetOpacityWithoutTransition(_surface, fromOpacity);
+            OverlayCompositionAnimator.SetScaleWithoutTransition(_scaleTransform, 1.0, 1.0);
+            bool opacityAnimated = OverlayCompositionAnimator.TryAnimateOpacity(
+                _surface,
+                fromOpacity,
+                0.0f,
+                duration,
+                AnimationEasing);
+            bool scaleAnimated = OverlayCompositionAnimator.TryAnimateScale(
+                _surface,
+                new Vector3D(fromScale, fromScale, 1.0),
+                new Vector3D(0.96, 0.96, 1.0),
+                OverlayCompositionAnimator.GetCenterPoint(_surface),
+                duration,
+                AnimationEasing);
+            if (opacityAnimated && scaleAnimated)
+            {
+                _isSurfaceCloseCompositionActive = true;
+                _surfaceCloseFromOpacity = fromOpacity;
+                _surfaceCloseFromScale = fromScale;
+                _surfaceCloseStartTimestamp = Stopwatch.GetTimestamp();
+                _surfaceCloseDuration = duration;
+                _surfaceCloseEasing = AnimationEasing;
+                return;
+            }
+        }
+
+        _isSurfaceCloseCompositionActive = false;
+        OverlayCompositionAnimator.StopAll(_surface, finalScale: new Vector3D(1.0, 1.0, 1.0));
+        _surface.Opacity = 0;
+        if (_scaleTransform is not null)
+        {
+            _scaleTransform.ScaleX = 0.96;
+            _scaleTransform.ScaleY = 0.96;
+        }
+    }
+
+    private void StopSurfaceCloseCompositionForReopen()
+    {
+        if (!_isSurfaceCloseCompositionActive || _surface is null)
+        {
+            return;
+        }
+
+        (float currentOpacity, double currentScale) = GetCurrentSurfaceState();
+        _isSurfaceCloseCompositionActive = false;
+        OverlayCompositionAnimator.StopAll(
+            _surface,
+            finalOpacity: currentOpacity,
+            finalScale: new Vector3D(1.0, 1.0, 1.0));
+        OverlayCompositionAnimator.SetOpacityWithoutTransition(_surface, currentOpacity);
+        if (_scaleTransform is not null)
+        {
+            OverlayCompositionAnimator.SetScaleWithoutTransition(_scaleTransform, currentScale, currentScale);
+        }
+    }
+
+    private void CompleteOverlayComposition(float targetOpacity)
+    {
+        if (!_isOverlayCompositionActive || _overlay is null)
+        {
+            return;
+        }
+
+        _isOverlayCompositionActive = false;
+        OverlayCompositionAnimator.StopOpacity(_overlay, targetOpacity);
+        OverlayCompositionAnimator.SetOpacityWithoutTransition(_overlay, targetOpacity);
+    }
+
+    private float GetCurrentOverlayOpacity()
+    {
+        if (!_isOverlayCompositionActive)
+        {
+            return (float)Math.Clamp(_overlay?.Opacity ?? 0.0, 0.0, 1.0);
+        }
+
+        double progress = OverlayCompositionAnimator.EvaluateProgress(
+            _overlayAnimStartTimestamp,
+            _overlayAnimDuration,
+            _overlayAnimEasing,
+            Stopwatch.GetTimestamp());
+        return (float)Math.Clamp(_overlayFromOpacity + ((_overlayToOpacity - _overlayFromOpacity) * progress), 0.0, 1.0);
+    }
+
+    private (float Opacity, double Scale) GetCurrentSurfaceState()
+    {
+        if (!_isSurfaceCloseCompositionActive)
+        {
+            return (
+                (float)Math.Clamp(_surface?.Opacity ?? 0.0, 0.0, 1.0),
+                _scaleTransform?.ScaleX ?? 1.0);
+        }
+
+        double progress = OverlayCompositionAnimator.EvaluateProgress(
+            _surfaceCloseStartTimestamp,
+            _surfaceCloseDuration,
+            _surfaceCloseEasing,
+            Stopwatch.GetTimestamp());
+        float opacity = (float)Math.Clamp(_surfaceCloseFromOpacity * (1.0 - progress), 0.0, 1.0);
+        double scale = _surfaceCloseFromScale + ((0.96 - _surfaceCloseFromScale) * progress);
+        return (opacity, scale);
+    }
+
+    private void StopCompositionAnimations(float? finalOverlayOpacity = null, float? finalSurfaceOpacity = null)
+    {
+        _isOverlayCompositionActive = false;
+        _isSurfaceCloseCompositionActive = false;
+        OverlayCompositionAnimator.StopOpacity(_overlay, finalOverlayOpacity);
+        OverlayCompositionAnimator.StopAll(_surface, finalOpacity: finalSurfaceOpacity, finalScale: new Vector3D(1.0, 1.0, 1.0));
+    }
+
     private void OnAnimationConfigurationChanged()
     {
         if (_isOpenTransitionPending && IsOpen && GetEffectiveAnimationDuration() <= TimeSpan.Zero)
@@ -876,6 +1100,7 @@ public class Dialog : ContentControl, IDialogHost
             _isOpenTransitionPending = false;
             _isPresented = true;
             _isVisualOpen = true;
+            StopCompositionAnimations(finalOverlayOpacity: IsOverlayVisible ? 1.0f : 0.0f);
             ClearTransitions();
             ApplyVisualState(true);
             ConfigureTransitions();

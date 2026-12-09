@@ -6,6 +6,7 @@ using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Media;
+using Avalonia.Rendering.Composition;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Aviora.Presentation.Drawers;
@@ -1011,6 +1012,120 @@ public class DrawerTests
             Assert.Equal("bg-drawer", drawer.DrawerContent);
             Assert.True(drawer.TryClose());
             await result!;
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public void UpdateLayoutTracks_preserves_column_and_row_definitions_when_layout_mode_is_unchanged()
+    {
+        var drawer = new Drawer
+        {
+            Placement = DrawerPlacement.Right,
+            DisplayMode = DrawerDisplayMode.Overlay,
+            DrawerSize = 180,
+            IsAnimationEnabled = false,
+            DrawerContent = "pane",
+            Content = "primary",
+        };
+        var window = new Window { Width = 600, Height = 400, Content = drawer };
+
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            var root = drawer.GetVisualDescendants()
+                .OfType<Grid>()
+                .Single(control => control.Name == "PART_Root");
+            ColumnDefinitions initialCols = root.ColumnDefinitions;
+            RowDefinitions initialRows = root.RowDefinitions;
+
+            drawer.IsOpen = true;
+            drawer.Placement = DrawerPlacement.Top;
+            drawer.Placement = DrawerPlacement.Bottom;
+            drawer.Placement = DrawerPlacement.Left;
+            drawer.IsOpen = false;
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Same(initialCols, root.ColumnDefinitions);
+            Assert.Same(initialRows, root.RowDefinitions);
+
+            drawer.DisplayMode = DrawerDisplayMode.Push;
+            drawer.Placement = DrawerPlacement.Left;
+            drawer.IsOpen = true;
+            Dispatcher.UIThread.RunJobs();
+
+            ColumnDefinitions pushLeftCols = root.ColumnDefinitions;
+            Assert.NotSame(initialCols, pushLeftCols);
+            Assert.Same(initialRows, root.RowDefinitions);
+
+            drawer.DrawerSize = 220;
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Same(pushLeftCols, root.ColumnDefinitions);
+            Assert.Same(initialRows, root.RowDefinitions);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Drawer_focuses_cached_pane_and_reopens_cleanly_during_composition_close()
+    {
+        var input = new TextBox();
+        var drawer = new Drawer
+        {
+            DrawerSize = 240,
+            Placement = DrawerPlacement.Right,
+            DrawerContent = input,
+            PaneAnimationDuration = TimeSpan.FromMilliseconds(120),
+            OverlayAnimationDuration = TimeSpan.FromMilliseconds(80),
+        };
+        var window = new Window { Width = 600, Height = 400, Content = drawer };
+
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            Dispatcher.UIThread.RunJobs();
+
+            var pane = drawer.GetVisualDescendants()
+                .OfType<Border>()
+                .Single(control => control.Name == "PART_PaneSurface");
+            var overlay = drawer.GetVisualDescendants()
+                .OfType<Border>()
+                .Single(control => control.Name == "PART_Overlay");
+            var transform = Assert.IsType<TranslateTransform>(pane.RenderTransform);
+
+            drawer.IsOpen = true;
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            Dispatcher.UIThread.RunJobs();
+            await Task.Delay(170);
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            await FlushDispatcherAsync();
+
+            Assert.Same(input, window.FocusManager?.GetFocusedElement());
+            Assert.Equal(1, overlay.Opacity);
+            Assert.Equal(0, transform.X);
+
+            Assert.True(drawer.TryClose());
+            await Task.Delay(30);
+            drawer.IsOpen = true;
+            await Task.Delay(170);
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            await FlushDispatcherAsync();
+
+            Assert.True(drawer.IsOpen);
+            Assert.Equal(1, overlay.Opacity);
+            Assert.Equal(0, transform.X);
+            Assert.Equal(new Vector3D(0, 0, 0), ElementComposition.GetElementVisual(pane)?.Translation);
         }
         finally
         {

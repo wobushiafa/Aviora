@@ -14,6 +14,7 @@ using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Aviora.Controls.Internal;
+using Aviora.Controls.Presentation;
 using Aviora.Presentation.Toasts;
 
 namespace Aviora.Controls;
@@ -151,6 +152,7 @@ public class ToastHost : ContentControl, IToastHost
     private StackPanel? _bottomLeft;
     private StackPanel? _bottomCenter;
     private StackPanel? _bottomRight;
+    private DispatcherTimer? _lifetimeTimer;
     private IToastHostService? _attachedService;
     private string? _attachedHostId;
     private int _activeCount;
@@ -283,6 +285,8 @@ public class ToastHost : ContentControl, IToastHost
 
     internal int WaitingCount => _waiting.Count;
 
+    internal bool IsLifetimeTimerRunning => _lifetimeTimer?.IsEnabled == true;
+
     /// <inheritdoc />
     public void Present(ToastPresentation presentation)
     {
@@ -366,6 +370,7 @@ public class ToastHost : ContentControl, IToastHost
         }
 
         ResetPresentations();
+        DisposeLifetimeTimer();
         base.OnDetachedFromVisualTree(e);
     }
 
@@ -448,7 +453,7 @@ public class ToastHost : ContentControl, IToastHost
         Dictionary<ToastEntry, double> previousPositions = CapturePanelPositions(placement);
         _activeEntries.Add(entry);
         AddToPanel(entry);
-        AnimateReflow(previousPositions);
+        AnimateReflowOnInsert(entry, previousPositions);
         ActiveCount = _activeEntries.Count;
         ToastOpened?.Invoke(this, new ToastOpenedEventArgs(presentation.Id, presentation.Request, control));
 
@@ -463,7 +468,7 @@ public class ToastHost : ContentControl, IToastHost
 
     private void StartEntryTransition(ToastEntry entry)
     {
-        if (entry.IsClosing || !_activeEntries.Contains(entry))
+        if (!entry.IsActive || entry.IsClosing)
         {
             return;
         }
@@ -471,31 +476,62 @@ public class ToastHost : ContentControl, IToastHost
         entry.IsEntryPending = false;
         TimeSpan entryDuration = GetEntryAnimationDuration();
         ConfigureTransitions(entry, EntryAnimationEasing, entryDuration);
-        entry.Control.Opacity = 1;
         entry.Transform.X = 0;
         entry.Transform.Y = 0;
+
         if (entryDuration <= TimeSpan.Zero)
         {
+            entry.IsEntryAnimating = false;
+            entry.IsCompositionOpacityActive = false;
+            OverlayCompositionAnimator.StopOpacity(entry.Control, 1.0f);
+            entry.Control.Opacity = 1;
             StartLifetime(entry);
+            return;
+        }
+
+        if (OverlayCompositionAnimator.TryAnimateOpacity(
+            entry.Control,
+            0.0f,
+            1.0f,
+            entryDuration,
+            EntryAnimationEasing))
+        {
+            entry.IsCompositionOpacityActive = true;
+            entry.OpacityFrom = 0.0f;
+            entry.OpacityTo = 1.0f;
+            entry.OpacityStartTimestamp = Stopwatch.GetTimestamp();
+            entry.OpacityDuration = entryDuration;
+            entry.OpacityEasing = EntryAnimationEasing;
         }
         else
         {
-            entry.DisposePendingTimer();
-            IDisposable? timerHandle = null;
-            timerHandle = DispatcherTimer.RunOnce(
-                () =>
-                {
-                    if (ReferenceEquals(entry.PendingTimer, timerHandle))
-                    {
-                        entry.PendingTimer = null;
-                    }
-
-                    StartLifetime(entry);
-                },
-                entryDuration,
-                DispatcherPriority.Normal);
-            entry.PendingTimer = timerHandle;
+            entry.Control.Opacity = 1;
         }
+
+        entry.IsEntryAnimating = true;
+        entry.DisposePendingTimer();
+        IDisposable? timerHandle = null;
+        timerHandle = DispatcherTimer.RunOnce(
+            () =>
+            {
+                if (ReferenceEquals(entry.PendingTimer, timerHandle))
+                {
+                    entry.PendingTimer = null;
+                }
+
+                entry.IsEntryAnimating = false;
+                if (entry.IsActive && !entry.IsClosing && entry.IsCompositionOpacityActive)
+                {
+                    entry.IsCompositionOpacityActive = false;
+                    OverlayCompositionAnimator.StopOpacity(entry.Control, 1.0f);
+                    OverlayCompositionAnimator.SetOpacityWithoutTransition(entry.Control, 1.0);
+                }
+
+                StartLifetime(entry);
+            },
+            entryDuration,
+            DispatcherPriority.Normal);
+        entry.PendingTimer = timerHandle;
     }
 
     private void RequestDismiss(Guid id, ToastDismissReason reason)
@@ -510,34 +546,73 @@ public class ToastHost : ContentControl, IToastHost
     {
         bool wasEntryPending = entry.IsEntryPending;
         entry.IsEntryPending = false;
+        entry.IsEntryAnimating = false;
         entry.IsClosing = true;
         entry.DisposePendingTimer();
         StopLifetime(entry, preserveRemaining: false);
         TimeSpan duration = wasEntryPending ? TimeSpan.Zero : GetExitAnimationDuration();
         ConfigureTransitions(entry, ExitAnimationEasing, duration);
-        entry.Control.Opacity = 0;
-        ApplyOffset(entry);
+
         if (duration <= TimeSpan.Zero)
         {
+            entry.IsCompositionOpacityActive = false;
+            entry.IsCompositionReflowActive = false;
+            OverlayCompositionAnimator.StopAll(entry.Control, finalOpacity: 0.0f, finalTranslation: OverlayCompositionAnimator.ZeroVector);
+            entry.Control.Opacity = 0;
+            ApplyOffset(entry);
             FinishDismiss(entry, reason);
+            return;
+        }
+
+        float currentOpacity = GetCurrentOpacity(entry);
+        double currentReflowY = GetCurrentReflowY(entry);
+        if (OverlayCompositionAnimator.HasCompositionVisual(entry.Control))
+        {
+            (double exitX, double exitY) = GetSlideOffset(entry.Placement);
+            Vector3D startTranslation = new(entry.Transform.X, entry.Transform.Y + currentReflowY, 0);
+            Vector3D endTranslation = new(exitX, exitY + currentReflowY, 0);
+            entry.IsCompositionReflowActive = false;
+            OverlayCompositionAnimator.SetTranslateWithoutTransition(entry.Transform, 0, 0);
+            OverlayCompositionAnimator.SetTranslateWithoutTransition(entry.ReflowTransform, 0, 0);
+            OverlayCompositionAnimator.TryAnimateOpacity(
+                entry.Control,
+                currentOpacity,
+                0.0f,
+                duration,
+                ExitAnimationEasing);
+            OverlayCompositionAnimator.TryAnimateTranslation(
+                entry.Control,
+                startTranslation,
+                endTranslation,
+                duration,
+                ExitAnimationEasing);
+            entry.IsCompositionOpacityActive = true;
+            entry.OpacityFrom = currentOpacity;
+            entry.OpacityTo = 0.0f;
+            entry.OpacityStartTimestamp = Stopwatch.GetTimestamp();
+            entry.OpacityDuration = duration;
+            entry.OpacityEasing = ExitAnimationEasing;
         }
         else
         {
-            IDisposable? timerHandle = null;
-            timerHandle = DispatcherTimer.RunOnce(
-                () =>
-                {
-                    if (ReferenceEquals(entry.PendingTimer, timerHandle))
-                    {
-                        entry.PendingTimer = null;
-                    }
-
-                    FinishDismiss(entry, reason);
-                },
-                duration,
-                DispatcherPriority.Normal);
-            entry.PendingTimer = timerHandle;
+            entry.Control.Opacity = 0;
+            ApplyOffset(entry);
         }
+
+        IDisposable? timerHandle = null;
+        timerHandle = DispatcherTimer.RunOnce(
+            () =>
+            {
+                if (ReferenceEquals(entry.PendingTimer, timerHandle))
+                {
+                    entry.PendingTimer = null;
+                }
+
+                FinishDismiss(entry, reason);
+            },
+            duration,
+            DispatcherPriority.Normal);
+        entry.PendingTimer = timerHandle;
     }
 
     private void FinishDismiss(ToastEntry entry, ToastDismissReason reason)
@@ -547,9 +622,11 @@ public class ToastHost : ContentControl, IToastHost
             return;
         }
 
+        double removedY = entry.Control.Bounds.Position.Y;
+        double removedHeight = entry.Control.Bounds.Height;
         Dictionary<ToastEntry, double> previousPositions = CapturePanelPositions(entry.Placement);
         DetachControl(entry);
-        AnimateReflow(previousPositions);
+        AnimateReflowOnRemove(previousPositions, removedY, removedHeight);
         ActiveCount = _activeEntries.Count;
         _attachedService?.Complete(this, _attachedHostId ?? HostId, entry.Presentation.Id, reason);
         ToastClosed?.Invoke(
@@ -560,10 +637,12 @@ public class ToastHost : ContentControl, IToastHost
 
     private void StartLifetime(ToastEntry entry)
     {
-        if (entry.IsClosing ||
-            !_activeEntries.Contains(entry) ||
+        if (!entry.IsActive ||
+            entry.IsClosing ||
+            entry.IsEntryPending ||
+            entry.IsEntryAnimating ||
             entry.Remaining == Timeout.InfiniteTimeSpan ||
-            entry.Timer is not null ||
+            entry.IsLifetimeRunning ||
             (PauseOnPointerOver && entry.Control.IsPointerOver))
         {
             return;
@@ -575,49 +654,140 @@ public class ToastHost : ContentControl, IToastHost
             return;
         }
 
-        var timer = new DispatcherTimer { Interval = entry.Remaining };
-        entry.Timer = timer;
-        entry.StartedTimestamp = Stopwatch.GetTimestamp();
-        timer.Tick += OnLifetimeElapsed;
-        timer.Start();
+        long now = Stopwatch.GetTimestamp();
+        entry.ExpiresAtTimestamp = ComputeDeadlineTimestamp(now, entry.Remaining);
+        UpdateLifetimeTimer(now);
     }
 
     private void StopLifetime(ToastEntry entry, bool preserveRemaining)
     {
-        if (entry.Timer is null)
+        if (entry.ExpiresAtTimestamp is not { } expiresAt)
         {
             return;
         }
 
-        entry.Timer.Stop();
-        entry.Timer.Tick -= OnLifetimeElapsed;
-        entry.Timer = null;
+        long now = Stopwatch.GetTimestamp();
+        entry.ExpiresAtTimestamp = null;
+
         if (preserveRemaining)
         {
-            entry.Remaining -= Stopwatch.GetElapsedTime(entry.StartedTimestamp);
-            if (entry.Remaining < TimeSpan.Zero)
-            {
-                entry.Remaining = TimeSpan.Zero;
-            }
+            entry.Remaining = RemainingUntil(now, expiresAt);
         }
+
+        UpdateLifetimeTimer(now);
     }
 
-    private void OnLifetimeElapsed(object? sender, EventArgs e)
+    private void UpdateLifetimeTimer(long nowTimestamp)
     {
-        if (sender is DispatcherTimer senderTimer)
+        long earliestDeadline = long.MaxValue;
+        bool hasActiveDeadline = false;
+
+        for (int i = 0; i < _activeEntries.Count; i++)
         {
-            senderTimer.Stop();
-            senderTimer.Tick -= OnLifetimeElapsed;
+            ToastEntry candidate = _activeEntries[i];
+            if (!candidate.IsClosing && candidate.ExpiresAtTimestamp is { } deadline)
+            {
+                if (!hasActiveDeadline || deadline < earliestDeadline)
+                {
+                    earliestDeadline = deadline;
+                    hasActiveDeadline = true;
+                }
+            }
         }
 
-        ToastEntry? entry = _activeEntries.FirstOrDefault(candidate => ReferenceEquals(candidate.Timer, sender));
-        if (entry is null)
+        if (!hasActiveDeadline)
+        {
+            _lifetimeTimer?.Stop();
+            return;
+        }
+
+        TimeSpan delay = RemainingUntil(nowTimestamp, earliestDeadline);
+        if (delay < TimeSpan.FromMilliseconds(1))
+        {
+            delay = TimeSpan.FromMilliseconds(1);
+        }
+
+        if (_lifetimeTimer is null)
+        {
+            _lifetimeTimer = new DispatcherTimer { Interval = delay };
+            _lifetimeTimer.Tick += OnLifetimeTimerTick;
+        }
+        else
+        {
+            _lifetimeTimer.Stop();
+            _lifetimeTimer.Interval = delay;
+        }
+
+        _lifetimeTimer.Start();
+    }
+
+    private void OnLifetimeTimerTick(object? sender, EventArgs e)
+    {
+        _lifetimeTimer?.Stop();
+
+        long now = Stopwatch.GetTimestamp();
+        List<ToastEntry>? expired = null;
+
+        for (int i = 0; i < _activeEntries.Count; i++)
+        {
+            ToastEntry candidate = _activeEntries[i];
+            if (!candidate.IsClosing &&
+                candidate.ExpiresAtTimestamp is { } deadline &&
+                deadline <= now)
+            {
+                candidate.ExpiresAtTimestamp = null;
+                candidate.Remaining = TimeSpan.Zero;
+                expired ??= [];
+                expired.Add(candidate);
+            }
+        }
+
+        if (expired is not null)
+        {
+            for (int i = 0; i < expired.Count; i++)
+            {
+                ToastEntry expiredEntry = expired[i];
+                if (expiredEntry.IsActive && !expiredEntry.IsClosing)
+                {
+                    RequestDismiss(expiredEntry.Presentation.Id, ToastDismissReason.Timeout);
+                }
+            }
+        }
+
+        UpdateLifetimeTimer(Stopwatch.GetTimestamp());
+    }
+
+    private void DisposeLifetimeTimer()
+    {
+        if (_lifetimeTimer is null)
         {
             return;
         }
 
-        StopLifetime(entry, preserveRemaining: false);
-        RequestDismiss(entry.Presentation.Id, ToastDismissReason.Timeout);
+        _lifetimeTimer.Stop();
+        _lifetimeTimer.Tick -= OnLifetimeTimerTick;
+        _lifetimeTimer = null;
+    }
+
+    private static long ComputeDeadlineTimestamp(long nowTimestamp, TimeSpan duration)
+    {
+        double ticks = duration.TotalSeconds * Stopwatch.Frequency;
+        if (ticks >= long.MaxValue - nowTimestamp)
+        {
+            return long.MaxValue;
+        }
+
+        return nowTimestamp + Math.Max(1L, (long)Math.Ceiling(ticks));
+    }
+
+    private static TimeSpan RemainingUntil(long nowTimestamp, long deadlineTimestamp)
+    {
+        if (deadlineTimestamp <= nowTimestamp)
+        {
+            return TimeSpan.Zero;
+        }
+
+        return Stopwatch.GetElapsedTime(nowTimestamp, deadlineTimestamp);
     }
 
     private void OnToastDismissRequested(object? sender, EventArgs e)
@@ -651,7 +821,7 @@ public class ToastHost : ContentControl, IToastHost
         }
 
         ToastEntry? entry = FindEntry(sender);
-        if (entry is { IsClosing: false, Timer: null })
+        if (entry is { IsClosing: false, IsLifetimeRunning: false })
         {
             StartLifetime(entry);
         }
@@ -703,18 +873,62 @@ public class ToastHost : ContentControl, IToastHost
 
     private void ApplyOffset(ToastEntry entry)
     {
-        entry.Transform.X = entry.Placement switch
+        (double x, double y) = GetSlideOffset(entry.Placement);
+        entry.Transform.X = x;
+        entry.Transform.Y = y;
+    }
+
+    private (double X, double Y) GetSlideOffset(ToastPlacement placement) =>
+    (
+        placement switch
         {
             ToastPlacement.TopLeft or ToastPlacement.BottomLeft => -SlideDistance,
             ToastPlacement.TopRight or ToastPlacement.BottomRight => SlideDistance,
             _ => 0,
-        };
-        entry.Transform.Y = entry.Placement switch
+        },
+        placement switch
         {
             ToastPlacement.TopCenter => -SlideDistance,
             ToastPlacement.BottomCenter => SlideDistance,
             _ => 0,
-        };
+        }
+    );
+
+    private float GetCurrentOpacity(ToastEntry entry)
+    {
+        if (!entry.IsCompositionOpacityActive)
+        {
+            return (float)Math.Clamp(entry.Control.Opacity, 0.0, 1.0);
+        }
+
+        double progress = OverlayCompositionAnimator.EvaluateProgress(
+            entry.OpacityStartTimestamp,
+            entry.OpacityDuration,
+            entry.OpacityEasing,
+            Stopwatch.GetTimestamp());
+        return (float)Math.Clamp(entry.OpacityFrom + ((entry.OpacityTo - entry.OpacityFrom) * progress), 0.0, 1.0);
+    }
+
+    private double GetCurrentReflowY(ToastEntry entry)
+    {
+        if (!entry.IsCompositionReflowActive)
+        {
+            return entry.ReflowTransform.Y;
+        }
+
+        long now = Stopwatch.GetTimestamp();
+        if (Stopwatch.GetElapsedTime(entry.ReflowStartTimestamp, now) >= entry.ReflowDuration)
+        {
+            entry.IsCompositionReflowActive = false;
+            return 0;
+        }
+
+        double progress = OverlayCompositionAnimator.EvaluateProgress(
+            entry.ReflowStartTimestamp,
+            entry.ReflowDuration,
+            entry.ReflowEasing,
+            now);
+        return entry.ReflowFromY * (1.0 - progress);
     }
 
     private TimeSpan GetEntryAnimationDuration() =>
@@ -726,50 +940,176 @@ public class ToastHost : ContentControl, IToastHost
     private TimeSpan GetReflowAnimationDuration() =>
         IsAnimationEnabled ? ReflowAnimationDuration : TimeSpan.Zero;
 
-    private Dictionary<ToastEntry, double> CapturePanelPositions(ToastPlacement placement) =>
-        _activeEntries
-            .Where(entry => entry.Placement == placement)
-            .ToDictionary(entry => entry, entry => entry.Control.Bounds.Position.Y);
+    private Dictionary<ToastEntry, double> CapturePanelPositions(ToastPlacement placement)
+    {
+        Dictionary<ToastEntry, double> positions = new();
+        for (int i = 0; i < _activeEntries.Count; i++)
+        {
+            ToastEntry entry = _activeEntries[i];
+            if (entry.Placement == placement)
+            {
+                positions[entry] = entry.Control.Bounds.Position.Y + GetCurrentReflowY(entry);
+            }
+        }
 
-    private void AnimateReflow(IReadOnlyDictionary<ToastEntry, double> previousPositions)
+        return positions;
+    }
+
+    private void AnimateReflowOnInsert(
+        ToastEntry insertedEntry,
+        Dictionary<ToastEntry, double> previousPositions)
     {
         if (previousPositions.Count == 0 || GetReflowAnimationDuration() <= TimeSpan.Zero)
         {
             return;
         }
 
-        UpdateLayout();
-        (ToastEntry Entry, int Version)[] movedEntries = previousPositions
-            .Where(pair => _activeEntries.Contains(pair.Key))
-            .Select(pair =>
+        double predictedShift = 0;
+        if (IsTopPlacement(insertedEntry.Placement))
+        {
+            double availableWidth = Bounds.Width > 0
+                ? Math.Max(0, Bounds.Width - ToastMargin.Left - ToastMargin.Right)
+                : double.PositiveInfinity;
+            insertedEntry.Control.Measure(new Size(availableWidth, double.PositiveInfinity));
+            if (insertedEntry.Control.DesiredSize.Height > 0)
             {
-                ToastEntry entry = pair.Key;
-                double delta = pair.Value + entry.ReflowTransform.Y - entry.Control.Bounds.Position.Y;
-                return (entry, delta);
-            })
-            .Where(item => Math.Abs(item.delta) > 0.01)
-            .Select(item =>
+                predictedShift = insertedEntry.Control.DesiredSize.Height + ToastSpacing;
+            }
+        }
+
+        List<(ToastEntry Entry, int Version, double PreviousVisualY)> movedEntries = new(previousPositions.Count);
+        foreach (KeyValuePair<ToastEntry, double> pair in previousPositions)
+        {
+            ToastEntry existing = pair.Key;
+            if (!existing.IsActive || existing.IsClosing)
             {
-                item.entry.ReflowVersion++;
-                item.entry.ReflowTransform.Transitions = null;
-                item.entry.ReflowTransform.Y = item.delta;
-                return (item.entry, item.entry.ReflowVersion);
-            })
-            .ToArray();
-        if (movedEntries.Length == 0)
+                continue;
+            }
+
+            double currentReflowY = GetCurrentReflowY(existing);
+            double immediateDelta = currentReflowY - predictedShift;
+            if (Math.Abs(immediateDelta) <= 0.01)
+            {
+                continue;
+            }
+
+            if (existing.IsCompositionReflowActive)
+            {
+                existing.IsCompositionReflowActive = false;
+                OverlayCompositionAnimator.StopTranslation(existing.Control, OverlayCompositionAnimator.ZeroVector);
+            }
+
+            existing.ReflowVersion++;
+            existing.ReflowTransform.Transitions = null;
+            existing.ReflowTransform.Y = immediateDelta;
+            movedEntries.Add((existing, existing.ReflowVersion, pair.Value));
+        }
+
+        if (movedEntries.Count > 0)
+        {
+            ScheduleReflowCompletion(movedEntries);
+        }
+    }
+
+    private void AnimateReflowOnRemove(
+        Dictionary<ToastEntry, double> previousPositions,
+        double removedY,
+        double removedHeight)
+    {
+        if (previousPositions.Count == 0 || GetReflowAnimationDuration() <= TimeSpan.Zero)
         {
             return;
         }
 
+        double shiftUp = removedHeight > 0 ? removedHeight + ToastSpacing : 0;
+        List<(ToastEntry Entry, int Version, double PreviousVisualY)> movedEntries = new(previousPositions.Count);
+
+        foreach (KeyValuePair<ToastEntry, double> pair in previousPositions)
+        {
+            ToastEntry existing = pair.Key;
+            if (!existing.IsActive || existing.IsClosing)
+            {
+                continue;
+            }
+
+            bool wasBelowRemoved = existing.Control.Bounds.Position.Y > removedY;
+            double currentReflowY = GetCurrentReflowY(existing);
+            double immediateDelta = wasBelowRemoved ? currentReflowY + shiftUp : currentReflowY;
+            if (Math.Abs(immediateDelta) <= 0.01)
+            {
+                continue;
+            }
+
+            if (existing.IsCompositionReflowActive)
+            {
+                existing.IsCompositionReflowActive = false;
+                OverlayCompositionAnimator.StopTranslation(existing.Control, OverlayCompositionAnimator.ZeroVector);
+            }
+
+            existing.ReflowVersion++;
+            existing.ReflowTransform.Transitions = null;
+            existing.ReflowTransform.Y = immediateDelta;
+            movedEntries.Add((existing, existing.ReflowVersion, pair.Value));
+        }
+
+        if (movedEntries.Count > 0)
+        {
+            ScheduleReflowCompletion(movedEntries);
+        }
+    }
+
+    private void ScheduleReflowCompletion(List<(ToastEntry Entry, int Version, double PreviousVisualY)> movedEntries)
+    {
         PresentationFrameScheduler.ScheduleAfterFirstFrame(this, () =>
         {
-            foreach ((ToastEntry movedEntry, int version) in movedEntries)
+            TimeSpan reflowDuration = GetReflowAnimationDuration();
+            long now = Stopwatch.GetTimestamp();
+            Easing easing = EntryAnimationEasing;
+
+            for (int i = 0; i < movedEntries.Count; i++)
             {
-                if (_activeEntries.Contains(movedEntry) && movedEntry.ReflowVersion == version)
+                (ToastEntry movedEntry, int version, double previousVisualY) = movedEntries[i];
+                if (!movedEntry.IsActive || movedEntry.IsClosing || movedEntry.ReflowVersion != version)
                 {
-                    ConfigureReflowTransition(movedEntry);
-                    movedEntry.ReflowTransform.Y = 0;
+                    continue;
                 }
+
+                double actualDelta = previousVisualY - movedEntry.Control.Bounds.Position.Y;
+                if (reflowDuration <= TimeSpan.Zero || Math.Abs(actualDelta) <= 0.01)
+                {
+                    movedEntry.IsCompositionReflowActive = false;
+                    OverlayCompositionAnimator.StopTranslation(movedEntry.Control, OverlayCompositionAnimator.ZeroVector);
+                    movedEntry.ReflowTransform.Transitions = null;
+                    movedEntry.ReflowTransform.Y = 0;
+                    ConfigureReflowTransition(movedEntry);
+                    continue;
+                }
+
+                if (OverlayCompositionAnimator.HasCompositionVisual(movedEntry.Control))
+                {
+                    movedEntry.ReflowTransform.Transitions = null;
+                    movedEntry.ReflowTransform.Y = 0;
+                    ConfigureReflowTransition(movedEntry);
+                    if (OverlayCompositionAnimator.TryAnimateTranslation(
+                        movedEntry.Control,
+                        new Vector3D(0, actualDelta, 0),
+                        default,
+                        reflowDuration,
+                        easing))
+                    {
+                        movedEntry.IsCompositionReflowActive = true;
+                        movedEntry.ReflowFromY = actualDelta;
+                        movedEntry.ReflowStartTimestamp = now;
+                        movedEntry.ReflowDuration = reflowDuration;
+                        movedEntry.ReflowEasing = easing;
+                        continue;
+                    }
+                }
+
+                movedEntry.ReflowTransform.Transitions = null;
+                movedEntry.ReflowTransform.Y = actualDelta;
+                ConfigureReflowTransition(movedEntry);
+                movedEntry.ReflowTransform.Y = 0;
             }
         });
     }
@@ -887,6 +1227,7 @@ public class ToastHost : ContentControl, IToastHost
             DetachControl(entry);
         }
 
+        _lifetimeTimer?.Stop();
         ActiveCount = 0;
         ClearPanelChildren();
 
@@ -913,8 +1254,13 @@ public class ToastHost : ContentControl, IToastHost
 
     private void DetachControl(ToastEntry entry)
     {
+        entry.IsActive = false;
+        entry.IsEntryAnimating = false;
+        entry.IsCompositionOpacityActive = false;
+        entry.IsCompositionReflowActive = false;
         entry.DisposePendingTimer();
         StopLifetime(entry, preserveRemaining: false);
+        OverlayCompositionAnimator.StopAll(entry.Control, finalTranslation: OverlayCompositionAnimator.ZeroVector);
         entry.Control.DismissRequested -= OnToastDismissRequested;
         entry.Control.PointerEntered -= OnToastPointerEntered;
         entry.Control.PointerExited -= OnToastPointerExited;
@@ -962,15 +1308,41 @@ public class ToastHost : ContentControl, IToastHost
 
         public TimeSpan Remaining { get; set; } = duration;
 
-        public DispatcherTimer? Timer { get; set; }
+        public long? ExpiresAtTimestamp { get; set; }
+
+        public bool IsLifetimeRunning => ExpiresAtTimestamp.HasValue;
 
         public IDisposable? PendingTimer { get; set; }
 
-        public long StartedTimestamp { get; set; }
+        public bool IsActive { get; set; } = true;
 
         public bool IsClosing { get; set; }
 
         public bool IsEntryPending { get; set; }
+
+        public bool IsEntryAnimating { get; set; }
+
+        public bool IsCompositionOpacityActive { get; set; }
+
+        public float OpacityFrom { get; set; }
+
+        public float OpacityTo { get; set; }
+
+        public long OpacityStartTimestamp { get; set; }
+
+        public TimeSpan OpacityDuration { get; set; }
+
+        public Easing? OpacityEasing { get; set; }
+
+        public bool IsCompositionReflowActive { get; set; }
+
+        public double ReflowFromY { get; set; }
+
+        public long ReflowStartTimestamp { get; set; }
+
+        public TimeSpan ReflowDuration { get; set; }
+
+        public Easing? ReflowEasing { get; set; }
 
         public int ReflowVersion { get; set; }
 

@@ -43,6 +43,8 @@ public class Loading : ContentControl
 
     private bool _animationFrameRequested;
     private int _animationGeneration;
+    private double _animationPhase;
+    private TimeSpan? _lastFrameTimestamp;
     private TopLevel? _topLevel;
     private Pen? _cachedTrackPen;
     private IBrush? _cachedTrackPenBrush;
@@ -51,6 +53,13 @@ public class Loading : ContentControl
     private IBrush? _cachedIndicatorPenBrush;
     private double _cachedIndicatorPenThickness;
     private PenLineCap _cachedIndicatorPenLineCap;
+
+    private readonly Dictionary<int, StreamGeometry> _ringArcCache = [];
+    private double _cachedRingArcRadius;
+    private StreamGeometry? _cachedDoubleRingOuterArc;
+    private double _cachedDoubleRingOuterRadius;
+    private StreamGeometry? _cachedDoubleRingInnerArc;
+    private double _cachedDoubleRingInnerRadius;
 
     static Loading()
     {
@@ -185,13 +194,28 @@ public class Loading : ContentControl
         _topLevel = null;
         _animationGeneration++;
         _animationFrameRequested = false;
+        _lastFrameTimestamp = null;
         base.OnDetachedFromVisualTree(e);
     }
 
-    private double GetAnimationProgress()
+    private double GetAnimationProgress() => _animationPhase;
+
+    private StreamGeometry GetCachedCanonicalRingArc(double radius, double sweep)
     {
-        double duration = Math.Max(1, AnimationDuration.TotalMilliseconds);
-        return (TimeProvider.System.GetTimestamp() / (double)TimeProvider.System.TimestampFrequency * 1000 / duration) % 1;
+        if (_cachedRingArcRadius != radius)
+        {
+            _cachedRingArcRadius = radius;
+            _ringArcCache.Clear();
+        }
+
+        int sweepKey = Math.Clamp((int)Math.Round(sweep * 2), 1, 719);
+        if (!_ringArcCache.TryGetValue(sweepKey, out StreamGeometry? geometry))
+        {
+            geometry = RingDrawing.CreateArcStreamGeometry(default, radius, 0, sweepKey * 0.5);
+            _ringArcCache[sweepKey] = geometry;
+        }
+
+        return geometry;
     }
 
     private void DrawRing(DrawingContext context, double progress)
@@ -213,8 +237,11 @@ public class Loading : ContentControl
         }
 
         (double startAngle, double sweep) = CalculateRingArc(progress);
-        StreamGeometry geometry = RingDrawing.CreateArcStreamGeometry(center, radius, startAngle, sweep);
-        context.DrawGeometry(null, GetIndicatorPen(IndicatorBrush, thickness, PenLineCap.Round), geometry);
+        StreamGeometry geometry = GetCachedCanonicalRingArc(radius, sweep);
+        using (context.PushTransform(Matrix.CreateRotation(startAngle * Math.PI / 180.0) * Matrix.CreateTranslation(center.X, center.Y)))
+        {
+            context.DrawGeometry(null, GetIndicatorPen(IndicatorBrush, thickness, PenLineCap.Round), geometry);
+        }
     }
 
     internal static PathGeometry CreateRingArcGeometry(Point center, double radius, double startAngle, double sweep) =>
@@ -353,13 +380,28 @@ public class Loading : ContentControl
             return;
         }
 
-        StreamGeometry outer = RingDrawing.CreateArcStreamGeometry(center, outerRadius, (progress * 360) - 90, 135);
-        StreamGeometry inner = RingDrawing.CreateArcStreamGeometry(center, innerRadius, (-progress * 360) - 90, 110);
-        Pen pen = GetIndicatorPen(IndicatorBrush, thickness, PenLineCap.Round);
-        context.DrawGeometry(null, pen, outer);
-        using (context.PushOpacity(0.65))
+        if (_cachedDoubleRingOuterArc is null || _cachedDoubleRingOuterRadius != outerRadius)
         {
-            context.DrawGeometry(null, pen, inner);
+            _cachedDoubleRingOuterRadius = outerRadius;
+            _cachedDoubleRingOuterArc = RingDrawing.CreateArcStreamGeometry(default, outerRadius, -90, 135);
+        }
+
+        if (_cachedDoubleRingInnerArc is null || _cachedDoubleRingInnerRadius != innerRadius)
+        {
+            _cachedDoubleRingInnerRadius = innerRadius;
+            _cachedDoubleRingInnerArc = RingDrawing.CreateArcStreamGeometry(default, innerRadius, -90, 110);
+        }
+
+        Pen pen = GetIndicatorPen(IndicatorBrush, thickness, PenLineCap.Round);
+        using (context.PushTransform(Matrix.CreateRotation(progress * Math.Tau) * Matrix.CreateTranslation(center.X, center.Y)))
+        {
+            context.DrawGeometry(null, pen, _cachedDoubleRingOuterArc);
+        }
+
+        using (context.PushOpacity(0.65))
+        using (context.PushTransform(Matrix.CreateRotation(-progress * Math.Tau) * Matrix.CreateTranslation(center.X, center.Y)))
+        {
+            context.DrawGeometry(null, pen, _cachedDoubleRingInnerArc);
         }
     }
 
@@ -395,6 +437,11 @@ public class Loading : ContentControl
 
     private void OnAnimationStateChanged()
     {
+        if (!CanAnimate())
+        {
+            _lastFrameTimestamp = null;
+        }
+
         InvalidateVisual();
         RequestAnimationFrame();
     }
@@ -409,6 +456,7 @@ public class Loading : ContentControl
         {
             _animationGeneration++;
             _animationFrameRequested = false;
+            _lastFrameTimestamp = null;
         }
     }
 
@@ -434,7 +482,7 @@ public class Loading : ContentControl
         topLevel.RequestAnimationFrame(timestamp => OnAnimationFrame(timestamp, generation));
     }
 
-    private void OnAnimationFrame(TimeSpan _, int generation)
+    private void OnAnimationFrame(TimeSpan timestamp, int generation)
     {
         if (generation != _animationGeneration)
         {
@@ -444,9 +492,18 @@ public class Loading : ContentControl
         _animationFrameRequested = false;
         if (!CanAnimate())
         {
+            _lastFrameTimestamp = null;
             return;
         }
 
+        if (_lastFrameTimestamp is { } last)
+        {
+            double deltaMs = Math.Clamp((timestamp - last).TotalMilliseconds, 0, 100);
+            double duration = Math.Max(1, AnimationDuration.TotalMilliseconds);
+            _animationPhase = (_animationPhase + (deltaMs / duration)) % 1.0;
+        }
+
+        _lastFrameTimestamp = timestamp;
         InvalidateVisual();
         RequestAnimationFrame();
     }

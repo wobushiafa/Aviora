@@ -21,15 +21,22 @@ public sealed class BackdropBlur : TemplatedControl
         AvaloniaProperty.Register<BackdropBlur, double>(nameof(RenderScale), 1,
             validate: value => double.IsFinite(value) && value >= 0.25 && value <= 1);
 
-    // Delegate surface rendering to Border for its cached geometry, asymmetric borders,
-    // individual corner radii, and BackgroundSizing behavior. This is not a visual child.
-    private readonly Border _surface = new();
+    // Delegate surface rendering to a real visual child Border so it inherits VisualRoot
+    // HiDPI layout rounding, caches its own border geometry, and never triggers Measure/Arrange in Render().
+    private readonly Border _surface = new() { IsHitTestVisible = false };
     private readonly BackdropResourcesOwner _backdropResources = new();
+
+    /// <summary>Initializes a new backdrop blur surface.</summary>
+    public BackdropBlur()
+    {
+        LogicalChildren.Add(_surface);
+        VisualChildren.Add(_surface);
+        SyncSurfaceProperties();
+    }
 
     static BackdropBlur()
     {
-        AffectsRender<BackdropBlur>(BlurRadiusProperty, RenderScaleProperty, BackgroundProperty, BackgroundSizingProperty,
-            BorderBrushProperty, BorderThicknessProperty, CornerRadiusProperty);
+        AffectsRender<BackdropBlur>(BlurRadiusProperty, RenderScaleProperty, CornerRadiusProperty);
         IsVisibleProperty.Changed.AddClassHandler<BackdropBlur>((control, e) =>
         {
             if (!e.GetNewValue<bool>())
@@ -37,6 +44,34 @@ public sealed class BackdropBlur : TemplatedControl
                 control._backdropResources.ReleaseTransientSurfaces();
             }
         });
+        BackgroundProperty.Changed.AddClassHandler<BackdropBlur>((control, _) => control.SyncSurfaceProperties());
+        BackgroundSizingProperty.Changed.AddClassHandler<BackdropBlur>((control, _) => control.SyncSurfaceProperties());
+        BorderBrushProperty.Changed.AddClassHandler<BackdropBlur>((control, _) => control.SyncSurfaceProperties());
+        BorderThicknessProperty.Changed.AddClassHandler<BackdropBlur>((control, _) => control.SyncSurfaceProperties());
+        CornerRadiusProperty.Changed.AddClassHandler<BackdropBlur>((control, _) => control.SyncSurfaceProperties());
+    }
+
+    /// <inheritdoc />
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        _surface.Measure(availableSize);
+        return base.MeasureOverride(availableSize);
+    }
+
+    /// <inheritdoc />
+    protected override Size ArrangeOverride(Size finalSize)
+    {
+        _surface.Arrange(new Rect(finalSize));
+        return finalSize;
+    }
+
+    private void SyncSurfaceProperties()
+    {
+        _surface.Background = Background;
+        _surface.BackgroundSizing = BackgroundSizing;
+        _surface.BorderBrush = BorderBrush;
+        _surface.BorderThickness = BorderThickness;
+        _surface.CornerRadius = CornerRadius;
     }
 
     /// <inheritdoc />
@@ -75,15 +110,6 @@ public sealed class BackdropBlur : TemplatedControl
 
         if (BlurRadius > 0)
             context.Custom(new BackdropOperation(bounds, CornerRadius, BlurRadius, RenderScale, _backdropResources));
-
-        _surface.Background = Background;
-        _surface.BackgroundSizing = BackgroundSizing;
-        _surface.BorderBrush = BorderBrush;
-        _surface.BorderThickness = BorderThickness;
-        _surface.CornerRadius = CornerRadius;
-        _surface.Measure(bounds.Size);
-        _surface.Arrange(bounds);
-        _surface.Render(context);
     }
 
     // Operations keep immutable drawing parameters. Only their render resources are
@@ -384,7 +410,19 @@ public sealed class BackdropBlur : TemplatedControl
             {
                 canvas.ClipRoundRect(_clip!, SKClipOperation.Intersect, antialias: true);
                 canvas.ResetMatrix();
-                canvas.DrawImage(cleanImage, cleanRect.Left, cleanRect.Top, _paint);
+                if (cleanImage.Width == cleanRect.Width && cleanImage.Height == cleanRect.Height)
+                {
+                    canvas.DrawImage(cleanImage, cleanRect.Left, cleanRect.Top, _paint);
+                }
+                else
+                {
+                    canvas.DrawImage(
+                        cleanImage,
+                        new SKRect(0, 0, cleanRect.Width, cleanRect.Height),
+                        new SKRect(cleanRect.Left, cleanRect.Top, cleanRect.Right, cleanRect.Bottom),
+                        NearestSampling,
+                        _paint);
+                }
             }
             finally
             {
@@ -434,6 +472,11 @@ public sealed class BackdropBlur : TemplatedControl
                 dst, NearestSampling, _copyPaint);
         }
 
+        private static int AlignCapacity16(int size) => ((size + 15) / 16) * 16;
+
+        private static float QuantizeSigma(float sigma) =>
+            sigma >= 0.1f ? MathF.Max(0.05f, MathF.Round(sigma * 20f) / 20f) : sigma;
+
         private bool EnsureAndPatchCleanBackdrop(SKSurface sourceSurface, SKImage snapshot, GRContext? gpu,
             SKRect deviceRect, float sigmaX, float sigmaY, SKRectI visible, SKRect neededRectF,
             out bool fullCleanVisible, out SKRectI renderCapture)
@@ -471,7 +514,9 @@ public sealed class BackdropBlur : TemplatedControl
                     expanded.Intersect(maxRect);
                     if (expanded.Width <= 0 || expanded.Height <= 0) return false;
 
-                    var info = new SKImageInfo(expanded.Width, expanded.Height, snapshot.ColorType, SKAlphaType.Premul, colorSpace);
+                    int capWidth = AlignCapacity16(expanded.Width);
+                    int capHeight = AlignCapacity16(expanded.Height);
+                    var info = new SKImageInfo(capWidth, capHeight, snapshot.ColorType, SKAlphaType.Premul, colorSpace);
                     var grown = CreateSurface(info, effectiveGpu);
                     if (grown is null) return false;
 
@@ -480,10 +525,11 @@ public sealed class BackdropBlur : TemplatedControl
                     {
                         if (previousImage is not null)
                         {
+                            var oldSrc = new SKRect(0, 0, _cleanRect.Width, _cleanRect.Height);
                             var oldDst = new SKRect(
                                 _cleanRect.Left - expanded.Left, _cleanRect.Top - expanded.Top,
                                 _cleanRect.Right - expanded.Left, _cleanRect.Bottom - expanded.Top);
-                            grown.Canvas.DrawImage(previousImage, oldDst, NearestSampling, _copyPaint);
+                            grown.Canvas.DrawImage(previousImage, oldSrc, oldDst, NearestSampling, _copyPaint);
                         }
                     }
                     _cleanBackdrop.Dispose();
@@ -499,9 +545,17 @@ public sealed class BackdropBlur : TemplatedControl
             else
             {
                 var initial = fullCleanVisible ? maxRect : needed;
-                var info = new SKImageInfo(initial.Width, initial.Height, snapshot.ColorType, SKAlphaType.Premul, colorSpace);
-                if (!compatible || _cleanInfo.Width != info.Width || _cleanInfo.Height != info.Height)
+                bool fitsExisting = compatible
+                    && _cleanInfo.Width >= initial.Width
+                    && _cleanInfo.Height >= initial.Height
+                    && _cleanInfo.Width <= Math.Max(64, initial.Width * 2)
+                    && _cleanInfo.Height <= Math.Max(64, initial.Height * 2);
+                if (!fitsExisting)
                 {
+                    bool growing = compatible && (initial.Width > _cleanInfo.Width || initial.Height > _cleanInfo.Height);
+                    int capWidth = growing ? AlignCapacity16(initial.Width) : initial.Width;
+                    int capHeight = growing ? AlignCapacity16(initial.Height) : initial.Height;
+                    var info = new SKImageInfo(capWidth, capHeight, snapshot.ColorType, SKAlphaType.Premul, colorSpace);
                     DisposeCleanBackdrop();
                     _cleanBackdrop = CreateSurface(info, effectiveGpu);
                     if (_cleanBackdrop is null) return false;
@@ -533,7 +587,9 @@ public sealed class BackdropBlur : TemplatedControl
             if (!EnsureWorkSurfaces(info, source.IsTextureBacked ? gpu : null)) return null;
 
             _paint ??= new SKPaint { BlendMode = SKBlendMode.Src, Color = SKColors.White };
-            UpdateFilter(sigmaX * width / capture.Width, sigmaY * height / capture.Height);
+            UpdateFilter(
+                QuantizeSigma(sigmaX * width / capture.Width),
+                QuantizeSigma(sigmaY * height / capture.Height));
             _paint.ImageFilter = _blur;
             _blurSurface!.Canvas.Clear(SKColors.Transparent);
             _blurSurface.Canvas.DrawImage(source,

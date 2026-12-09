@@ -159,6 +159,29 @@ public class LoadingTests
     }
 
     [AvaloniaFact]
+    public void DoubleRing_and_Ring_cached_geometries_render_across_repeated_frames()
+    {
+        foreach (LoadingIndicatorStyle style in new[] { LoadingIndicatorStyle.Ring, LoadingIndicatorStyle.DoubleRing })
+        {
+            var loading = new Loading
+            {
+                Width = 48,
+                Height = 48,
+                IndicatorStyle = style,
+                IndicatorBrush = Brushes.White,
+                TrackBrush = Brushes.Gray,
+            };
+            loading.Measure(new Size(48, 48));
+            loading.Arrange(new Rect(0, 0, 48, 48));
+
+            int first = CountVisiblePixels(loading);
+            int second = CountVisiblePixels(loading);
+            Assert.True(first > 20);
+            Assert.Equal(first, second);
+        }
+    }
+
+    [AvaloniaFact]
     public void Zero_size_indicator_renders_no_pixels_and_rejects_infinite_stroke()
     {
         foreach (LoadingIndicatorStyle style in Enum.GetValues<LoadingIndicatorStyle>())

@@ -16,6 +16,34 @@ public class Thermometer : Control
     private double _tickLabelCacheWidth;
     private bool _tickLabelCacheValid;
 
+    private Pen? _cachedTubePen;
+    private IBrush? _cachedTubeBrush;
+    private double _cachedTubeThickness;
+    private Pen? _cachedTickPen;
+    private IBrush? _cachedTickBrush;
+    private double _cachedTickPenThickness;
+
+    private StreamGeometry? _cachedTicksGeometry;
+    private double _cachedTicksStartX;
+    private double _cachedTicksTubeTop;
+    private double _cachedTicksTubeBottom;
+    private double _cachedTicksLength;
+    private int _cachedTicksCount = -1;
+
+    private Geometry? _cachedFullRangeLiquidGeometry;
+    private double _cachedFullCenterX;
+    private double _cachedFullBulbCenterY;
+    private double _cachedFullTubeTop;
+    private double _cachedFullLiquidThickness;
+    private double _cachedFullLiquidRadius;
+
+    private Geometry? _cachedLiquidGeometry;
+    private double _cachedLiquidCenterX;
+    private double _cachedLiquidBulbCenterY;
+    private double _cachedLiquidFillTop;
+    private double _cachedLiquidThickness;
+    private double _cachedLiquidRadius;
+
     public static readonly StyledProperty<double> MinimumProperty =
         AvaloniaProperty.Register<Thermometer, double>(nameof(Minimum));
     public static readonly StyledProperty<double> MaximumProperty =
@@ -209,7 +237,7 @@ public class Thermometer : Control
             return;
         }
 
-        var tubePen = new Pen(TubeBrush, tubeThickness, lineCap: PenLineCap.Round);
+        Pen tubePen = GetTubePen(TubeBrush, tubeThickness);
         context.DrawLine(tubePen, new Point(centerX, tubeTop), new Point(centerX, bulbCenterY));
         context.DrawEllipse(TubeBrush, null, new Point(centerX, bulbCenterY), bulbRadius, bulbRadius);
 
@@ -224,7 +252,7 @@ public class Thermometer : Control
         double fillTop = progress <= 0
             ? shoulderY
             : tubeBottom - (progress * usableHeight);
-        Geometry liquidGeometry = CreateLiquidGeometry(
+        Geometry liquidGeometry = GetCachedLiquidGeometry(
             centerX,
             bulbCenterY,
             fillTop,
@@ -331,7 +359,7 @@ public class Thermometer : Control
             return;
         }
 
-        Geometry fullRangeGeometry = CreateLiquidGeometry(
+        Geometry fullRangeGeometry = GetCachedFullRangeLiquidGeometry(
             centerX,
             bulbCenterY,
             tubeTop,
@@ -341,6 +369,116 @@ public class Thermometer : Control
         {
             context.DrawGeometry(LiquidBrush, null, fullRangeGeometry);
         }
+    }
+
+    private Pen GetTubePen(IBrush? brush, double thickness)
+    {
+        if (_cachedTubePen is null || !ReferenceEquals(_cachedTubeBrush, brush) || _cachedTubeThickness != thickness)
+        {
+            _cachedTubeBrush = brush;
+            _cachedTubeThickness = thickness;
+            _cachedTubePen = new Pen(brush, thickness, lineCap: PenLineCap.Round);
+        }
+
+        return _cachedTubePen;
+    }
+
+    private Pen GetTickPen(IBrush? brush, double thickness)
+    {
+        if (_cachedTickPen is null || !ReferenceEquals(_cachedTickBrush, brush) || _cachedTickPenThickness != thickness)
+        {
+            _cachedTickBrush = brush;
+            _cachedTickPenThickness = thickness;
+            _cachedTickPen = new Pen(brush, thickness);
+        }
+
+        return _cachedTickPen;
+    }
+
+    private Geometry GetCachedLiquidGeometry(
+        double centerX,
+        double bulbCenterY,
+        double fillTop,
+        double liquidThickness,
+        double liquidRadius)
+    {
+        if (_cachedLiquidGeometry is null ||
+            _cachedLiquidCenterX != centerX ||
+            _cachedLiquidBulbCenterY != bulbCenterY ||
+            _cachedLiquidFillTop != fillTop ||
+            _cachedLiquidThickness != liquidThickness ||
+            _cachedLiquidRadius != liquidRadius)
+        {
+            _cachedLiquidCenterX = centerX;
+            _cachedLiquidBulbCenterY = bulbCenterY;
+            _cachedLiquidFillTop = fillTop;
+            _cachedLiquidThickness = liquidThickness;
+            _cachedLiquidRadius = liquidRadius;
+            _cachedLiquidGeometry = CreateLiquidGeometry(centerX, bulbCenterY, fillTop, liquidThickness, liquidRadius);
+        }
+
+        return _cachedLiquidGeometry;
+    }
+
+    private Geometry GetCachedFullRangeLiquidGeometry(
+        double centerX,
+        double bulbCenterY,
+        double tubeTop,
+        double liquidThickness,
+        double liquidRadius)
+    {
+        if (_cachedFullRangeLiquidGeometry is null ||
+            _cachedFullCenterX != centerX ||
+            _cachedFullBulbCenterY != bulbCenterY ||
+            _cachedFullTubeTop != tubeTop ||
+            _cachedFullLiquidThickness != liquidThickness ||
+            _cachedFullLiquidRadius != liquidRadius)
+        {
+            _cachedFullCenterX = centerX;
+            _cachedFullBulbCenterY = bulbCenterY;
+            _cachedFullTubeTop = tubeTop;
+            _cachedFullLiquidThickness = liquidThickness;
+            _cachedFullLiquidRadius = liquidRadius;
+            _cachedFullRangeLiquidGeometry = CreateLiquidGeometry(centerX, bulbCenterY, tubeTop, liquidThickness, liquidRadius);
+        }
+
+        return _cachedFullRangeLiquidGeometry;
+    }
+
+    private void EnsureTicksGeometry(double startX, double tubeTop, double tubeBottom, double tickLength, int count)
+    {
+        if (_cachedTicksGeometry is not null &&
+            _cachedTicksStartX == startX &&
+            _cachedTicksTubeTop == tubeTop &&
+            _cachedTicksTubeBottom == tubeBottom &&
+            _cachedTicksLength == tickLength &&
+            _cachedTicksCount == count)
+        {
+            return;
+        }
+
+        _cachedTicksStartX = startX;
+        _cachedTicksTubeTop = tubeTop;
+        _cachedTicksTubeBottom = tubeBottom;
+        _cachedTicksLength = tickLength;
+        _cachedTicksCount = count;
+
+        var geometry = new StreamGeometry();
+        using (StreamGeometryContext gc = geometry.Open())
+        {
+            double span = tubeBottom - tubeTop;
+            for (int index = 0; index <= count; index++)
+            {
+                double progress = index / (double)count;
+                double y = tubeBottom - (progress * span);
+                double length = index == 0 || index == count ? tickLength : tickLength * 0.72;
+                gc.BeginFigure(new Point(startX, y), false);
+                gc.LineTo(new Point(startX + length, y));
+                gc.EndFigure(false);
+            }
+        }
+
+        _cachedTicksGeometry = geometry;
     }
 
     private void DrawTicks(
@@ -358,24 +496,32 @@ public class Thermometer : Control
             return;
         }
 
-        Pen? tickPen = ShowTicks ? new Pen(TickBrush, Math.Max(1, tubeThickness * 0.16)) : null;
         double startX = centerX + (tubeThickness / 2) + tickGap;
+        if (ShowTicks)
+        {
+            EnsureTicksGeometry(startX, tubeTop, tubeBottom, tickLength, count);
+            if (_cachedTicksGeometry is not null)
+            {
+                context.DrawGeometry(null, GetTickPen(TickBrush, Math.Max(1, tubeThickness * 0.16)), _cachedTicksGeometry);
+            }
+        }
+
+        if (!ShowTickLabels)
+        {
+            return;
+        }
+
         double labelX = startX + tickLength + Math.Max(0, TickLabelSpacing);
+        double span = tubeBottom - tubeTop;
         for (int index = 0; index <= count; index++)
         {
-            double progress = index / (double)count;
-            double y = tubeBottom - (progress * (tubeBottom - tubeTop));
-            if (tickPen is not null)
-            {
-                double length = index == 0 || index == count ? tickLength : tickLength * 0.72;
-                context.DrawLine(tickPen, new Point(startX, y), new Point(startX + length, y));
-            }
-
-            if (!ShowTickLabels || !ShouldDrawTickLabel(index, count, TickLabelInterval))
+            if (!ShouldDrawTickLabel(index, count, TickLabelInterval))
             {
                 continue;
             }
 
+            double progress = index / (double)count;
+            double y = tubeBottom - (progress * span);
             double value = Minimum + (progress * (Maximum - Minimum));
             FormattedText label = GetTickLabel(index, value);
             context.DrawText(label, new Point(labelX, y - (label.Height / 2)));

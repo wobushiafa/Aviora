@@ -66,7 +66,6 @@ public class ColumnChart : CartesianChart
             MaxBarWidthProperty,
             BarSpacingRatioProperty,
             ColumnBackgroundBrushProperty,
-            HoverSlotBrushProperty,
             DefaultBrushProperty,
             SelectedBarBrushProperty,
             SelectionOverlayBrushProperty,
@@ -101,10 +100,19 @@ public class ColumnChart : CartesianChart
 
     internal int RenderStateBuildCount => _renderer.StateBuildCount;
 
+    internal int ColumnDownsampleComputeCount => _renderer.ResolveColumnIndicesComputeCount;
+
+    internal bool HasCachedGridPen => _renderer.HasCachedGridPen;
+
+    internal bool HasCachedPlotBorderPen => _renderer.HasCachedPlotBorderPen;
+
+    internal int[]? GetResolvedColumnIndices() =>
+        _renderer.GetOrResolveColumnIndices(this, _renderer.GetOrEnsureState(this, ChartItems));
+
     internal ChartAxisScale GetCurrentScale() => _renderer.GetScale(this, ChartItems);
 
     internal Point? GetCrosshairSnapPoint(int hoveredItemIndex) =>
-        _renderer.GetCrosshairSnapPoint(this, ChartItems, AnimatedValues, hoveredItemIndex);
+        GetCurrentCrosshairSnapPoint(hoveredItemIndex);
 
     internal int HitTestPoint(Point point) => _renderer.HitTest(this, ChartItems, point);
 
@@ -160,7 +168,9 @@ public class ColumnChart : CartesianChart
 
         foreach (ColumnChartSeries? series in Series)
         {
-            if (series != null && ReferenceEquals(collection, series.ItemsSource))
+            if (series != null &&
+                (ReferenceEquals(collection, series.ItemsSource) ||
+                 (series.ItemsSource == null && ReferenceEquals(collection, series.Values))))
             {
                 return true;
             }
@@ -168,6 +178,14 @@ public class ColumnChart : CartesianChart
 
         return false;
     }
+
+    internal override bool TryApplyIncrementalDataChange(
+        List<IChartDataPoint> currentItems,
+        object? sender,
+        ChartDataObserver.CollectionChangeInfo change) =>
+        Series?.Any() == true
+            ? ChartDataPipeline.TryApplyIncrementalColumnSeries(currentItems, Series, sender, change)
+            : base.TryApplyIncrementalDataChange(currentItems, sender, change);
 
     internal override IReadOnlyList<ChartDataPipeline.ChartSeriesMeta> GetSeriesMetadata()
     {
@@ -199,7 +217,19 @@ public class ColumnChart : CartesianChart
         return result;
     }
 
-    internal override bool HasHoverVisuals() => base.HasHoverVisuals() || HoverSlotBrush != null;
+    internal override ChartRenderState? TryGetCurrentRenderState(IReadOnlyList<IChartDataPoint> items) =>
+        ReferenceEquals(items, ChartItems) ? _renderer.GetOrEnsureState(this, items) : null;
+
+    internal override bool HasHoverVisuals() => base.HasHoverVisuals() || HasHoverCategoryVisuals();
+
+    internal override bool HasHoverCategoryVisuals() => HoverSlotBrush != null;
+
+    internal override Point? GetCurrentCrosshairSnapPoint(int hoveredItemIndex) =>
+        _renderer.GetCrosshairSnapPoint(this, ChartItems, AnimatedValues, hoveredItemIndex);
+
+    internal override bool IsInteractionOverlayProperty(AvaloniaProperty property) =>
+        base.IsInteractionOverlayProperty(property) ||
+        property == HoverSlotBrushProperty;
 
     internal override bool IsSeriesDataAffectingProperty(AvaloniaProperty property) =>
         property == ColumnChartSeries.ItemsSourceProperty ||
@@ -212,7 +242,7 @@ public class ColumnChart : CartesianChart
         if (change.Property == SeriesProperty)
         {
             SubscribeToCollections();
-            HandleNewData();
+            HandleNewData(immediate: true);
         }
     }
 
@@ -251,6 +281,15 @@ public class ColumnChart : CartesianChart
     protected override void RenderChart(DrawingContext context)
     {
         _renderer.Render(
+            context,
+            this,
+            ChartItems,
+            AnimatedValues);
+    }
+
+    internal override void RenderInteractionOverlay(DrawingContext context)
+    {
+        _renderer.RenderInteractionOverlay(
             context,
             this,
             ChartItems,

@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Animation.Easings;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
+using Avalonia.Layout;
 using Avalonia.VisualTree;
 
 namespace Aviora.Controls;
@@ -61,6 +62,7 @@ public class Hero : ContentControl
         TagProperty.Changed.AddClassHandler<Hero>((hero, e) => hero.OnTagChanged(e.OldValue, e.NewValue));
         IsHeroEnabledProperty.Changed.AddClassHandler<Hero>((hero, _) => hero.SyncVisibilityState());
         IsVisibleProperty.Changed.AddClassHandler<Hero>((hero, _) => hero.SyncVisibilityState());
+        BoundsProperty.Changed.AddClassHandler<Hero>((hero, _) => hero.OnBoundsOrViewportChanged());
     }
 
     /// <summary>Gets or sets whether this control participates in hero transitions.</summary>
@@ -190,14 +192,15 @@ public class Hero : ContentControl
 
         if (_host is not null && _isRegisteredAsVisible && _registeredTag is not null)
         {
+            object departingTag = _registeredTag;
             TryGetCurrentBoundsInHost(_host, out _);
             directExitStarted = _host.NotifyHeroDeparting(
                 this,
-                _registeredTag,
+                departingTag,
                 _lastBoundsInHost,
                 _lastRenderScaling,
                 allowDirectSourceFlight: true);
-            _host.UnregisterHero(this);
+            _host.UnregisterHero(this, departingTag);
             _isRegisteredAsVisible = false;
             _registeredTag = null;
         }
@@ -222,12 +225,14 @@ public class Hero : ContentControl
         SyncVisibilityState();
     }
 
+    internal void NotifyAncestorVisibilityChanged() => SyncVisibilityState();
+
     /// <inheritdoc />
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
         _host = this.FindAncestorOfType<HeroHost>();
-        LayoutUpdated += OnHostLayoutUpdated;
+        EffectiveViewportChanged += OnEffectiveViewportChanged;
 
         if (_host is not null)
         {
@@ -240,12 +245,13 @@ public class Hero : ContentControl
     /// <inheritdoc />
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
-        LayoutUpdated -= OnHostLayoutUpdated;
+        EffectiveViewportChanged -= OnEffectiveViewportChanged;
 
         if (_host is not null && _isRegisteredAsVisible && _registeredTag is not null)
         {
-            _host.NotifyHeroDeparting(this, _registeredTag, _lastBoundsInHost, _lastRenderScaling);
-            _host.UnregisterHero(this);
+            object departingTag = _registeredTag;
+            _host.NotifyHeroDeparting(this, departingTag, _lastBoundsInHost, _lastRenderScaling);
+            _host.UnregisterHero(this, departingTag);
         }
 
         _isRegisteredAsVisible = false;
@@ -263,7 +269,10 @@ public class Hero : ContentControl
         base.OnDetachedFromVisualTree(e);
     }
 
-    private void OnHostLayoutUpdated(object? sender, EventArgs e)
+    private void OnEffectiveViewportChanged(object? sender, EffectiveViewportChangedEventArgs e) =>
+        OnBoundsOrViewportChanged();
+
+    private void OnBoundsOrViewportChanged()
     {
         if (_host is null)
         {
@@ -287,8 +296,9 @@ public class Hero : ContentControl
 
         if (_isRegisteredAsVisible && oldValue is not null)
         {
+            TryGetCurrentBoundsInHost(_host, out _);
             _host.NotifyHeroDeparting(this, oldValue, _lastBoundsInHost, _lastRenderScaling);
-            _host.UnregisterHero(this);
+            _host.UnregisterHero(this, oldValue);
             _isRegisteredAsVisible = false;
             _registeredTag = null;
         }
@@ -316,6 +326,7 @@ public class Hero : ContentControl
         else if (!shouldBeActive && _isRegisteredAsVisible)
         {
             object? departingTag = _registeredTag ?? tag;
+            TryGetCurrentBoundsInHost(_host, out _);
             _isRegisteredAsVisible = false;
             _registeredTag = null;
             if (departingTag is not null)
@@ -323,7 +334,7 @@ public class Hero : ContentControl
                 _host.NotifyHeroDeparting(this, departingTag, _lastBoundsInHost, _lastRenderScaling);
             }
 
-            _host.UnregisterHero(this);
+            _host.UnregisterHero(this, departingTag);
         }
     }
 }

@@ -1,12 +1,16 @@
 using Avalonia;
+using Avalonia.Animation;
+using Avalonia.Animation.Easings;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Media;
+using Avalonia.Rendering.Composition;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Aviora.Controls.Presentation;
 using Aviora.Presentation.Dialogs;
 
 namespace Aviora.Controls.Tests;
@@ -1219,6 +1223,117 @@ public class DialogTests
             window.MouseUp(new Point(20, 20), MouseButton.Left, RawInputModifiers.None);
 
             Assert.False(dialog.IsOpen);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public void OverlayCompositionAnimator_handles_detached_fallback_attached_animations_and_sync_helpers()
+    {
+        var detached = new Border { Width = 100, Height = 80 };
+        Assert.False(OverlayCompositionAnimator.HasCompositionVisual(detached));
+        Assert.False(OverlayCompositionAnimator.TryAnimateOpacity(detached, 0f, 1f, TimeSpan.FromMilliseconds(120)));
+        Assert.False(OverlayCompositionAnimator.TryAnimateTranslation(detached, new Vector3D(20, 0, 0), default, TimeSpan.FromMilliseconds(120)));
+        Assert.False(OverlayCompositionAnimator.TryAnimateOffset(detached, new Vector3D(0, 10, 0), default, TimeSpan.FromMilliseconds(120)));
+        Assert.False(OverlayCompositionAnimator.TryAnimateScale(detached, new Vector3D(0.95, 0.95, 1), new Vector3D(1, 1, 1), default, TimeSpan.FromMilliseconds(120)));
+
+        var attached = new Border { Width = 120, Height = 80, Opacity = 0 };
+        var transitions = new Transitions
+        {
+            new DoubleTransition { Property = Visual.OpacityProperty, Duration = TimeSpan.FromMilliseconds(200) },
+        };
+        attached.Transitions = transitions;
+        var window = new Window { Width = 300, Height = 200, Content = attached };
+
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.True(OverlayCompositionAnimator.HasCompositionVisual(attached));
+            Assert.False(OverlayCompositionAnimator.TryAnimateOpacity(attached, 0f, 1f, TimeSpan.Zero));
+            Assert.True(OverlayCompositionAnimator.TryAnimateOpacity(attached, 0f, 1f, TimeSpan.FromMilliseconds(120), new CubicEaseOut()));
+            Assert.True(OverlayCompositionAnimator.TryAnimateTranslation(attached, new Vector3D(40, 0, 0), default, TimeSpan.FromMilliseconds(120)));
+            Assert.True(OverlayCompositionAnimator.TryAnimateScale(
+                attached,
+                new Vector3D(0.96, 0.96, 1),
+                new Vector3D(1, 1, 1),
+                OverlayCompositionAnimator.GetCenterPoint(attached),
+                TimeSpan.FromMilliseconds(120)));
+
+            OverlayCompositionAnimator.StopAll(
+                attached,
+                finalOpacity: 1.0f,
+                finalTranslation: OverlayCompositionAnimator.ZeroVector,
+                finalScale: OverlayCompositionAnimator.UnitScale);
+            OverlayCompositionAnimator.SetOpacityWithoutTransition(attached, 1.0);
+
+            Assert.Equal(1.0, attached.Opacity);
+            Assert.Same(transitions, attached.Transitions);
+            CompositionVisual? visual = ElementComposition.GetElementVisual(attached);
+            Assert.NotNull(visual);
+            Assert.Equal(1.0f, visual!.Opacity);
+            Assert.Equal(OverlayCompositionAnimator.ZeroVector, visual.Translation);
+            Assert.Equal(OverlayCompositionAnimator.UnitScale, visual.Scale);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Reopening_dialog_during_close_synchronizes_composition_and_logical_state()
+    {
+        var dialog = new Dialog
+        {
+            DialogContent = "dialog",
+            AnimationDuration = TimeSpan.FromMilliseconds(120),
+        };
+        var window = new Window { Width = 600, Height = 400, Content = dialog };
+
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            Dispatcher.UIThread.RunJobs();
+
+            var overlay = dialog.GetVisualDescendants()
+                .OfType<Border>()
+                .Single(control => control.Name == "PART_DialogOverlay");
+            var surface = dialog.GetVisualDescendants()
+                .OfType<Border>()
+                .Single(control => control.Name == "PART_DialogSurface");
+            var scale = Assert.IsType<ScaleTransform>(surface.RenderTransform);
+
+            dialog.IsOpen = true;
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            Dispatcher.UIThread.RunJobs();
+            await Task.Delay(170);
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            await FlushDispatcherAsync();
+
+            Assert.Equal(1, overlay.Opacity);
+            Assert.Equal(1, surface.Opacity);
+            Assert.Equal(1, scale.ScaleX);
+
+            Assert.True(dialog.TryClose());
+            await Task.Delay(30);
+            dialog.IsOpen = true;
+            await Task.Delay(170);
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            await FlushDispatcherAsync();
+
+            Assert.True(dialog.IsOpen);
+            Assert.Equal(1, overlay.Opacity);
+            Assert.Equal(1, surface.Opacity);
+            Assert.Equal(1, scale.ScaleX);
+            Assert.Equal(1, scale.ScaleY);
+            Assert.Equal(new Vector3D(1, 1, 1), ElementComposition.GetElementVisual(surface)?.Scale);
         }
         finally
         {

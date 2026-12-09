@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Windows.Input;
 using Avalonia;
 using Avalonia.Animation;
@@ -12,6 +13,7 @@ using Avalonia.Media.Immutable;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Aviora.Controls.Internal;
+using Aviora.Controls.Presentation;
 using Aviora.Presentation.Drawers;
 using DrawerPlacement = Aviora.Presentation.Drawers.DrawerPlacement;
 
@@ -145,6 +147,7 @@ public class Drawer : ContentControl, IDrawerHost
 
     private Border? _overlay;
     private Grid? _root;
+    private ContentControl? _pane;
     private IInputElement? _previousFocus;
     private DrawerRequest? _activeRequest;
     private HostOptions? _hostOptions;
@@ -154,7 +157,22 @@ public class Drawer : ContentControl, IDrawerHost
     private TranslateTransform? _paneTransform;
     private IDisposable? _openedTimer;
     private IDisposable? _closeTimer;
+    private IDisposable? _overlayAnimTimer;
     private readonly CloseDrawerCommand _closeCommand;
+    private bool? _isColumnAutoFirst;
+    private bool? _isRowStarFirst;
+    private bool _isOverlayCompositionActive;
+    private float _overlayFromOpacity;
+    private float _overlayToOpacity;
+    private long _overlayAnimStartTimestamp;
+    private TimeSpan _overlayAnimDuration;
+    private Easing? _overlayAnimEasing;
+    private bool _isPaneCloseCompositionActive;
+    private Vector3D _paneCloseFromOffset;
+    private Vector3D _paneCloseToOffset;
+    private long _paneCloseStartTimestamp;
+    private TimeSpan _paneCloseDuration;
+    private Easing? _paneCloseEasing;
     private bool _internalChange;
     private bool _isPresented;
     private bool _isVisualOpen;
@@ -328,6 +346,7 @@ public class Drawer : ContentControl, IDrawerHost
     /// <inheritdoc />
     protected override void OnApplyTemplate(TemplateAppliedEventArgs e)
     {
+        StopCompositionAnimations();
         if (_overlay is not null)
         {
             _overlay.PointerReleased -= OnOverlayPointerReleased;
@@ -341,7 +360,10 @@ public class Drawer : ContentControl, IDrawerHost
         base.OnApplyTemplate(e);
         _overlay = e.NameScope.Find<Border>(OverlayPartName);
         _paneSurface = e.NameScope.Find<Border>("PART_PaneSurface");
+        _pane = e.NameScope.Find<ContentControl>(PanePartName);
         _root = e.NameScope.Find<Grid>("PART_Root");
+        _isColumnAutoFirst = null;
+        _isRowStarFirst = null;
         if (_overlay is not null)
         {
             _overlay.PointerReleased += OnOverlayPointerReleased;
@@ -382,6 +404,7 @@ public class Drawer : ContentControl, IDrawerHost
     {
         _transitionVersion++;
         CancelPendingTimers();
+        StopCompositionAnimations();
         _isOpenTransitionPending = false;
         _previousFocus = null;
         _activeRequest = null;
@@ -542,6 +565,7 @@ public class Drawer : ContentControl, IDrawerHost
             _isOpenTransitionPending = false;
             _isPresented = true;
             _isVisualOpen = true;
+            StopCompositionAnimations(finalOverlayOpacity: IsOverlayVisible ? 1.0f : 0.0f);
             ClearTransitions();
             UpdatePseudoClasses();
             UpdateLayoutTracks();
@@ -555,11 +579,13 @@ public class Drawer : ContentControl, IDrawerHost
 
         if (_isPresented && _paneSurface is not null && _overlay is not null && !_isOpenTransitionPending)
         {
+            float currentOverlayOpacity = GetCurrentOverlayOpacity();
+            StopPaneCloseCompositionForReopen();
             ConfigureTransitions();
             _isVisualOpen = true;
             UpdatePseudoClasses();
             UpdateLayoutTracks();
-            ApplyOverlayState(open: true);
+            AnimateOverlayOpen(version, currentOverlayOpacity);
             UpdatePaneOffset(open: true);
             FocusDrawerContent();
             ScheduleOpened(version, openDuration);
@@ -567,6 +593,7 @@ public class Drawer : ContentControl, IDrawerHost
         }
 
         _isOpenTransitionPending = true;
+        StopCompositionAnimations(finalOverlayOpacity: 0.0f);
         ClearTransitions();
         _isPresented = true;
         _isVisualOpen = false;
@@ -590,7 +617,7 @@ public class Drawer : ContentControl, IDrawerHost
         ConfigureTransitions();
         _isVisualOpen = true;
         UpdatePseudoClasses();
-        ApplyOverlayState(open: true);
+        AnimateOverlayOpen(version, 0.0f);
         UpdatePaneOffset(open: true);
         FocusDrawerContent();
         ScheduleOpened(version, GetEffectiveOpenDuration());
@@ -605,6 +632,7 @@ public class Drawer : ContentControl, IDrawerHost
         {
             if (version == _transitionVersion && IsOpen)
             {
+                CompleteOverlayComposition(version, IsOverlayVisible ? 1.0f : 0.0f);
                 Opened?.Invoke(this, EventArgs.Empty);
             }
 
@@ -618,6 +646,7 @@ public class Drawer : ContentControl, IDrawerHost
                 _openedTimer = null;
                 if (IsOpen)
                 {
+                    CompleteOverlayComposition(version, IsOverlayVisible ? 1.0f : 0.0f);
                     Opened?.Invoke(this, EventArgs.Empty);
                 }
             }
@@ -635,18 +664,29 @@ public class Drawer : ContentControl, IDrawerHost
         bool wasOpenTransitionPending = _isOpenTransitionPending;
         _isOpenTransitionPending = false;
         _isVisualOpen = false;
+
+        float currentOverlayOpacity = GetCurrentOverlayOpacity();
+        Vector3D currentPaneOffset = _isPaneCloseCompositionActive
+            ? EvaluatePaneCloseOffset()
+            : new Vector3D(_paneTransform?.X ?? 0, _paneTransform?.Y ?? 0, 0);
+
         ConfigureTransitions();
         UpdatePseudoClasses();
-        ApplyOverlayState(false);
-        UpdatePaneOffset();
+
         var closeDuration = !wasOpenTransitionPending && _isPresented && _paneSurface is not null && IsAnimationEnabled
             ? Max(PaneAnimationDuration, OverlayAnimationDuration)
             : TimeSpan.Zero;
         if (closeDuration <= TimeSpan.Zero)
         {
+            StopCompositionAnimations(finalOverlayOpacity: 0.0f);
+            ApplyOverlayState(open: false);
+            UpdatePaneOffset(open: false);
             FinishClose(version, reason, result);
             return;
         }
+
+        AnimateOverlayClose(version, currentOverlayOpacity);
+        AnimatePaneClose(currentPaneOffset);
 
         _closeTimer = DispatcherTimer.RunOnce(() =>
         {
@@ -666,10 +706,33 @@ public class Drawer : ContentControl, IDrawerHost
             return;
         }
 
+        _overlayAnimTimer?.Dispose();
+        _overlayAnimTimer = null;
+        StopCompositionAnimations(finalOverlayOpacity: 0.0f);
+
         _isPresented = false;
         UpdatePseudoClasses();
         UpdateLayoutTracks();
-        ApplyOverlayState(false);
+
+        if (_overlay is not null)
+        {
+            _overlay.IsHitTestVisible = false;
+            OverlayCompositionAnimator.SetOpacityWithoutTransition(_overlay, 0);
+            _overlay.IsVisible = false;
+        }
+
+        if (_paneSurface is not null)
+        {
+            _paneSurface.IsHitTestVisible = false;
+            _paneSurface.IsVisible = false;
+        }
+
+        if (_paneTransform is not null)
+        {
+            Vector3D closedOffset = GetClosedPaneOffset();
+            OverlayCompositionAnimator.SetTranslateWithoutTransition(_paneTransform, closedOffset.X, closedOffset.Y);
+        }
+
         CompleteClose(reason, result);
     }
 
@@ -709,7 +772,7 @@ public class Drawer : ContentControl, IDrawerHost
                 return;
             }
 
-            var pane = this.FindDescendantOfType<ContentControl>(true, control => control.Name == PanePartName);
+            ContentControl? pane = _pane;
             var focusable = pane?.GetVisualDescendants()
                 .OfType<Control>()
                 .FirstOrDefault(control =>
@@ -755,36 +818,32 @@ public class Drawer : ContentControl, IDrawerHost
             return;
         }
 
-        var horizontalPush = _isPresented && DisplayMode == DrawerDisplayMode.Push &&
-            Placement is DrawerPlacement.Left or DrawerPlacement.Right;
-        var verticalPush = _isPresented && DisplayMode == DrawerDisplayMode.Push &&
-            Placement is DrawerPlacement.Top or DrawerPlacement.Bottom;
+        bool isPushPresented = _isPresented && DisplayMode == DrawerDisplayMode.Push;
+        bool columnAutoFirst = isPushPresented && Placement == DrawerPlacement.Left;
+        bool rowStarFirst = isPushPresented && Placement == DrawerPlacement.Bottom;
 
-        _root.ColumnDefinitions = horizontalPush
-            ? Placement == DrawerPlacement.Left
+        if (_isColumnAutoFirst != columnAutoFirst)
+        {
+            _isColumnAutoFirst = columnAutoFirst;
+            _root.ColumnDefinitions = columnAutoFirst
                 ? new ColumnDefinitions("Auto,*")
-                : new ColumnDefinitions("*,Auto")
-            : new ColumnDefinitions("*,Auto");
-        _root.RowDefinitions = verticalPush
-            ? Placement == DrawerPlacement.Top
-                ? new RowDefinitions("Auto,*")
-                : new RowDefinitions("*,Auto")
-            : new RowDefinitions("Auto,*");
+                : new ColumnDefinitions("*,Auto");
+        }
+
+        if (_isRowStarFirst != rowStarFirst)
+        {
+            _isRowStarFirst = rowStarFirst;
+            _root.RowDefinitions = rowStarFirst
+                ? new RowDefinitions("*,Auto")
+                : new RowDefinitions("Auto,*");
+        }
     }
 
     private void UpdatePaneOffset(bool open = false)
     {
-        if (_paneTransform is null)
+        if (_paneTransform is null || (!open && _isPaneCloseCompositionActive))
         {
             return;
-        }
-
-        var distance = Placement is DrawerPlacement.Left or DrawerPlacement.Right
-            ? _paneSurface?.Bounds.Width > 0 ? _paneSurface.Bounds.Width : DrawerSize
-            : _paneSurface?.Bounds.Height > 0 ? _paneSurface.Bounds.Height : DrawerSize;
-        if (double.IsNaN(distance) || double.IsInfinity(distance))
-        {
-            distance = 0;
         }
 
         if (open)
@@ -794,9 +853,231 @@ public class Drawer : ContentControl, IDrawerHost
         }
         else
         {
-            _paneTransform.X = Placement == DrawerPlacement.Left ? -distance : Placement == DrawerPlacement.Right ? distance : 0;
-            _paneTransform.Y = Placement == DrawerPlacement.Top ? -distance : Placement == DrawerPlacement.Bottom ? distance : 0;
+            Vector3D closedOffset = GetClosedPaneOffset();
+            _paneTransform.X = closedOffset.X;
+            _paneTransform.Y = closedOffset.Y;
         }
+    }
+
+    private Vector3D GetClosedPaneOffset()
+    {
+        double distance = Placement is DrawerPlacement.Left or DrawerPlacement.Right
+            ? _paneSurface?.Bounds.Width > 0 ? _paneSurface.Bounds.Width : DrawerSize
+            : _paneSurface?.Bounds.Height > 0 ? _paneSurface.Bounds.Height : DrawerSize;
+        if (double.IsNaN(distance) || double.IsInfinity(distance))
+        {
+            distance = 0;
+        }
+
+        double x = Placement == DrawerPlacement.Left ? -distance : Placement == DrawerPlacement.Right ? distance : 0;
+        double y = Placement == DrawerPlacement.Top ? -distance : Placement == DrawerPlacement.Bottom ? distance : 0;
+        return new Vector3D(x, y, 0);
+    }
+
+    private void AnimateOverlayOpen(int version, float fromOpacity)
+    {
+        if (_paneSurface is not null)
+        {
+            _paneSurface.IsHitTestVisible = true;
+            _paneSurface.IsVisible = _isPresented;
+        }
+
+        if (_overlay is null)
+        {
+            return;
+        }
+
+        _overlay.IsHitTestVisible = true;
+        _overlay.IsVisible = _isPresented;
+
+        float targetOpacity = IsOverlayVisible ? 1.0f : 0.0f;
+        TimeSpan duration = IsAnimationEnabled ? OverlayAnimationDuration : TimeSpan.Zero;
+        if (duration <= TimeSpan.Zero || Math.Abs(targetOpacity - fromOpacity) <= 0.001f)
+        {
+            _isOverlayCompositionActive = false;
+            OverlayCompositionAnimator.StopOpacity(_overlay, targetOpacity);
+            OverlayCompositionAnimator.SetOpacityWithoutTransition(_overlay, targetOpacity);
+            return;
+        }
+
+        if (OverlayCompositionAnimator.TryAnimateOpacity(_overlay, fromOpacity, targetOpacity, duration, OverlayAnimationEasing))
+        {
+            _isOverlayCompositionActive = true;
+            _overlayFromOpacity = fromOpacity;
+            _overlayToOpacity = targetOpacity;
+            _overlayAnimStartTimestamp = Stopwatch.GetTimestamp();
+            _overlayAnimDuration = duration;
+            _overlayAnimEasing = OverlayAnimationEasing;
+            _overlayAnimTimer?.Dispose();
+            _overlayAnimTimer = DispatcherTimer.RunOnce(
+                () =>
+                {
+                    if (version == _transitionVersion)
+                    {
+                        _overlayAnimTimer = null;
+                        CompleteOverlayComposition(version, targetOpacity);
+                    }
+                },
+                duration,
+                DispatcherPriority.Render);
+            return;
+        }
+
+        _isOverlayCompositionActive = false;
+        _overlay.Opacity = targetOpacity;
+    }
+
+    private void AnimateOverlayClose(int version, float fromOpacity)
+    {
+        if (_paneSurface is not null)
+        {
+            _paneSurface.IsHitTestVisible = false;
+            _paneSurface.IsVisible = _isPresented;
+        }
+
+        if (_overlay is null)
+        {
+            return;
+        }
+
+        _overlay.IsHitTestVisible = false;
+        _overlay.IsVisible = _isPresented;
+
+        TimeSpan duration = IsAnimationEnabled ? OverlayAnimationDuration : TimeSpan.Zero;
+        if (duration <= TimeSpan.Zero || fromOpacity <= 0.001f)
+        {
+            _isOverlayCompositionActive = false;
+            OverlayCompositionAnimator.StopOpacity(_overlay, 0.0f);
+            OverlayCompositionAnimator.SetOpacityWithoutTransition(_overlay, 0.0);
+            return;
+        }
+
+        if (OverlayCompositionAnimator.TryAnimateOpacity(_overlay, fromOpacity, 0.0f, duration, OverlayAnimationEasing))
+        {
+            _isOverlayCompositionActive = true;
+            _overlayFromOpacity = fromOpacity;
+            _overlayToOpacity = 0.0f;
+            _overlayAnimStartTimestamp = Stopwatch.GetTimestamp();
+            _overlayAnimDuration = duration;
+            _overlayAnimEasing = OverlayAnimationEasing;
+            _overlayAnimTimer?.Dispose();
+            _overlayAnimTimer = DispatcherTimer.RunOnce(
+                () =>
+                {
+                    if (version == _transitionVersion)
+                    {
+                        _overlayAnimTimer = null;
+                        CompleteOverlayComposition(version, 0.0f);
+                    }
+                },
+                duration,
+                DispatcherPriority.Render);
+            return;
+        }
+
+        _isOverlayCompositionActive = false;
+        _overlay.Opacity = 0;
+    }
+
+    private void AnimatePaneClose(Vector3D currentOffset)
+    {
+        if (_paneTransform is null)
+        {
+            return;
+        }
+
+        Vector3D closedOffset = GetClosedPaneOffset();
+        TimeSpan duration = IsAnimationEnabled ? PaneAnimationDuration : TimeSpan.Zero;
+        if (duration > TimeSpan.Zero &&
+            _paneSurface is not null &&
+            OverlayCompositionAnimator.HasCompositionVisual(_paneSurface))
+        {
+            OverlayCompositionAnimator.SetTranslateWithoutTransition(_paneTransform, 0, 0);
+            if (OverlayCompositionAnimator.TryAnimateTranslation(
+                _paneSurface,
+                currentOffset,
+                closedOffset,
+                duration,
+                PaneAnimationEasing))
+            {
+                _isPaneCloseCompositionActive = true;
+                _paneCloseFromOffset = currentOffset;
+                _paneCloseToOffset = closedOffset;
+                _paneCloseStartTimestamp = Stopwatch.GetTimestamp();
+                _paneCloseDuration = duration;
+                _paneCloseEasing = PaneAnimationEasing;
+                return;
+            }
+        }
+
+        _isPaneCloseCompositionActive = false;
+        OverlayCompositionAnimator.StopTranslation(_paneSurface, OverlayCompositionAnimator.ZeroVector);
+        _paneTransform.X = closedOffset.X;
+        _paneTransform.Y = closedOffset.Y;
+    }
+
+    private void StopPaneCloseCompositionForReopen()
+    {
+        if (!_isPaneCloseCompositionActive)
+        {
+            return;
+        }
+
+        Vector3D currentOffset = EvaluatePaneCloseOffset();
+        _isPaneCloseCompositionActive = false;
+        OverlayCompositionAnimator.StopTranslation(_paneSurface, OverlayCompositionAnimator.ZeroVector);
+        if (_paneTransform is not null)
+        {
+            OverlayCompositionAnimator.SetTranslateWithoutTransition(_paneTransform, currentOffset.X, currentOffset.Y);
+        }
+    }
+
+    private void CompleteOverlayComposition(int version, float targetOpacity)
+    {
+        if (version != _transitionVersion || !_isOverlayCompositionActive || _overlay is null)
+        {
+            return;
+        }
+
+        _isOverlayCompositionActive = false;
+        OverlayCompositionAnimator.StopOpacity(_overlay, targetOpacity);
+        OverlayCompositionAnimator.SetOpacityWithoutTransition(_overlay, targetOpacity);
+    }
+
+    private float GetCurrentOverlayOpacity()
+    {
+        if (!_isOverlayCompositionActive)
+        {
+            return (float)Math.Clamp(_overlay?.Opacity ?? 0.0, 0.0, 1.0);
+        }
+
+        double progress = OverlayCompositionAnimator.EvaluateProgress(
+            _overlayAnimStartTimestamp,
+            _overlayAnimDuration,
+            _overlayAnimEasing,
+            Stopwatch.GetTimestamp());
+        return (float)Math.Clamp(_overlayFromOpacity + ((_overlayToOpacity - _overlayFromOpacity) * progress), 0.0, 1.0);
+    }
+
+    private Vector3D EvaluatePaneCloseOffset()
+    {
+        double progress = OverlayCompositionAnimator.EvaluateProgress(
+            _paneCloseStartTimestamp,
+            _paneCloseDuration,
+            _paneCloseEasing,
+            Stopwatch.GetTimestamp());
+        return new Vector3D(
+            _paneCloseFromOffset.X + ((_paneCloseToOffset.X - _paneCloseFromOffset.X) * progress),
+            _paneCloseFromOffset.Y + ((_paneCloseToOffset.Y - _paneCloseFromOffset.Y) * progress),
+            0);
+    }
+
+    private void StopCompositionAnimations(float? finalOverlayOpacity = null)
+    {
+        _isOverlayCompositionActive = false;
+        _isPaneCloseCompositionActive = false;
+        OverlayCompositionAnimator.StopOpacity(_overlay, finalOverlayOpacity);
+        OverlayCompositionAnimator.StopTranslation(_paneSurface, OverlayCompositionAnimator.ZeroVector);
     }
 
     private void OnAnimationConfigurationChanged()
@@ -808,6 +1089,7 @@ public class Drawer : ContentControl, IDrawerHost
             _isOpenTransitionPending = false;
             _isPresented = true;
             _isVisualOpen = true;
+            StopCompositionAnimations(finalOverlayOpacity: IsOverlayVisible ? 1.0f : 0.0f);
             ClearTransitions();
             UpdatePseudoClasses();
             UpdateLayoutTracks();
@@ -874,8 +1156,17 @@ public class Drawer : ContentControl, IDrawerHost
     {
         if (_overlay is not null)
         {
+            double targetOpacity = open && IsOverlayVisible ? 1 : 0;
+            if (_isOverlayCompositionActive)
+            {
+                _overlayAnimTimer?.Dispose();
+                _overlayAnimTimer = null;
+                _isOverlayCompositionActive = false;
+                OverlayCompositionAnimator.StopOpacity(_overlay, (float)targetOpacity);
+            }
+
             _overlay.IsHitTestVisible = open;
-            _overlay.Opacity = open && IsOverlayVisible ? 1 : 0;
+            _overlay.Opacity = targetOpacity;
             _overlay.IsVisible = _isPresented;
         }
 
@@ -892,6 +1183,8 @@ public class Drawer : ContentControl, IDrawerHost
         _openedTimer = null;
         _closeTimer?.Dispose();
         _closeTimer = null;
+        _overlayAnimTimer?.Dispose();
+        _overlayAnimTimer = null;
     }
 
     private void UpdateServiceRegistration()

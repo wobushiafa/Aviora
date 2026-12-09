@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.Specialized;
 using System.Windows.Input;
 using Avalonia;
 using Avalonia.Animation.Easings;
@@ -156,6 +157,8 @@ public abstract class CartesianChart : Control
         AvaloniaProperty.Register<CartesianChart, ChartDownsampleMode>(nameof(DownsampleMode), ChartDownsampleMode.Lttb);
     public static readonly StyledProperty<int> DownsampleThresholdProperty =
         AvaloniaProperty.Register<CartesianChart, int>(nameof(DownsampleThreshold), 500);
+    public static readonly StyledProperty<int> MaxDisplayPointsProperty =
+        AvaloniaProperty.Register<CartesianChart, int>(nameof(MaxDisplayPoints), 0);
 
     public static readonly StyledProperty<bool> ShowEmptyTextProperty =
         AvaloniaProperty.Register<CartesianChart, bool>(nameof(ShowEmptyText), true);
@@ -251,6 +254,7 @@ public abstract class CartesianChart : Control
 
     private readonly ChartAnimationController _animation = new();
     private readonly ChartDataObserver _dataObserver;
+    private readonly ChartInteractionOverlay _interactionOverlay;
     private readonly ChartToolTipPresenter _toolTip;
     private readonly ChartUpdateScheduler _updateScheduler;
     private List<IChartDataPoint> _items = [];
@@ -259,10 +263,13 @@ public abstract class CartesianChart : Control
     private bool _isAttached;
     private bool _hasDetached;
     private bool _isSynchronizingSelection;
+    private bool _suppressNextObserverSync;
     private Point _pointerPosition;
     private bool _isPointerInPlot;
     private int _hoveredItemIndex = -1;
     private int _hoveredCategoryIndex = -1;
+    private InteractionSnapshot _lastInteractionSnapshot;
+    private bool _hasLastInteractionSnapshot = true;
     private bool _isPanning;
     private bool _panDragged;
     private Point _panStartPoint;
@@ -276,9 +283,11 @@ public abstract class CartesianChart : Control
             OnObservedItemChanged,
             OnObservedSeriesPropertyChanged);
         _updateScheduler = new ChartUpdateScheduler(ApplyTargetItems, () => _isAttached);
+        _interactionOverlay = new ChartInteractionOverlay(this);
         _toolTip = new ChartToolTipPresenter(this);
-        VisualChildren.Add(_toolTip.Visual);
-        LogicalChildren.Add(_toolTip.Visual);
+        VisualChildren.Add(_interactionOverlay);
+        VisualChildren.Add(_toolTip.Host);
+        LogicalChildren.Add(_toolTip.Host);
         Focusable = true;
     }
 
@@ -301,11 +310,9 @@ public abstract class CartesianChart : Control
             XAxisLabelIntervalProperty, XAxisTextBrushProperty, XAxisFontSizeProperty, XAxisHeightProperty,
             ShowYAxisProperty, GridLineCountProperty, YAxisLabelsProperty, YAxisLabelsSourceProperty,
             YAxisWidthProperty, YAxisFontSizeProperty, YAxisTextBrushProperty,
-            DownsampleModeProperty, DownsampleThresholdProperty,
+            DownsampleModeProperty, DownsampleThresholdProperty, MaxDisplayPointsProperty,
             ShowEmptyTextProperty, EmptyTextProperty, EmptyTextBrushProperty, EmptyTextFontSizeProperty,
             SelectedIndexProperty, SelectedItemProperty, YAxisLabelFormatterProperty,
-            CrosshairModeProperty, CrosshairBrushProperty, CrosshairThicknessProperty, CrosshairDashArrayProperty,
-            SnapCrosshairToDataPointProperty,
             ShowLegendProperty, LegendPlacementProperty, LegendFontSizeProperty, LegendTextBrushProperty,
             MinVisiblePointsProperty, ZoomStartRatioProperty, ZoomEndRatioProperty,
             PlotBackgroundRendererProperty, PlotOverlayRendererProperty);
@@ -382,6 +389,7 @@ public abstract class CartesianChart : Control
 
     public ChartDownsampleMode DownsampleMode { get => GetValue(DownsampleModeProperty); set => SetValue(DownsampleModeProperty, value); }
     public int DownsampleThreshold { get => GetValue(DownsampleThresholdProperty); set => SetValue(DownsampleThresholdProperty, value); }
+    public int MaxDisplayPoints { get => GetValue(MaxDisplayPointsProperty); set => SetValue(MaxDisplayPointsProperty, value); }
 
     public bool ShowEmptyText { get => GetValue(ShowEmptyTextProperty); set => SetValue(ShowEmptyTextProperty, value); }
     public string EmptyText { get => GetValue(EmptyTextProperty); set => SetValue(EmptyTextProperty, value); }
@@ -444,6 +452,18 @@ public abstract class CartesianChart : Control
 
     internal Border ToolTipPresenter => _toolTip.Visual;
 
+    internal Control ToolTipHost => _toolTip.Host;
+
+    internal Control InteractionOverlay => _interactionOverlay;
+
+    internal int StaticRenderCount { get; private set; }
+
+    internal int InteractionOverlayInvalidationCount { get; private set; }
+
+    internal int InteractionOverlayRenderCount => _interactionOverlay.RenderCount;
+
+    internal IReadOnlyList<IChartDataPoint> CurrentChartItems => _items;
+
     internal Point? HoverPosition => _isPointerInPlot ? _pointerPosition : null;
 
     internal int HoveredItemIndex => _hoveredItemIndex;
@@ -480,11 +500,47 @@ public abstract class CartesianChart : Control
     protected virtual IEnumerable<AvaloniaObject?> GetAdditionalObservedObjects() => [];
 
     protected virtual bool IsItemCollection(object? collection) =>
-        ReferenceEquals(collection, ItemsSource) || ReferenceEquals(collection, DataSource);
+        ReferenceEquals(collection, ItemsSource) ||
+        ReferenceEquals(collection, DataSource) ||
+        ReferenceEquals(collection, Values);
+
+    internal virtual bool TryApplyIncrementalDataChange(
+        List<IChartDataPoint> currentItems,
+        object? sender,
+        ChartDataObserver.CollectionChangeInfo change) =>
+        ChartDataPipeline.TryApplyIncrementalSingleSeries(
+            currentItems,
+            sender,
+            change,
+            ItemsSource,
+            DataSource,
+            ValueSelector,
+            LabelSelector,
+            KeySelector,
+            ToolTipSelector,
+            BrushSelector,
+            Values,
+            XAxisLabelsSource,
+            XAxisLabels);
 
     internal virtual IReadOnlyList<ChartDataPipeline.ChartSeriesMeta> GetSeriesMetadata() => [];
 
+    internal virtual ChartRenderState? TryGetCurrentRenderState(IReadOnlyList<IChartDataPoint> items) => null;
+
     internal virtual bool HasHoverVisuals() => CrosshairMode != ChartCrosshairMode.None;
+
+    internal virtual bool HasHoverItemVisuals() => false;
+
+    internal virtual bool HasHoverCategoryVisuals() => false;
+
+    internal virtual Point? GetCurrentCrosshairSnapPoint(int hoveredItemIndex) => null;
+
+    internal virtual bool IsInteractionOverlayProperty(AvaloniaProperty property) =>
+        property == CrosshairModeProperty ||
+        property == CrosshairBrushProperty ||
+        property == CrosshairThicknessProperty ||
+        property == CrosshairDashArrayProperty ||
+        property == SnapCrosshairToDataPointProperty;
 
     internal virtual bool IsSeriesDataAffectingProperty(AvaloniaProperty property) => false;
 
@@ -512,7 +568,7 @@ public abstract class CartesianChart : Control
         if (IsDataSourceProperty(change.Property))
         {
             SubscribeToCollections();
-            HandleNewData();
+            HandleNewData(immediate: true);
             return;
         }
 
@@ -521,8 +577,27 @@ public abstract class CartesianChart : Control
             change.Property == ThresholdsProperty)
         {
             SubscribeToCollections();
-            InvalidateChartState(ChartInvalidationFlags.LayoutAndScale | ChartInvalidationFlags.SeriesGeometry);
+            ChartInvalidationFlags sourceFlags = ChartInvalidationFlags.LayoutAndScale | ChartInvalidationFlags.SeriesGeometry;
+            if (change.Property == ThresholdsProperty)
+            {
+                sourceFlags |= ChartInvalidationFlags.VisualOnly;
+            }
+
+            InvalidateChartState(sourceFlags);
             InvalidateVisual();
+            InvalidateInteractionOverlayIfActive();
+            return;
+        }
+
+        if (IsInteractionOverlayProperty(change.Property))
+        {
+            ChartInvalidationFlags overlayFlags = ClassifyPropertyInvalidation(change.Property);
+            if (overlayFlags != ChartInvalidationFlags.None)
+            {
+                InvalidateChartState(overlayFlags);
+            }
+
+            ResetAndInvalidateInteractionOverlay();
             return;
         }
 
@@ -547,6 +622,7 @@ public abstract class CartesianChart : Control
         if (flags != ChartInvalidationFlags.None)
         {
             InvalidateChartState(flags);
+            InvalidateInteractionOverlayIfActive();
         }
     }
 
@@ -594,7 +670,8 @@ public abstract class CartesianChart : Control
             property == ZoomStartRatioProperty ||
             property == ZoomEndRatioProperty ||
             property == DownsampleModeProperty ||
-            property == DownsampleThresholdProperty)
+            property == DownsampleThresholdProperty ||
+            property == MaxDisplayPointsProperty)
         {
             return ChartInvalidationFlags.LayoutAndScale | ChartInvalidationFlags.SeriesGeometry;
         }
@@ -650,7 +727,7 @@ public abstract class CartesianChart : Control
         _hasDetached = false;
         SubscribeToCollections();
         _updateScheduler.ResetThrottle();
-        HandleNewData();
+        HandleNewData(immediate: true);
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
@@ -662,6 +739,11 @@ public abstract class CartesianChart : Control
         _animationStartTime = null;
         _animationFrameRequested = false;
         _isPanning = false;
+        _isPointerInPlot = false;
+        _hoveredItemIndex = -1;
+        _hoveredCategoryIndex = -1;
+        _lastInteractionSnapshot = default;
+        _hasLastInteractionSnapshot = true;
         _toolTip.Hide();
         _dataObserver.Dispose();
         _updateScheduler.Stop();
@@ -696,11 +778,8 @@ public abstract class CartesianChart : Control
         }
 
         _pointerPosition = pos;
-        int prevItemIndex = _hoveredItemIndex;
-        int prevCategoryIndex = _hoveredCategoryIndex;
-        bool prevInPlot = _isPointerInPlot;
-
-        _isPointerInPlot = GetCurrentPlotBounds().Contains(pos);
+        Rect currentPlot = GetCurrentPlotBounds();
+        _isPointerInPlot = currentPlot.Contains(pos);
         _hoveredItemIndex = HitTestDataPoint(_pointerPosition);
         _hoveredCategoryIndex = HitTestCategory(_pointerPosition);
 
@@ -709,27 +788,19 @@ public abstract class CartesianChart : Control
             _toolTip.Refresh(_items);
         }
 
-        if (HasHoverVisuals() &&
-            (_isPointerInPlot || prevInPlot || prevItemIndex != _hoveredItemIndex || prevCategoryIndex != _hoveredCategoryIndex))
-        {
-            InvalidateVisual();
-        }
+        UpdateInteractionOverlay(currentPlot);
     }
 
     protected override void OnPointerExited(PointerEventArgs e)
     {
         base.OnPointerExited(e);
         _pointerPosition = e.GetPosition(this);
-        bool hadHover = _isPointerInPlot || _hoveredItemIndex >= 0 || _hoveredCategoryIndex >= 0;
         _isPointerInPlot = false;
         _hoveredItemIndex = -1;
         _hoveredCategoryIndex = -1;
         _toolTip.Clear();
         _toolTip.RequestHide(reevaluatePointer: IsPointerWithinChart());
-        if (hadHover && HasHoverVisuals())
-        {
-            InvalidateVisual();
-        }
+        ClearInteractionOverlay();
     }
 
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
@@ -890,12 +961,14 @@ public abstract class CartesianChart : Control
         double width = double.IsInfinity(availableSize.Width) ? 100 : Math.Max(0, availableSize.Width);
         double height = double.IsInfinity(availableSize.Height) ? 150 : Math.Max(0, availableSize.Height);
         var desired = new Size(width, height);
+        _interactionOverlay.Measure(desired);
         _toolTip.Measure(desired);
         return desired;
     }
 
     protected override Size ArrangeOverride(Size finalSize)
     {
+        _interactionOverlay.Arrange(new Rect(finalSize));
         _toolTip.Arrange(finalSize);
         return finalSize;
     }
@@ -903,10 +976,15 @@ public abstract class CartesianChart : Control
     public sealed override void Render(DrawingContext context)
     {
         base.Render(context);
+        StaticRenderCount++;
         RenderChart(context);
     }
 
     protected abstract void RenderChart(DrawingContext context);
+
+    internal virtual void RenderInteractionOverlay(DrawingContext context)
+    {
+    }
 
     protected abstract int HitTestDataPoint(Point point);
 
@@ -1034,21 +1112,49 @@ public abstract class CartesianChart : Control
                                     ReferenceEquals(sender, Thresholds);
         if (affectsOnlyRendering)
         {
-            InvalidateChart(ChartInvalidationFlags.LayoutAndScale | ChartInvalidationFlags.SeriesGeometry);
+            ChartInvalidationFlags renderFlags = ChartInvalidationFlags.LayoutAndScale | ChartInvalidationFlags.SeriesGeometry;
+            if (ReferenceEquals(sender, Thresholds))
+            {
+                renderFlags |= ChartInvalidationFlags.VisualOnly;
+            }
+
+            InvalidateChart(renderFlags);
             return;
         }
 
         bool isItemCollection = IsItemCollection(sender);
+        bool isReset = change.Action == NotifyCollectionChangedAction.Reset;
+
         if (change.IsIncremental && isItemCollection)
         {
+            bool canApplyImmediately = !_updateScheduler.HasPendingUpdate &&
+                                       (UpdateThrottleInterval <= TimeSpan.Zero ||
+                                        _items.Count == 0 ||
+                                        IsKnownEmptyPrimarySource() ||
+                                        _updateScheduler.WillApplyImmediately(UpdateThrottleInterval));
+            if (canApplyImmediately && TryApplyIncrementalDataChange(_items, sender, change))
+            {
+                _dataObserver.ApplyIncrementalItems(change.OldItems, change.NewItems);
+                _suppressNextObserverSync = true;
+                try
+                {
+                    _updateScheduler.ApplyImmediate(_items);
+                }
+                finally
+                {
+                    _suppressNextObserverSync = false;
+                }
+
+                return;
+            }
+
             _dataObserver.ApplyIncrementalItems(change.OldItems, change.NewItems);
-        }
-        else
-        {
-            SubscribeToCollections();
+            HandleNewData(immediate: false);
+            return;
         }
 
-        HandleNewData();
+        SubscribeToCollections();
+        HandleNewData(immediate: isReset || !isItemCollection);
     }
 
     private void OnObservedItemChanged()
@@ -1062,7 +1168,7 @@ public abstract class CartesianChart : Control
                     return;
                 }
 
-                HandleNewData();
+                HandleNewData(immediate: false);
             });
             return;
         }
@@ -1072,7 +1178,7 @@ public abstract class CartesianChart : Control
             return;
         }
 
-        HandleNewData();
+        HandleNewData(immediate: false);
     }
 
     private void OnObservedSeriesPropertyChanged(AvaloniaObject series, AvaloniaProperty property)
@@ -1109,14 +1215,16 @@ public abstract class CartesianChart : Control
         if (IsSeriesDataAffectingProperty(property))
         {
             SubscribeToCollections();
-            HandleNewData();
+            HandleNewData(immediate: true);
             return;
         }
 
-        InvalidateChart(ChartInvalidationFlags.SeriesGeometry | ChartInvalidationFlags.LayoutAndScale);
+        InvalidateChart(ChartInvalidationFlags.SeriesGeometry | ChartInvalidationFlags.LayoutAndScale | ChartInvalidationFlags.VisualOnly);
     }
 
-    protected void HandleNewData()
+    protected void HandleNewData() => HandleNewData(immediate: false);
+
+    protected void HandleNewData(bool immediate)
     {
         if (!Dispatcher.UIThread.CheckAccess())
         {
@@ -1127,7 +1235,7 @@ public abstract class CartesianChart : Control
                     return;
                 }
 
-                HandleNewData();
+                HandleNewData(immediate);
             });
             return;
         }
@@ -1137,9 +1245,9 @@ public abstract class CartesianChart : Control
             return;
         }
 
-        if (UpdateThrottleInterval <= TimeSpan.Zero || IsKnownEmptyPrimarySource())
+        if (immediate || _items.Count == 0 || UpdateThrottleInterval <= TimeSpan.Zero || IsKnownEmptyPrimarySource())
         {
-            _updateScheduler.Schedule(BuildChartItems(), UpdateThrottleInterval);
+            _updateScheduler.ApplyImmediate(BuildChartItems());
             return;
         }
 
@@ -1169,7 +1277,7 @@ public abstract class CartesianChart : Control
     private void ApplyTargetItems(List<IChartDataPoint> items)
     {
         _items = items;
-        if (!_hasDetached || _isAttached)
+        if (!_suppressNextObserverSync && (!_hasDetached || _isAttached))
         {
             _dataObserver.ObserveItems(items);
         }
@@ -1177,7 +1285,7 @@ public abstract class CartesianChart : Control
         InvalidateChartState(ChartInvalidationFlags.LayoutAndScale | ChartInvalidationFlags.SeriesGeometry);
         _animationStartTime = null;
 
-        if (_animation.SetTargets(ChartDataPipeline.GetFiniteValues(items), ShouldAnimate(items.Count)))
+        if (_animation.SetTargets(items, ShouldAnimate(items.Count)))
         {
             StartAnimationTimer();
         }
@@ -1186,6 +1294,7 @@ public abstract class CartesianChart : Control
         _toolTip.Normalize(_items.Count);
         _toolTip.Refresh(_items);
         InvalidateVisual();
+        InvalidateInteractionOverlayIfActive();
     }
 
     private bool ShouldAnimate(int itemCount) => IsAnimationEnabled && AnimationDuration > TimeSpan.Zero &&
@@ -1226,6 +1335,7 @@ public abstract class CartesianChart : Control
             1);
         bool continues = _animation.Advance(progress, AnimationEasing);
         InvalidateVisual();
+        InvalidateInteractionOverlayIfActive();
         if (continues)
         {
             StartAnimationTimer();
@@ -1237,13 +1347,101 @@ public abstract class CartesianChart : Control
         _animation.Complete();
         _animationStartTime = null;
         InvalidateVisual();
+        InvalidateInteractionOverlayIfActive();
     }
 
     private void InvalidateChart(ChartInvalidationFlags flags)
     {
         InvalidateChartState(flags);
         InvalidateVisual();
+        InvalidateInteractionOverlayIfActive();
     }
+
+    private void UpdateInteractionOverlay(Rect plot)
+    {
+        InteractionSnapshot next = ComputeInteractionSnapshot(plot);
+        if (_hasLastInteractionSnapshot && next == _lastInteractionSnapshot)
+        {
+            return;
+        }
+
+        _lastInteractionSnapshot = next;
+        _hasLastInteractionSnapshot = true;
+        InvalidateInteractionOverlay();
+    }
+
+    private void ClearInteractionOverlay()
+    {
+        if (_hasLastInteractionSnapshot && _lastInteractionSnapshot == default)
+        {
+            return;
+        }
+
+        _lastInteractionSnapshot = default;
+        _hasLastInteractionSnapshot = true;
+        InvalidateInteractionOverlay();
+    }
+
+    private void InvalidateInteractionOverlayIfActive()
+    {
+        if (!_hasLastInteractionSnapshot || _lastInteractionSnapshot != default || (_isPointerInPlot && HasHoverVisuals()))
+        {
+            ResetAndInvalidateInteractionOverlay();
+        }
+    }
+
+    private void ResetAndInvalidateInteractionOverlay()
+    {
+        _hasLastInteractionSnapshot = false;
+        InvalidateInteractionOverlay();
+    }
+
+    private void InvalidateInteractionOverlay()
+    {
+        InteractionOverlayInvalidationCount++;
+        _interactionOverlay.InvalidateVisual();
+    }
+
+    private InteractionSnapshot ComputeInteractionSnapshot(Rect plot)
+    {
+        if (!HasHoverVisuals())
+        {
+            return default;
+        }
+
+        bool hasCrosshair = false;
+        Point crosshairPos = default;
+        if (CrosshairMode != ChartCrosshairMode.None && _isPointerInPlot)
+        {
+            Point candidate = _pointerPosition;
+            if (SnapCrosshairToDataPoint &&
+                GetCurrentCrosshairSnapPoint(_hoveredItemIndex) is { } snapped)
+            {
+                candidate = snapped;
+            }
+
+            if (plot.Contains(candidate))
+            {
+                hasCrosshair = true;
+                crosshairPos = CrosshairMode switch
+                {
+                    ChartCrosshairMode.Vertical => new Point(candidate.X, 0),
+                    ChartCrosshairMode.Horizontal => new Point(0, candidate.Y),
+                    _ => candidate,
+                };
+            }
+        }
+
+        int hoverItem = HasHoverItemVisuals() && _hoveredItemIndex >= 0 ? _hoveredItemIndex : -1;
+        int hoverCategory = HasHoverCategoryVisuals() && _hoveredCategoryIndex >= 0 ? _hoveredCategoryIndex : -1;
+        return new InteractionSnapshot(hasCrosshair, crosshairPos, hoverItem, hoverCategory);
+    }
+
+    private readonly record struct InteractionSnapshot(
+        bool HasCrosshair,
+        Point CrosshairPosition,
+        int HoveredItemIndex,
+        int HoveredCategoryIndex);
 }
 
 #pragma warning restore CS1591

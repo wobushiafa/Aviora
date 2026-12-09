@@ -2,26 +2,48 @@ using System.Collections;
 using Avalonia;
 using Avalonia.Media;
 using Aviora.Core.Charts;
+using SkiaSharp;
 
 namespace Aviora.Controls;
 
 internal sealed class LineChartRenderer : CartesianChartRenderer<LineChart>
 {
     private const int MaxMarkerGeometryCacheEntries = 64;
+    private const int MaxPointPenCacheEntries = 64;
+    internal const int SkiaFastPathPointThreshold = 256;
 
     private readonly Dictionary<(ChartPointShape Shape, double Radius), StreamGeometry> _markerGeometryCache = [];
+    private readonly Dictionary<(IBrush Brush, double Thickness), Pen> _pointPenCache = [];
     private HitSeries[]? _hitSeries;
     private ChartRenderState? _hitState;
     private LineSeriesSegments[]? _cachedSegments;
     private ChartRenderState? _cachedSegmentsState;
     private LineSeriesGeometry[]? _cachedGeometry;
     private ChartRenderState? _cachedGeometryState;
-    private Pen? _cachedPointPen;
-    private IBrush? _cachedPointPenBrush;
-    private double _cachedPointPenThickness;
-    private ChartRenderState? _cachedPointPenState;
+    private SkiaLineBatchSnapshot? _cachedSkiaSnapshot;
+    private ChartRenderState? _cachedSkiaSnapshotState;
+    private bool _cachedSkiaBatchesMarkers;
+    private int _cachedSkiaSelectedIndex = -2;
+    private IChartDataPoint? _cachedSkiaSelectedItem;
+
+    // Persistent scratch buffers to eliminate per-frame allocations during animation and curve building.
+    private List<(int ItemIndex, int PointIndex, double Value)>[] _scratchRawBySeries = [];
+    private bool[] _scratchHasItems = [];
+    private double[] _scratchDownsampleValues = [];
+    private readonly List<(int ItemIndex, int PointIndex, double Value)> _scratchFiltered = [];
+    private LineSeriesSegments[] _scratchAnimSeriesResult = [];
+    private List<List<LinePoint>>[] _scratchAnimSegmentsBySeries = [];
+    private readonly List<List<LinePoint>> _scratchAnimPointListPool = [];
+    private int _scratchAnimPointListPoolCursor;
+    private double[] _scratchMonotoneH = [];
+    private double[] _scratchMonotoneD = [];
+    private double[] _scratchMonotoneM = [];
 
     internal int MarkerGeometryCacheCount => _markerGeometryCache.Count;
+
+    internal int PointPenCacheCount => _pointPenCache.Count;
+
+    internal int SkiaFastPathRenderCount { get; private set; }
 
     public override void Invalidate(ChartInvalidationFlags flags)
     {
@@ -39,11 +61,21 @@ internal sealed class LineChartRenderer : CartesianChartRenderer<LineChart>
             _cachedSegmentsState = null;
             _cachedGeometry = null;
             _cachedGeometryState = null;
-            _cachedPointPen = null;
-            _cachedPointPenBrush = null;
-            _cachedPointPenThickness = 0;
-            _cachedPointPenState = null;
+            _cachedSkiaSnapshot = null;
+            _cachedSkiaSnapshotState = null;
             _markerGeometryCache.Clear();
+        }
+
+        if ((flags & ChartInvalidationFlags.VisualOnly) != 0)
+        {
+            _cachedSkiaSnapshot = null;
+            _cachedSkiaSnapshotState = null;
+            _pointPenCache.Clear();
+        }
+        else if ((flags & ChartInvalidationFlags.SeriesGeometry) != 0 &&
+                 (flags & ChartInvalidationFlags.LayoutAndScale) == 0)
+        {
+            _pointPenCache.Clear();
         }
     }
 
@@ -51,9 +83,9 @@ internal sealed class LineChartRenderer : CartesianChartRenderer<LineChart>
     {
         int categoryCount = 0;
         bool hasSeries = false;
-        foreach (IChartDataPoint item in items)
+        for (int index = 0; index < items.Count; index++)
         {
-            if (item is ChartDataPipeline.SeriesDataPoint series)
+            if (items[index] is ChartDataPipeline.SeriesDataPoint series)
             {
                 hasSeries = true;
                 categoryCount = Math.Max(categoryCount, series.PointIndex + 1);
@@ -87,9 +119,9 @@ internal sealed class LineChartRenderer : CartesianChartRenderer<LineChart>
     protected override IReadOnlyList<string> GetDefaultXAxisLabels(IReadOnlyList<IChartDataPoint> items)
     {
         var labels = new SortedDictionary<int, string>();
-        foreach (IChartDataPoint item in items)
+        for (int index = 0; index < items.Count; index++)
         {
-            if (item is ChartDataPipeline.SeriesDataPoint series && !labels.ContainsKey(series.PointIndex))
+            if (items[index] is ChartDataPipeline.SeriesDataPoint series && !labels.ContainsKey(series.PointIndex))
             {
                 labels.Add(series.PointIndex, series.Label ?? string.Empty);
             }
@@ -116,9 +148,9 @@ internal sealed class LineChartRenderer : CartesianChartRenderer<LineChart>
         EnsureHitSeries(state);
         int nearestIndex = -1;
         double nearestDistanceSquared = double.PositiveInfinity;
-        foreach (HitSeries series in _hitSeries!)
+        for (int sIdx = 0; sIdx < _hitSeries!.Length; sIdx++)
         {
-            HitPoint[] points = series.Points;
+            HitPoint[] points = _hitSeries[sIdx].Points;
             if (points.Length == 0)
             {
                 continue;
@@ -155,6 +187,102 @@ internal sealed class LineChartRenderer : CartesianChartRenderer<LineChart>
         }
     }
 
+    protected override void DrawInteractionOverlay(
+        DrawingContext context,
+        LineChart chart,
+        ChartRenderState state,
+        IReadOnlyList<double> animatedValues)
+    {
+        DrawHoverPointHighlight(context, chart, state, animatedValues);
+        base.DrawInteractionOverlay(context, chart, state, animatedValues);
+    }
+
+    private void DrawHoverPointHighlight(
+        DrawingContext context,
+        LineChart chart,
+        ChartRenderState state,
+        IReadOnlyList<double> animatedValues)
+    {
+        int hoveredItemIndex = chart.HoveredItemIndex;
+        if (hoveredItemIndex < 0 || hoveredItemIndex >= state.Items.Count)
+        {
+            return;
+        }
+
+        bool hasHoverHalo = chart.HoverHaloBrush != null;
+        bool hasHoverRadius = double.IsFinite(chart.HoverPointRadius) && chart.HoverPointRadius > 0;
+        if (!hasHoverHalo && !hasHoverRadius)
+        {
+            return;
+        }
+
+        IChartDataPoint item = state.Items[hoveredItemIndex];
+        if (!double.IsFinite(item.Value))
+        {
+            return;
+        }
+
+        int pointIndex = GetPointIndex(item, hoveredItemIndex);
+        int viewStart = state.Layout.ViewportStartIndex;
+        int viewEnd = viewStart + state.Layout.ViewportCount - 1;
+        if (pointIndex < viewStart || pointIndex > viewEnd)
+        {
+            return;
+        }
+
+        double val = hoveredItemIndex < animatedValues.Count && double.IsFinite(animatedValues[hoveredItemIndex])
+            ? animatedValues[hoveredItemIndex]
+            : item.Value;
+        if (!double.IsFinite(val))
+        {
+            return;
+        }
+
+        var pos = new Point(
+            GetItemCenterX(state.Layout, pointIndex),
+            MapY(Math.Clamp(val, state.Scale.Minimum, state.Scale.Maximum), state));
+        if (!state.Layout.Plot.Contains(pos) &&
+            (pos.X < state.Layout.Plot.Left - 1 || pos.X > state.Layout.Plot.Right + 1))
+        {
+            return;
+        }
+
+        LineChartSeries? seriesDef = (item as ChartDataPipeline.SeriesDataPoint)?.LineSeries;
+        double basePointRadius = NormalizeNonNegative(seriesDef?.PointRadius ?? chart.PointRadius);
+        ChartPointShape pointShape = seriesDef?.PointShape ?? chart.PointShape;
+        IBrush? pointStrokeBrush = seriesDef?.PointStrokeBrush ?? chart.PointStrokeBrush;
+        double pointStrokeThickness = NormalizeNonNegative(seriesDef?.PointStrokeThickness ?? chart.PointStrokeThickness);
+        IBrush lineBrush = seriesDef?.LineBrush ?? chart.LineBrush;
+        IBrush? pointBrush = seriesDef?.PointBrush ?? chart.PointBrush;
+
+        bool isSelected = chart.SelectedIndex == hoveredItemIndex || ReferenceEquals(chart.SelectedItem, item);
+        bool hasSelectedRadius = isSelected &&
+                                 double.IsFinite(chart.SelectedPointRadius) &&
+                                 chart.SelectedPointRadius > 0;
+        bool hasSelectedBrush = isSelected && chart.SelectedPointBrush != null;
+
+        double radius = hasSelectedRadius
+            ? chart.SelectedPointRadius
+            : hasHoverRadius
+                ? chart.HoverPointRadius
+                : basePointRadius;
+        if (radius <= 0)
+        {
+            return;
+        }
+
+        if (hasHoverHalo)
+        {
+            context.DrawEllipse(chart.HoverHaloBrush!, null, pos, radius * 2.1, radius * 2.1);
+        }
+
+        IBrush brush = hasSelectedBrush
+            ? chart.SelectedPointBrush!
+            : ResolvePointBrush(chart, state, pointBrush, lineBrush, item);
+        Pen? pen = GetPointStrokePen(pointStrokeBrush, pointStrokeThickness);
+        DrawMarker(context, pointShape, brush, pen, pos, radius);
+    }
+
     protected override void DrawSeries(
         DrawingContext context,
         LineChart chart,
@@ -163,8 +291,46 @@ internal sealed class LineChartRenderer : CartesianChartRenderer<LineChart>
     {
         LineSeriesSegments[] series = GetSegments(chart, state, animatedValues);
         double baseline = MapY(Math.Clamp(0, state.Scale.Minimum, state.Scale.Maximum), state);
-        bool needsGeometry = series.Any(current =>
-            current.HasItems && (current.LineThickness > 0 || current.AreaFillBrush != null));
+
+        int totalSegmentPoints = CountSegmentPoints(series);
+        if (totalSegmentPoints >= SkiaFastPathPointThreshold && CanUseSkiaFastPath(series))
+        {
+            bool batchMarkersInSkia = CanBatchMarkersInSkia(chart, state, series);
+            SkiaLineBatchSnapshot snapshot = GetOrCreateSkiaSnapshot(
+                chart,
+                state,
+                series,
+                baseline,
+                batchMarkersInSkia);
+            context.Custom(new SkiaLineSeriesDrawOperation(snapshot));
+            SkiaFastPathRenderCount++;
+
+            if (batchMarkersInSkia)
+            {
+                if (chart.ShowDataLabels)
+                {
+                    DrawDataLabelsOnly(context, chart, state, series);
+                }
+            }
+            else
+            {
+                DrawPoints(context, chart, state, series);
+            }
+
+            return;
+        }
+
+        bool needsGeometry = false;
+        for (int i = 0; i < series.Length; i++)
+        {
+            LineSeriesSegments current = series[i];
+            if (current.HasItems && (current.LineThickness > 0 || current.AreaFillBrush != null))
+            {
+                needsGeometry = true;
+                break;
+            }
+        }
+
         LineSeriesGeometry[]? geometries = needsGeometry
             ? GetGeometries(chart, state, series, baseline)
             : null;
@@ -182,17 +348,17 @@ internal sealed class LineChartRenderer : CartesianChartRenderer<LineChart>
                 LineSeriesGeometry? geometry = geometries?[seriesIndex];
                 if (current.AreaFillBrush != null && geometry != null)
                 {
-                    foreach (StreamGeometry area in geometry.Areas)
+                    for (int i = 0; i < geometry.Areas.Length; i++)
                     {
-                        context.DrawGeometry(current.AreaFillBrush, null, area);
+                        context.DrawGeometry(current.AreaFillBrush, null, geometry.Areas[i]);
                     }
                 }
 
                 if (current.LineThickness > 0 && geometry != null && geometry.LinePen != null)
                 {
-                    foreach (StreamGeometry line in geometry.Lines)
+                    for (int i = 0; i < geometry.Lines.Length; i++)
                     {
-                        context.DrawGeometry(null, geometry.LinePen, line);
+                        context.DrawGeometry(null, geometry.LinePen, geometry.Lines[i]);
                     }
                 }
             }
@@ -208,10 +374,83 @@ internal sealed class LineChartRenderer : CartesianChartRenderer<LineChart>
             return;
         }
 
-        int seriesCount = GetSeriesCount(state.Items);
         int viewStart = state.Layout.ViewportStartIndex;
         int viewEnd = viewStart + state.Layout.ViewportCount - 1;
-        var pointsBySeries = new List<HitPoint>[seriesCount];
+
+        // O(M) fast path: reuse already-ordered projected/downsampled segments directly without sorting.
+        if (_cachedSegmentsState == state && _cachedSegments != null)
+        {
+            LineSeriesSegments[] cached = _cachedSegments;
+            var hitFromSegments = new HitSeries[cached.Length];
+            for (int seriesIndex = 0; seriesIndex < cached.Length; seriesIndex++)
+            {
+                List<List<LinePoint>> segments = cached[seriesIndex].Segments;
+                int count = 0;
+                for (int segIdx = 0; segIdx < segments.Count; segIdx++)
+                {
+                    List<LinePoint> seg = segments[segIdx];
+                    for (int i = 0; i < seg.Count; i++)
+                    {
+                        int ptIdx = seg[i].PointIndex;
+                        if (ptIdx >= viewStart && ptIdx <= viewEnd)
+                        {
+                            count++;
+                        }
+                    }
+                }
+
+                if (count == 0)
+                {
+                    hitFromSegments[seriesIndex] = new HitSeries([]);
+                    continue;
+                }
+
+                var points = new HitPoint[count];
+                int write = 0;
+                int lastPointIndex = int.MinValue;
+                bool needsSort = false;
+
+                for (int segIdx = 0; segIdx < segments.Count; segIdx++)
+                {
+                    List<LinePoint> seg = segments[segIdx];
+                    for (int i = 0; i < seg.Count; i++)
+                    {
+                        LinePoint lp = seg[i];
+                        if (lp.PointIndex < viewStart || lp.PointIndex > viewEnd)
+                        {
+                            continue;
+                        }
+
+                        if (lp.PointIndex < lastPointIndex)
+                        {
+                            needsSort = true;
+                        }
+
+                        lastPointIndex = lp.PointIndex;
+                        points[write++] = new HitPoint(lp.Index, lp.PointIndex, lp.Position);
+                    }
+                }
+
+                if (needsSort)
+                {
+                    Array.Sort(points, static (left, right) => left.PointIndex.CompareTo(right.PointIndex));
+                }
+
+                hitFromSegments[seriesIndex] = new HitSeries(points);
+            }
+
+            _hitSeries = hitFromSegments;
+            _hitState = state;
+            return;
+        }
+
+        // Single-pass O(N) build directly from state.Items; skips O(N log N) sort when already ordered.
+        int seriesCount = GetSeriesCount(state.Items);
+        var pointsBySeries = new List<HitPoint>?[seriesCount];
+        var lastPointIndexBySeries = new int[seriesCount];
+        var needsSortBySeries = new bool[seriesCount];
+        Array.Fill(lastPointIndexBySeries, int.MinValue);
+
         for (int index = 0; index < state.Items.Count; index++)
         {
             IChartDataPoint item = state.Items[index];
@@ -227,6 +466,12 @@ internal sealed class LineChartRenderer : CartesianChartRenderer<LineChart>
             }
 
             int seriesIndex = GetSeriesIndex(item, seriesCount);
+            if (pointIndex < lastPointIndexBySeries[seriesIndex])
+            {
+                needsSortBySeries[seriesIndex] = true;
+            }
+
+            lastPointIndexBySeries[seriesIndex] = pointIndex;
             (pointsBySeries[seriesIndex] ??= []).Add(new HitPoint(
                 index,
                 pointIndex,
@@ -245,7 +490,11 @@ internal sealed class LineChartRenderer : CartesianChartRenderer<LineChart>
                 continue;
             }
 
-            points.Sort(static (left, right) => left.PointIndex.CompareTo(right.PointIndex));
+            if (needsSortBySeries[index])
+            {
+                points.Sort(static (left, right) => left.PointIndex.CompareTo(right.PointIndex));
+            }
+
             result[index] = new HitSeries(points.ToArray());
         }
 
@@ -258,7 +507,8 @@ internal sealed class LineChartRenderer : CartesianChartRenderer<LineChart>
         ChartRenderState state,
         IReadOnlyList<double> animatedValues)
     {
-        if (!chart.IsAnimationRunning && _cachedSegmentsState == state && _cachedSegments != null)
+        bool isAnimating = chart.IsAnimationRunning;
+        if (!isAnimating && _cachedSegmentsState == state && _cachedSegments != null)
         {
             return _cachedSegments;
         }
@@ -270,14 +520,18 @@ internal sealed class LineChartRenderer : CartesianChartRenderer<LineChart>
         int sliceMin = isZoomed ? Math.Max(0, viewStart - 1) : 0;
         int sliceMax = isZoomed ? Math.Min(state.CategoryCount - 1, viewEnd + 1) : state.CategoryCount - 1;
 
-        var rawItemsBySeries = new List<(int ItemIndex, int PointIndex, double Value)>[seriesCount];
-        var hasItems = new bool[seriesCount];
+        EnsureSegmentScratchCapacity(seriesCount);
+        for (int i = 0; i < seriesCount; i++)
+        {
+            _scratchRawBySeries[i].Clear();
+            _scratchHasItems[i] = false;
+        }
 
         for (int index = 0; index < state.Items.Count; index++)
         {
             IChartDataPoint item = state.Items[index];
             int seriesIndex = GetSeriesIndex(item, seriesCount);
-            hasItems[seriesIndex] = true;
+            _scratchHasItems[seriesIndex] = true;
 
             int pointIndex = GetPointIndex(item, index);
             if (pointIndex < sliceMin || pointIndex > sliceMax)
@@ -288,15 +542,26 @@ internal sealed class LineChartRenderer : CartesianChartRenderer<LineChart>
             double val = index < animatedValues.Count && double.IsFinite(item.Value)
                 ? animatedValues[index]
                 : double.NaN;
-            (rawItemsBySeries[seriesIndex] ??= []).Add((index, pointIndex, val));
+            _scratchRawBySeries[seriesIndex].Add((index, pointIndex, val));
         }
 
-        var result = new LineSeriesSegments[seriesCount];
+        LineSeriesSegments[] result;
+        if (isAnimating)
+        {
+            EnsureAnimSegmentScratchCapacity(seriesCount);
+            _scratchAnimPointListPoolCursor = 0;
+            result = _scratchAnimSeriesResult.Length == seriesCount
+                ? _scratchAnimSeriesResult
+                : _scratchAnimSeriesResult = new LineSeriesSegments[seriesCount];
+        }
+        else
+        {
+            result = new LineSeriesSegments[seriesCount];
+        }
+
         for (int seriesIndex = 0; seriesIndex < seriesCount; seriesIndex++)
         {
-            LineChartSeries? seriesDef = seriesIndex < state.SeriesMeta.Count
-                ? state.SeriesMeta[seriesIndex].LineSeries
-                : null;
+            LineChartSeries? seriesDef = ResolveSeriesDefinition(state.SeriesMeta, seriesIndex);
 
             IBrush lineBrush = seriesDef?.LineBrush ?? chart.LineBrush;
             IBrush? areaBrush = seriesDef?.AreaFillBrush ?? chart.AreaFillBrush;
@@ -310,40 +575,64 @@ internal sealed class LineChartRenderer : CartesianChartRenderer<LineChart>
             IBrush? pointStrokeBrush = seriesDef?.PointStrokeBrush ?? chart.PointStrokeBrush;
             double pointStrokeThickness = NormalizeNonNegative(seriesDef?.PointStrokeThickness ?? chart.PointStrokeThickness);
 
-            List<(int ItemIndex, int PointIndex, double Value)>? raw = rawItemsBySeries[seriesIndex];
-            var segments = new List<List<LinePoint>>();
-
-            if (raw != null && raw.Count > 0)
+            List<(int ItemIndex, int PointIndex, double Value)> raw = _scratchRawBySeries[seriesIndex];
+            List<List<LinePoint>> segments;
+            if (isAnimating)
             {
-                IEnumerable<(int ItemIndex, int PointIndex, double Value)> pointsToBuild = raw;
+                segments = _scratchAnimSegmentsBySeries[seriesIndex];
+                segments.Clear();
+            }
+            else
+            {
+                segments = [];
+            }
+
+            if (raw.Count > 0)
+            {
+                List<(int ItemIndex, int PointIndex, double Value)> pointsToBuild = raw;
 
                 if (chart.DownsampleMode != ChartDownsampleMode.None &&
                     chart.DownsampleThreshold > 0 &&
                     raw.Count > chart.DownsampleThreshold)
                 {
-                    int targetCount = Math.Max(16, Math.Min((int)Math.Ceiling(state.Layout.Plot.Width * 2.0), chart.DownsampleThreshold));
+                    int targetCount = chart.MaxDisplayPoints > 0
+                        ? Math.Max(3, chart.MaxDisplayPoints)
+                        : Math.Max(16, (int)Math.Ceiling(state.Layout.Plot.Width * 2.0));
                     if (ChartDownsampler.NeedsDownsampling(raw.Count, targetCount, chart.DownsampleMode))
                     {
-                        var values = new double[raw.Count];
+                        if (_scratchDownsampleValues.Length < raw.Count)
+                        {
+                            _scratchDownsampleValues = new double[raw.Count];
+                        }
+
                         for (int i = 0; i < raw.Count; i++)
                         {
-                            values[i] = raw[i].Value;
+                            _scratchDownsampleValues[i] = raw[i].Value;
                         }
 
-                        int[] picked = ChartDownsampler.SelectIndices(values, targetCount, chart.DownsampleMode);
-                        var filtered = new List<(int ItemIndex, int PointIndex, double Value)>(picked.Length);
-                        foreach (int idx in picked)
+                        int[] picked = ChartDownsampler.SelectIndices(
+                            new ArraySegment<double>(_scratchDownsampleValues, 0, raw.Count),
+                            targetCount,
+                            chart.DownsampleMode);
+                        _scratchFiltered.Clear();
+                        if (_scratchFiltered.Capacity < picked.Length)
                         {
-                            filtered.Add(raw[idx]);
+                            _scratchFiltered.Capacity = picked.Length;
                         }
 
-                        pointsToBuild = filtered;
+                        for (int i = 0; i < picked.Length; i++)
+                        {
+                            _scratchFiltered.Add(raw[picked[i]]);
+                        }
+
+                        pointsToBuild = _scratchFiltered;
                     }
                 }
 
                 List<LinePoint>? current = null;
-                foreach (var entry in pointsToBuild)
+                for (int i = 0; i < pointsToBuild.Count; i++)
                 {
+                    var entry = pointsToBuild[i];
                     if (!double.IsFinite(entry.Value))
                     {
                         current = null;
@@ -352,13 +641,14 @@ internal sealed class LineChartRenderer : CartesianChartRenderer<LineChart>
 
                     if (current == null)
                     {
-                        current = [];
+                        current = isAnimating ? RentAnimPointList() : [];
                         segments.Add(current);
                     }
 
                     double clamped = Math.Clamp(entry.Value, state.Scale.Minimum, state.Scale.Maximum);
                     current.Add(new LinePoint(
                         entry.ItemIndex,
+                        entry.PointIndex,
                         entry.Value,
                         new Point(GetItemCenterX(state.Layout, entry.PointIndex), MapY(clamped, state))));
                 }
@@ -377,13 +667,19 @@ internal sealed class LineChartRenderer : CartesianChartRenderer<LineChart>
                 pointStrokeBrush,
                 pointStrokeThickness,
                 segments,
-                hasItems[seriesIndex]);
+                _scratchHasItems[seriesIndex]);
         }
 
-        if (!chart.IsAnimationRunning)
+        if (!isAnimating)
         {
             _cachedSegments = result;
             _cachedSegmentsState = state;
+            // Invalidate any pre-render hit series if downsampling changed the projected point set.
+            if (_hitState == state)
+            {
+                _hitState = null;
+                _hitSeries = null;
+            }
         }
 
         return result;
@@ -406,10 +702,11 @@ internal sealed class LineChartRenderer : CartesianChartRenderer<LineChart>
         for (int seriesIndex = 0; seriesIndex < series.Length; seriesIndex++)
         {
             LineSeriesSegments current = series[seriesIndex];
-            var lines = new List<StreamGeometry>();
-            var areas = new List<StreamGeometry>();
-            foreach (List<LinePoint> segment in current.Segments)
+            var lines = new List<StreamGeometry>(current.Segments.Count);
+            var areas = new List<StreamGeometry>(current.AreaFillBrush != null ? current.Segments.Count : 0);
+            for (int segIdx = 0; segIdx < current.Segments.Count; segIdx++)
             {
+                List<LinePoint> segment = current.Segments[segIdx];
                 if (segment.Count > 1 && current.LineThickness > 0)
                 {
                     lines.Add(BuildGeometry(segment, current.InterpolationMode, tension, isArea: false, baseline));
@@ -448,11 +745,17 @@ internal sealed class LineChartRenderer : CartesianChartRenderer<LineChart>
         ChartRenderState state,
         IReadOnlyList<LineSeriesSegments> series)
     {
-        bool anySeriesShowsPoints = series.Any(s => s.ShowPoints);
-        bool hasHoverHighlight = chart.HoveredItemIndex >= 0 &&
-                                 (chart.HoverHaloBrush != null ||
-                                  (double.IsFinite(chart.HoverPointRadius) && chart.HoverPointRadius > 0));
-        if (!anySeriesShowsPoints && chart.SelectedIndex < 0 && chart.SelectedItem == null && !hasHoverHighlight && !chart.ShowDataLabels)
+        bool anySeriesShowsPoints = false;
+        for (int i = 0; i < series.Count; i++)
+        {
+            if (series[i].ShowPoints)
+            {
+                anySeriesShowsPoints = true;
+                break;
+            }
+        }
+
+        if (!anySeriesShowsPoints && chart.SelectedIndex < 0 && chart.SelectedItem == null && !chart.ShowDataLabels)
         {
             return;
         }
@@ -460,12 +763,14 @@ internal sealed class LineChartRenderer : CartesianChartRenderer<LineChart>
         for (int seriesIndex = 0; seriesIndex < series.Count; seriesIndex++)
         {
             LineSeriesSegments current = series[seriesIndex];
-            Pen? pen = GetPointStrokePen(chart, state, current.PointStrokeBrush, current.PointStrokeThickness);
+            Pen? pen = GetPointStrokePen(current.PointStrokeBrush, current.PointStrokeThickness);
 
-            foreach (List<LinePoint> segment in current.Segments)
+            for (int segIdx = 0; segIdx < current.Segments.Count; segIdx++)
             {
-                foreach (LinePoint point in segment)
+                List<LinePoint> segment = current.Segments[segIdx];
+                for (int ptIdx = 0; ptIdx < segment.Count; ptIdx++)
                 {
+                    LinePoint point = segment[ptIdx];
                     if (!state.Layout.Plot.Contains(point.Position) &&
                         (point.Position.X < state.Layout.Plot.Left - 1 || point.Position.X > state.Layout.Plot.Right + 1))
                     {
@@ -474,88 +779,107 @@ internal sealed class LineChartRenderer : CartesianChartRenderer<LineChart>
 
                     IChartDataPoint item = state.Items[point.Index];
                     bool isSelected = chart.SelectedIndex == point.Index || ReferenceEquals(chart.SelectedItem, item);
-                    bool isHovered = chart.HoveredItemIndex == point.Index;
 
                     bool hasSelectedRadius = isSelected &&
                                              double.IsFinite(chart.SelectedPointRadius) &&
                                              chart.SelectedPointRadius > 0;
                     bool hasSelectedBrush = isSelected && chart.SelectedPointBrush != null;
-                    bool hasHoverRadius = isHovered &&
-                                          double.IsFinite(chart.HoverPointRadius) &&
-                                          chart.HoverPointRadius > 0;
-                    bool hasHoverHalo = isHovered && chart.HoverHaloBrush != null;
 
-                    if (current.ShowPoints || hasSelectedRadius || hasSelectedBrush || hasHoverRadius || hasHoverHalo)
+                    if (current.ShowPoints || hasSelectedRadius || hasSelectedBrush)
                     {
                         double radius = hasSelectedRadius
                             ? chart.SelectedPointRadius
-                            : hasHoverRadius
-                                ? chart.HoverPointRadius
-                                : current.PointRadius;
-
-                        if (hasHoverHalo && radius > 0)
-                        {
-                            context.DrawEllipse(chart.HoverHaloBrush!, null, point.Position, radius * 2.1, radius * 2.1);
-                        }
+                            : current.PointRadius;
 
                         if (radius > 0)
                         {
                             IBrush brush = hasSelectedBrush
                                 ? chart.SelectedPointBrush!
-                                : ResolvePointBrush(chart, state, current, item);
+                                : ResolvePointBrush(chart, state, current.PointBrush, current.LineBrush, item);
                             DrawMarker(context, current.PointShape, brush, pen, point.Position, radius);
                         }
                     }
 
                     if (chart.ShowDataLabels)
                     {
-                        string textStr = chart.DataLabelFormatter?.Invoke(point.Value) ??
-                                         ChartValueFormatter.Format(point.Value);
-                        if (!string.IsNullOrWhiteSpace(textStr))
-                        {
-                            IBrush labelBrush = chart.DataLabelBrush ?? chart.XAxisTextBrush;
-                            FormattedText text = FormatText(chart, textStr, chart.DataLabelFontSize, labelBrush);
-                            double x = Math.Clamp(
-                                point.Position.X - (text.Width / 2),
-                                state.Layout.Plot.Left,
-                                Math.Max(state.Layout.Plot.Left, state.Layout.Plot.Right - text.Width));
-                            double y = Math.Max(state.Layout.Plot.Top, point.Position.Y - current.PointRadius - text.Height - 3);
-                            context.DrawText(text, new Point(x, y));
-                        }
+                        DrawDataLabel(context, chart, state, current.PointRadius, point);
                     }
                 }
             }
         }
     }
 
-    private Pen? GetPointStrokePen(
+    private void DrawDataLabelsOnly(
+        DrawingContext context,
         LineChart chart,
         ChartRenderState state,
-        IBrush? strokeBrush,
-        double strokeThickness)
+        IReadOnlyList<LineSeriesSegments> series)
     {
-        if (strokeBrush == null || strokeThickness <= 0)
+        for (int seriesIndex = 0; seriesIndex < series.Count; seriesIndex++)
+        {
+            LineSeriesSegments current = series[seriesIndex];
+            for (int segIdx = 0; segIdx < current.Segments.Count; segIdx++)
+            {
+                List<LinePoint> segment = current.Segments[segIdx];
+                for (int ptIdx = 0; ptIdx < segment.Count; ptIdx++)
+                {
+                    LinePoint point = segment[ptIdx];
+                    if (!state.Layout.Plot.Contains(point.Position) &&
+                        (point.Position.X < state.Layout.Plot.Left - 1 || point.Position.X > state.Layout.Plot.Right + 1))
+                    {
+                        continue;
+                    }
+
+                    DrawDataLabel(context, chart, state, current.PointRadius, point);
+                }
+            }
+        }
+    }
+
+    private void DrawDataLabel(
+        DrawingContext context,
+        LineChart chart,
+        ChartRenderState state,
+        double pointRadius,
+        LinePoint point)
+    {
+        string textStr = chart.DataLabelFormatter?.Invoke(point.Value) ??
+                         ChartValueFormatter.Format(point.Value);
+        if (string.IsNullOrWhiteSpace(textStr))
+        {
+            return;
+        }
+
+        IBrush labelBrush = chart.DataLabelBrush ?? chart.XAxisTextBrush;
+        FormattedText text = FormatText(chart, textStr, chart.DataLabelFontSize, labelBrush);
+        double x = Math.Clamp(
+            point.Position.X - (text.Width / 2),
+            state.Layout.Plot.Left,
+            Math.Max(state.Layout.Plot.Left, state.Layout.Plot.Right - text.Width));
+        double y = Math.Max(state.Layout.Plot.Top, point.Position.Y - pointRadius - text.Height - 3);
+        context.DrawText(text, new Point(x, y));
+    }
+
+    private Pen? GetPointStrokePen(IBrush? strokeBrush, double strokeThickness)
+    {
+        if (strokeBrush == null || !double.IsFinite(strokeThickness) || strokeThickness <= 0)
         {
             return null;
         }
 
-        if (!chart.IsAnimationRunning &&
-            _cachedPointPenState == state &&
-            ReferenceEquals(_cachedPointPenBrush, strokeBrush) &&
-            _cachedPointPenThickness.Equals(strokeThickness))
+        var key = (strokeBrush, strokeThickness);
+        if (_pointPenCache.TryGetValue(key, out Pen? cached))
         {
-            return _cachedPointPen;
+            return cached;
+        }
+
+        if (_pointPenCache.Count >= MaxPointPenCacheEntries)
+        {
+            _pointPenCache.Clear();
         }
 
         var pen = new Pen(strokeBrush, strokeThickness);
-        if (!chart.IsAnimationRunning)
-        {
-            _cachedPointPen = pen;
-            _cachedPointPenBrush = strokeBrush;
-            _cachedPointPenThickness = strokeThickness;
-            _cachedPointPenState = state;
-        }
-
+        _pointPenCache[key] = pen;
         return pen;
     }
 
@@ -633,7 +957,8 @@ internal sealed class LineChartRenderer : CartesianChartRenderer<LineChart>
     private static IBrush ResolvePointBrush(
         LineChart chart,
         ChartRenderState state,
-        LineSeriesSegments series,
+        IBrush? seriesPointBrush,
+        IBrush seriesLineBrush,
         IChartDataPoint item)
     {
         if (item.Brush != null)
@@ -642,9 +967,9 @@ internal sealed class LineChartRenderer : CartesianChartRenderer<LineChart>
         }
 
         IBrush defaultBrush = (item as ChartDataPipeline.SeriesDataPoint)?.PointBrush ??
-                              series.PointBrush ??
+                              seriesPointBrush ??
                               (item as ChartDataPipeline.SeriesDataPoint)?.LineBrush ??
-                              series.LineBrush;
+                              seriesLineBrush;
         return chart.ShowThresholds
             ? ChartThresholdResolver.Resolve(
                 item.Value,
@@ -654,7 +979,7 @@ internal sealed class LineChartRenderer : CartesianChartRenderer<LineChart>
             : defaultBrush;
     }
 
-    private static StreamGeometry BuildGeometry(
+    private StreamGeometry BuildGeometry(
         IReadOnlyList<LinePoint> segment,
         LineInterpolationMode interpolationMode,
         double lineTension,
@@ -685,31 +1010,38 @@ internal sealed class LineChartRenderer : CartesianChartRenderer<LineChart>
         return geometry;
     }
 
-    private static void AppendPath(
+    private void AppendPath(
         StreamGeometryContext context,
         IReadOnlyList<LinePoint> points,
         LineInterpolationMode interpolationMode,
         double lineTension)
     {
-        if (points.Count < 2)
+        int n = points.Count;
+        if (n < 2)
         {
             return;
         }
 
         if (interpolationMode == LineInterpolationMode.MonotoneSmooth)
         {
-            (Point First, Point Second)[] controls = ComputeMonotoneBezierControls(points);
-            for (int index = 0; index < points.Count - 1; index++)
+            int segmentCount = n - 1;
+            EnsureMonotoneScratchCapacity(n);
+            ComputeMonotoneSlopes(points, _scratchMonotoneH, _scratchMonotoneD, _scratchMonotoneM);
+            for (int k = 0; k < segmentCount; k++)
             {
-                (Point firstControl, Point secondControl) = controls[index];
-                context.CubicBezierTo(firstControl, secondControl, points[index + 1].Position, true);
+                Point p0 = points[k].Position;
+                Point p1 = points[k + 1].Position;
+                double dx3 = _scratchMonotoneH[k] / 3.0;
+                var firstControl = new Point(p0.X + dx3, p0.Y + (_scratchMonotoneM[k] * dx3));
+                var secondControl = new Point(p1.X - dx3, p1.Y - (_scratchMonotoneM[k + 1] * dx3));
+                context.CubicBezierTo(firstControl, secondControl, p1, true);
             }
 
             return;
         }
 
         double tensionFactor = (1.0 / 6.0) * Math.Clamp(lineTension, 0.0, 2.0);
-        for (int index = 0; index < points.Count - 1; index++)
+        for (int index = 0; index < n - 1; index++)
         {
             Point current = points[index].Position;
             Point next = points[index + 1].Position;
@@ -735,7 +1067,7 @@ internal sealed class LineChartRenderer : CartesianChartRenderer<LineChart>
                     break;
                 default:
                     Point previous = index > 0 ? points[index - 1].Position : current;
-                    Point following = index + 2 < points.Count ? points[index + 2].Position : next;
+                    Point following = index + 2 < n ? points[index + 2].Position : next;
                     (Point firstControl, Point secondControl) =
                         GetBezierControls(previous, current, next, following, tensionFactor);
                     context.CubicBezierTo(firstControl, secondControl, next, true);
@@ -778,13 +1110,65 @@ internal sealed class LineChartRenderer : CartesianChartRenderer<LineChart>
         int segmentCount = n - 1;
         var h = new double[segmentCount];
         var d = new double[segmentCount];
+        var m = new double[n];
+        ComputeMonotoneSlopes(points, h, d, m);
+
+        var controls = new (Point First, Point Second)[segmentCount];
+        for (int k = 0; k < segmentCount; k++)
+        {
+            double dx3 = h[k] / 3.0;
+            controls[k] = (
+                new Point(points[k].X + dx3, points[k].Y + (m[k] * dx3)),
+                new Point(points[k + 1].X - dx3, points[k + 1].Y - (m[k + 1] * dx3)));
+        }
+
+        return controls;
+    }
+
+    internal static void ComputeMonotoneSlopes(IReadOnlyList<Point> points, double[] h, double[] d, double[] m)
+    {
+        int n = points.Count;
+        int segmentCount = n - 1;
         for (int k = 0; k < segmentCount; k++)
         {
             h[k] = Math.Max(1e-6, points[k + 1].X - points[k].X);
             d[k] = (points[k + 1].Y - points[k].Y) / h[k];
         }
 
-        var m = new double[n];
+        FinalizeMonotoneSlopes(n, h, d, m);
+    }
+
+    internal static void ComputeMonotoneSlopes(SKPoint[] points, double[] h, double[] d, double[] m)
+    {
+        int n = points.Length;
+        int segmentCount = n - 1;
+        for (int k = 0; k < segmentCount; k++)
+        {
+            h[k] = Math.Max(1e-6, points[k + 1].X - points[k].X);
+            d[k] = (points[k + 1].Y - points[k].Y) / h[k];
+        }
+
+        FinalizeMonotoneSlopes(n, h, d, m);
+    }
+
+    private static void ComputeMonotoneSlopes(IReadOnlyList<LinePoint> points, double[] h, double[] d, double[] m)
+    {
+        int n = points.Count;
+        int segmentCount = n - 1;
+        for (int k = 0; k < segmentCount; k++)
+        {
+            Point p0 = points[k].Position;
+            Point p1 = points[k + 1].Position;
+            h[k] = Math.Max(1e-6, p1.X - p0.X);
+            d[k] = (p1.Y - p0.Y) / h[k];
+        }
+
+        FinalizeMonotoneSlopes(n, h, d, m);
+    }
+
+    private static void FinalizeMonotoneSlopes(int n, double[] h, double[] d, double[] m)
+    {
+        int segmentCount = n - 1;
         m[0] = d[0];
         m[n - 1] = d[segmentCount - 1];
 
@@ -821,28 +1205,426 @@ internal sealed class LineChartRenderer : CartesianChartRenderer<LineChart>
                 m[k + 1] = tau * beta * d[k];
             }
         }
-
-        var controls = new (Point First, Point Second)[segmentCount];
-        for (int k = 0; k < segmentCount; k++)
-        {
-            double dx3 = h[k] / 3.0;
-            controls[k] = (
-                new Point(points[k].X + dx3, points[k].Y + (m[k] * dx3)),
-                new Point(points[k + 1].X - dx3, points[k + 1].Y - (m[k + 1] * dx3)));
-        }
-
-        return controls;
     }
 
-    private static (Point First, Point Second)[] ComputeMonotoneBezierControls(IReadOnlyList<LinePoint> points)
+    private SkiaLineBatchSnapshot GetOrCreateSkiaSnapshot(
+        LineChart chart,
+        ChartRenderState state,
+        LineSeriesSegments[] series,
+        double baseline,
+        bool batchMarkersInSkia)
     {
-        var raw = new Point[points.Count];
-        for (int index = 0; index < points.Count; index++)
+        if (!chart.IsAnimationRunning &&
+            _cachedSkiaSnapshot != null &&
+            _cachedSkiaSnapshotState == state &&
+            _cachedSkiaBatchesMarkers == batchMarkersInSkia &&
+            _cachedSkiaSelectedIndex == chart.SelectedIndex &&
+            ReferenceEquals(_cachedSkiaSelectedItem, chart.SelectedItem))
         {
-            raw[index] = points[index].Position;
+            return _cachedSkiaSnapshot;
         }
 
-        return ComputeMonotoneBezierControls(raw);
+        var seriesSnapshots = new SkiaSeriesSnapshot[series.Length];
+        double selectedRadius = double.IsFinite(chart.SelectedPointRadius) && chart.SelectedPointRadius > 0
+            ? chart.SelectedPointRadius
+            : 0;
+        bool hasSelection = chart.SelectedIndex >= 0 || chart.SelectedItem != null;
+
+        for (int sIdx = 0; sIdx < series.Length; sIdx++)
+        {
+            LineSeriesSegments current = series[sIdx];
+            if (!current.HasItems || current.Segments.Count == 0)
+            {
+                seriesSnapshots[sIdx] = new SkiaSeriesSnapshot(
+                    [],
+                    current.InterpolationMode,
+                    false,
+                    SKColors.Transparent,
+                    Colors.Transparent,
+                    0,
+                    SKColors.Transparent,
+                    Colors.Transparent,
+                    null,
+                    false,
+                    current.PointShape,
+                    0,
+                    true,
+                    SKColors.Transparent,
+                    Colors.Transparent,
+                    null,
+                    null,
+                    null,
+                    false,
+                    SKColors.Transparent,
+                    Colors.Transparent,
+                    0);
+                continue;
+            }
+
+            var skSegments = new SKPoint[current.Segments.Count][];
+            for (int segIdx = 0; segIdx < current.Segments.Count; segIdx++)
+            {
+                List<LinePoint> seg = current.Segments[segIdx];
+                var pts = new SKPoint[seg.Count];
+                for (int i = 0; i < seg.Count; i++)
+                {
+                    Point p = seg[i].Position;
+                    pts[i] = new SKPoint((float)p.X, (float)p.Y);
+                }
+
+                skSegments[segIdx] = pts;
+            }
+
+            bool hasArea = current.AreaFillBrush is ISolidColorBrush areaSolid;
+            (SKColor areaSk, Color areaAv) = hasArea
+                ? ToColors((ISolidColorBrush)current.AreaFillBrush!)
+                : (SKColors.Transparent, Colors.Transparent);
+
+            float lineThickness = (float)current.LineThickness;
+            (SKColor lineSk, Color lineAv) = lineThickness > 0 && current.LineBrush is ISolidColorBrush lineSolid
+                ? ToColors(lineSolid)
+                : (SKColors.Transparent, Colors.Transparent);
+
+            float[]? dashArray = null;
+            if (lineThickness > 0 && current.DashArray is { Count: > 0 } dashes)
+            {
+                dashArray = new float[dashes.Count];
+                for (int i = 0; i < dashes.Count; i++)
+                {
+                    dashArray[i] = (float)dashes[i];
+                }
+            }
+
+            bool drawSeriesMarkers = batchMarkersInSkia &&
+                                     (current.ShowPoints || (hasSelection && (selectedRadius > 0 || chart.SelectedPointBrush != null)));
+            bool hasPointStroke = drawSeriesMarkers &&
+                                  current.PointStrokeBrush is ISolidColorBrush strokeSolid &&
+                                  current.PointStrokeThickness > 0;
+            (SKColor strokeSk, Color strokeAv) = hasPointStroke
+                ? ToColors((ISolidColorBrush)current.PointStrokeBrush!)
+                : (SKColors.Transparent, Colors.Transparent);
+            float strokeThickness = hasPointStroke ? (float)current.PointStrokeThickness : 0f;
+
+            bool uniformColor = true;
+            SKColor uniformSk = SKColors.Transparent;
+            Color uniformAv = Colors.Transparent;
+            SKColor[][]? pointSkColors = null;
+            Color[][]? pointAvColors = null;
+            float[][]? pointRadii = null;
+
+            if (drawSeriesMarkers)
+            {
+                bool needsPerPointColors = chart.ShowThresholds || (hasSelection && chart.SelectedPointBrush != null);
+                if (!needsPerPointColors)
+                {
+                    for (int segIdx = 0; segIdx < current.Segments.Count && !needsPerPointColors; segIdx++)
+                    {
+                        List<LinePoint> seg = current.Segments[segIdx];
+                        for (int i = 0; i < seg.Count; i++)
+                        {
+                            if (state.Items[seg[i].Index].Brush != null)
+                            {
+                                needsPerPointColors = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+
+                bool needsPerPointRadii = hasSelection && (selectedRadius > 0 || !current.ShowPoints);
+                if (!needsPerPointColors)
+                {
+                    IBrush baseBrush = current.PointBrush ?? current.LineBrush;
+                    (uniformSk, uniformAv) = ToColors((ISolidColorBrush)baseBrush);
+                }
+                else
+                {
+                    uniformColor = false;
+                    pointSkColors = new SKColor[current.Segments.Count][];
+                    pointAvColors = new Color[current.Segments.Count][];
+                    for (int segIdx = 0; segIdx < current.Segments.Count; segIdx++)
+                    {
+                        List<LinePoint> seg = current.Segments[segIdx];
+                        var skCols = new SKColor[seg.Count];
+                        var avCols = new Color[seg.Count];
+                        for (int i = 0; i < seg.Count; i++)
+                        {
+                            LinePoint lp = seg[i];
+                            IChartDataPoint item = state.Items[lp.Index];
+                            bool isSelected = chart.SelectedIndex == lp.Index || ReferenceEquals(chart.SelectedItem, item);
+                            IBrush b = isSelected && chart.SelectedPointBrush != null
+                                ? chart.SelectedPointBrush
+                                : ResolvePointBrush(chart, state, current.PointBrush, current.LineBrush, item);
+                            (skCols[i], avCols[i]) = ToColors((ISolidColorBrush)b);
+                        }
+
+                        pointSkColors[segIdx] = skCols;
+                        pointAvColors[segIdx] = avCols;
+                    }
+                }
+
+                if (needsPerPointRadii)
+                {
+                    pointRadii = new float[current.Segments.Count][];
+                    for (int segIdx = 0; segIdx < current.Segments.Count; segIdx++)
+                    {
+                        List<LinePoint> seg = current.Segments[segIdx];
+                        var radii = new float[seg.Count];
+                        for (int i = 0; i < seg.Count; i++)
+                        {
+                            LinePoint lp = seg[i];
+                            IChartDataPoint item = state.Items[lp.Index];
+                            bool isSelected = chart.SelectedIndex == lp.Index || ReferenceEquals(chart.SelectedItem, item);
+                            if (isSelected && selectedRadius > 0)
+                            {
+                                radii[i] = (float)selectedRadius;
+                            }
+                            else if (current.ShowPoints || (isSelected && chart.SelectedPointBrush != null))
+                            {
+                                radii[i] = (float)current.PointRadius;
+                            }
+                            else
+                            {
+                                radii[i] = 0f;
+                            }
+                        }
+
+                        pointRadii[segIdx] = radii;
+                    }
+                }
+            }
+
+            seriesSnapshots[sIdx] = new SkiaSeriesSnapshot(
+                skSegments,
+                current.InterpolationMode,
+                hasArea,
+                areaSk,
+                areaAv,
+                lineThickness,
+                lineSk,
+                lineAv,
+                dashArray,
+                drawSeriesMarkers,
+                current.PointShape,
+                (float)current.PointRadius,
+                uniformColor,
+                uniformSk,
+                uniformAv,
+                pointSkColors,
+                pointAvColors,
+                pointRadii,
+                hasPointStroke,
+                strokeSk,
+                strokeAv,
+                strokeThickness);
+        }
+
+        var snapshot = new SkiaLineBatchSnapshot(
+            state.Layout.Plot,
+            new Rect(chart.Bounds.Size),
+            (float)baseline,
+            chart.LineTension,
+            chart.LineCap,
+            seriesSnapshots);
+
+        if (!chart.IsAnimationRunning)
+        {
+            _cachedSkiaSnapshot = snapshot;
+            _cachedSkiaSnapshotState = state;
+            _cachedSkiaBatchesMarkers = batchMarkersInSkia;
+            _cachedSkiaSelectedIndex = chart.SelectedIndex;
+            _cachedSkiaSelectedItem = chart.SelectedItem;
+        }
+
+        return snapshot;
+    }
+
+    private static int CountSegmentPoints(LineSeriesSegments[] series)
+    {
+        int total = 0;
+        for (int sIdx = 0; sIdx < series.Length; sIdx++)
+        {
+            List<List<LinePoint>> segments = series[sIdx].Segments;
+            for (int segIdx = 0; segIdx < segments.Count; segIdx++)
+            {
+                total += segments[segIdx].Count;
+            }
+        }
+
+        return total;
+    }
+
+    private static bool CanUseSkiaFastPath(LineSeriesSegments[] series)
+    {
+        for (int sIdx = 0; sIdx < series.Length; sIdx++)
+        {
+            LineSeriesSegments current = series[sIdx];
+            if (!current.HasItems)
+            {
+                continue;
+            }
+
+            if (current.LineThickness > 0 && !IsSimpleSolidBrush(current.LineBrush))
+            {
+                return false;
+            }
+
+            if (current.AreaFillBrush != null && !IsSimpleSolidBrush(current.AreaFillBrush))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool CanBatchMarkersInSkia(
+        LineChart chart,
+        ChartRenderState state,
+        LineSeriesSegments[] series)
+    {
+        if (chart.SelectedPointBrush != null && !IsSimpleSolidBrush(chart.SelectedPointBrush))
+        {
+            return false;
+        }
+
+        if (chart.ShowThresholds)
+        {
+            for (int i = 0; i < state.Thresholds.Count; i++)
+            {
+                if (state.Thresholds[i] is { } t && !IsSimpleSolidBrush(t.Brush))
+                {
+                    return false;
+                }
+            }
+        }
+
+        for (int sIdx = 0; sIdx < series.Length; sIdx++)
+        {
+            LineSeriesSegments current = series[sIdx];
+            if (!current.HasItems)
+            {
+                continue;
+            }
+
+            if (current.PointStrokeBrush != null && current.PointStrokeThickness > 0 && !IsSimpleSolidBrush(current.PointStrokeBrush))
+            {
+                return false;
+            }
+
+            IBrush defaultBrush = current.PointBrush ?? current.LineBrush;
+            if (!IsSimpleSolidBrush(defaultBrush))
+            {
+                return false;
+            }
+
+            for (int segIdx = 0; segIdx < current.Segments.Count; segIdx++)
+            {
+                List<LinePoint> seg = current.Segments[segIdx];
+                for (int i = 0; i < seg.Count; i++)
+                {
+                    IBrush? itemBrush = state.Items[seg[i].Index].Brush;
+                    if (itemBrush != null && !IsSimpleSolidBrush(itemBrush))
+                    {
+                        return false;
+                    }
+                }
+            }
+        }
+
+        return true;
+    }
+
+    private static bool IsSimpleSolidBrush(IBrush? brush) =>
+        brush is ISolidColorBrush solid && solid.Transform == null;
+
+    private static (SKColor Sk, Color Avalonia) ToColors(ISolidColorBrush brush)
+    {
+        Color c = brush.Color;
+        double opacity = double.IsFinite(brush.Opacity) ? Math.Clamp(brush.Opacity, 0.0, 1.0) : 1.0;
+        byte a = (byte)Math.Clamp((int)Math.Round(c.A * opacity), 0, 255);
+        return (new SKColor(c.R, c.G, c.B, a), Color.FromArgb(a, c.R, c.G, c.B));
+    }
+
+    private void EnsureSegmentScratchCapacity(int seriesCount)
+    {
+        if (_scratchRawBySeries.Length < seriesCount)
+        {
+            int oldLen = _scratchRawBySeries.Length;
+            Array.Resize(ref _scratchRawBySeries, seriesCount);
+            for (int i = oldLen; i < seriesCount; i++)
+            {
+                _scratchRawBySeries[i] = [];
+            }
+        }
+
+        if (_scratchHasItems.Length < seriesCount)
+        {
+            _scratchHasItems = new bool[seriesCount];
+        }
+    }
+
+    private void EnsureAnimSegmentScratchCapacity(int seriesCount)
+    {
+        if (_scratchAnimSegmentsBySeries.Length < seriesCount)
+        {
+            int oldLen = _scratchAnimSegmentsBySeries.Length;
+            Array.Resize(ref _scratchAnimSegmentsBySeries, seriesCount);
+            for (int i = oldLen; i < seriesCount; i++)
+            {
+                _scratchAnimSegmentsBySeries[i] = [];
+            }
+        }
+    }
+
+    private List<LinePoint> RentAnimPointList()
+    {
+        if (_scratchAnimPointListPoolCursor < _scratchAnimPointListPool.Count)
+        {
+            List<LinePoint> reused = _scratchAnimPointListPool[_scratchAnimPointListPoolCursor++];
+            reused.Clear();
+            return reused;
+        }
+
+        var created = new List<LinePoint>();
+        _scratchAnimPointListPool.Add(created);
+        _scratchAnimPointListPoolCursor++;
+        return created;
+    }
+
+    private void EnsureMonotoneScratchCapacity(int pointCount)
+    {
+        int segmentCount = pointCount - 1;
+        if (_scratchMonotoneH.Length < segmentCount)
+        {
+            _scratchMonotoneH = new double[segmentCount];
+            _scratchMonotoneD = new double[segmentCount];
+        }
+
+        if (_scratchMonotoneM.Length < pointCount)
+        {
+            _scratchMonotoneM = new double[pointCount];
+        }
+    }
+
+    private static LineChartSeries? ResolveSeriesDefinition(
+        IReadOnlyList<ChartDataPipeline.ChartSeriesMeta> metas,
+        int seriesIndex)
+    {
+        if (seriesIndex < metas.Count && metas[seriesIndex].SeriesIndex == seriesIndex)
+        {
+            return metas[seriesIndex].LineSeries;
+        }
+
+        for (int i = 0; i < metas.Count; i++)
+        {
+            if (metas[i].SeriesIndex == seriesIndex)
+            {
+                return metas[i].LineSeries;
+            }
+        }
+
+        return null;
     }
 
     private static double DistanceToPointSquared(Point first, Point second)
@@ -891,9 +1673,9 @@ internal sealed class LineChartRenderer : CartesianChartRenderer<LineChart>
     private static int GetSeriesCount(IReadOnlyList<IChartDataPoint> items)
     {
         int count = 1;
-        foreach (IChartDataPoint item in items)
+        for (int i = 0; i < items.Count; i++)
         {
-            if (item is ChartDataPipeline.SeriesDataPoint series)
+            if (items[i] is ChartDataPipeline.SeriesDataPoint series)
             {
                 count = Math.Max(count, series.SeriesIndex + 1);
             }
@@ -915,7 +1697,7 @@ internal sealed class LineChartRenderer : CartesianChartRenderer<LineChart>
 
     private readonly record struct HitPoint(int Index, int PointIndex, Point Position);
     private readonly record struct HitSeries(HitPoint[] Points);
-    private readonly record struct LinePoint(int Index, double Value, Point Position);
+    private readonly record struct LinePoint(int Index, int PointIndex, double Value, Point Position);
 
     private sealed record LineSeriesSegments(
         IBrush LineBrush,

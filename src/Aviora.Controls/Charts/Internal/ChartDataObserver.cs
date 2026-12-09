@@ -8,15 +8,23 @@ namespace Aviora.Controls;
 internal sealed class ChartDataObserver : IDisposable
 {
     internal readonly record struct CollectionChangeInfo(
-        bool IsIncremental,
+        NotifyCollectionChangedAction Action,
+        int OldStartingIndex,
+        int NewStartingIndex,
         object?[]? OldItems,
-        object?[]? NewItems);
+        object?[]? NewItems)
+    {
+        public bool IsIncremental => Action is NotifyCollectionChangedAction.Add or
+            NotifyCollectionChangedAction.Remove or
+            NotifyCollectionChangedAction.Replace;
+    }
 
     private readonly Action<object?, CollectionChangeInfo> _collectionChanged;
     private readonly Action _itemChanged;
     private readonly Action<AvaloniaObject, AvaloniaProperty>? _seriesPropertyChanged;
     private readonly List<INotifyCollectionChanged> _collections = [];
-    private readonly Dictionary<INotifyPropertyChanged, int> _itemRefCounts = new(ReferenceEqualityComparer.Instance);
+    private Dictionary<INotifyPropertyChanged, int> _itemRefCounts = new(ReferenceEqualityComparer.Instance);
+    private Dictionary<INotifyPropertyChanged, int> _scratchItemRefCounts = new(ReferenceEqualityComparer.Instance);
     private readonly List<AvaloniaObject> _avaloniaObjects = [];
 
     public ChartDataObserver(Action<object?> collectionChanged, Action itemChanged)
@@ -78,14 +86,35 @@ internal sealed class ChartDataObserver : IDisposable
 
     public void ObserveItems(IEnumerable<IChartDataPoint> items)
     {
-        ClearItems();
+        _scratchItemRefCounts.Clear();
         foreach (IChartDataPoint entry in items)
         {
             if (UnwrapSource(entry) is INotifyPropertyChanged npc)
             {
-                AddObservedItem(npc);
+                _scratchItemRefCounts[npc] = _scratchItemRefCounts.TryGetValue(npc, out int existing)
+                    ? existing + 1
+                    : 1;
             }
         }
+
+        foreach (INotifyPropertyChanged oldItem in _itemRefCounts.Keys)
+        {
+            if (!_scratchItemRefCounts.ContainsKey(oldItem))
+            {
+                oldItem.PropertyChanged -= OnItemPropertyChanged;
+            }
+        }
+
+        foreach (INotifyPropertyChanged newItem in _scratchItemRefCounts.Keys)
+        {
+            if (!_itemRefCounts.ContainsKey(newItem))
+            {
+                newItem.PropertyChanged += OnItemPropertyChanged;
+            }
+        }
+
+        (_itemRefCounts, _scratchItemRefCounts) = (_scratchItemRefCounts, _itemRefCounts);
+        _scratchItemRefCounts.Clear();
     }
 
     public void ApplyIncrementalItems(object?[]? oldItems, object?[]? newItems)
@@ -109,7 +138,12 @@ internal sealed class ChartDataObserver : IDisposable
         object?[]? oldItems = incremental ? SnapshotItems(e.OldItems) : null;
         object?[]? newItems = incremental ? SnapshotItems(e.NewItems) : null;
 
-        _collectionChanged(sender, new CollectionChangeInfo(incremental, oldItems, newItems));
+        _collectionChanged(sender, new CollectionChangeInfo(
+            e.Action,
+            e.OldStartingIndex,
+            e.NewStartingIndex,
+            oldItems,
+            newItems));
     }
 
     private static object?[]? SnapshotItems(IList? list)
@@ -216,6 +250,7 @@ internal sealed class ChartDataObserver : IDisposable
         }
 
         _itemRefCounts.Clear();
+        _scratchItemRefCounts.Clear();
     }
 
     private void ClearAvaloniaObjects()

@@ -36,18 +36,32 @@ internal static class ChartAxisCalculator
 
         if (count <= 2 || mode == ChartLabelMode.All)
         {
-            return Enumerable.Range(0, count).ToList();
+            var all = new int[count];
+            for (int index = 0; index < count; index++)
+            {
+                all[index] = index;
+            }
+
+            return all;
         }
 
         if (mode == ChartLabelMode.Interval)
         {
             interval = Math.Max(1, interval);
-            return Enumerable.Range(0, count)
-                .Where(index => index == 0 || index == count - 1 || index % interval == 0)
-                .ToList();
+            int estimated = ((count - 1) / interval) + 2;
+            var intervalIndices = new List<int>(estimated);
+            for (int index = 0; index < count; index++)
+            {
+                if (index == 0 || index == count - 1 || index % interval == 0)
+                {
+                    intervalIndices.Add(index);
+                }
+            }
+
+            return intervalIndices;
         }
 
-        var selected = new List<int> { 0 };
+        var selected = new List<int>(Math.Min(count, 16)) { 0 };
         for (int index = 1; index < count - 1; index++)
         {
             if (leftEdges[index] >= rightEdges[selected[^1]] + spacing)

@@ -17,6 +17,26 @@ public class DialGauge : GaugeBase
 
     private readonly Dictionary<int, FormattedText> _tickLabelCache = [];
 
+    // Cached static scale geometry & pens (rebuilt only on layout/scale/style changes, never on Value change).
+    private StreamGeometry? _cachedArcGeometry;
+    private StreamGeometry?[] _cachedMajorTicks = new StreamGeometry?[3];
+    private StreamGeometry?[] _cachedMinorTicks = new StreamGeometry?[3];
+    private StreamGeometry? _cachedNeedleGeometry;
+    private double _cachedCenterX;
+    private double _cachedCenterY;
+    private double _cachedRadius;
+    private int _cachedTickCount = -1;
+    private int _cachedTickLabelInterval = -1;
+    private bool _cachedShowTicks;
+    private DialGaugeTickColorMode _cachedTickColorMode;
+
+    private Pen? _cachedArcPen;
+    private IBrush? _cachedArcBrush;
+    private readonly Pen?[] _cachedMajorPens = new Pen?[3];
+    private readonly IBrush?[] _cachedMajorBrushes = new IBrush?[3];
+    private readonly Pen?[] _cachedMinorPens = new Pen?[3];
+    private readonly IBrush?[] _cachedMinorBrushes = new IBrush?[3];
+
     public static readonly StyledProperty<DialGaugeTickColorMode> TickColorModeProperty =
         AvaloniaProperty.Register<DialGauge, DialGaugeTickColorMode>(nameof(TickColorMode));
     public static readonly StyledProperty<IBrush> LowRangeBrushProperty =
@@ -101,6 +121,8 @@ public class DialGauge : GaugeBase
         }
 
         int tickCount = Math.Clamp(TickCount, 0, 200);
+        EnsureGeometryCache(centerX, centerY, radius, ShowTicks, tickCount, TickLabelInterval, TickColorMode);
+
         if ((ShowTicks || ShowTickLabels) && tickCount > 0)
         {
             DrawScale(context, centerX, centerY, radius, tickCount);
@@ -112,13 +134,51 @@ public class DialGauge : GaugeBase
     internal new static bool ShouldDrawTickLabel(int index, int tickCount, int interval) =>
         GaugeBase.ShouldDrawTickLabel(index, tickCount, interval);
 
-    private void DrawScale(
-        DrawingContext context,
+    private void EnsureGeometryCache(
         double centerX,
         double centerY,
         double radius,
-        int tickCount)
+        bool showTicks,
+        int tickCount,
+        int tickLabelInterval,
+        DialGaugeTickColorMode tickColorMode)
     {
+        if (_cachedRadius != radius || _cachedNeedleGeometry is null)
+        {
+            double needleLength = Math.Max(8, radius - 14);
+            double halfBase = Math.Clamp(radius * 0.025, 1.5, 3.5);
+            var needle = new StreamGeometry();
+            using (StreamGeometryContext gc = needle.Open())
+            {
+                gc.BeginFigure(new Point(0, -halfBase), true);
+                gc.LineTo(new Point(-needleLength, 0));
+                gc.LineTo(new Point(0, halfBase));
+                gc.EndFigure(true);
+            }
+
+            _cachedNeedleGeometry = needle;
+        }
+
+        if (_cachedArcGeometry is not null &&
+            _cachedCenterX == centerX &&
+            _cachedCenterY == centerY &&
+            _cachedRadius == radius &&
+            _cachedShowTicks == showTicks &&
+            _cachedTickCount == tickCount &&
+            _cachedTickLabelInterval == tickLabelInterval &&
+            _cachedTickColorMode == tickColorMode)
+        {
+            return;
+        }
+
+        _cachedCenterX = centerX;
+        _cachedCenterY = centerY;
+        _cachedRadius = radius;
+        _cachedShowTicks = showTicks;
+        _cachedTickCount = tickCount;
+        _cachedTickLabelInterval = tickLabelInterval;
+        _cachedTickColorMode = tickColorMode;
+
         var arcGeometry = new StreamGeometry();
         using (StreamGeometryContext geometryContext = arcGeometry.Open())
         {
@@ -129,55 +189,113 @@ public class DialGauge : GaugeBase
                 0,
                 true,
                 SweepDirection.Clockwise);
+            geometryContext.EndFigure(false);
         }
 
-        context.DrawGeometry(null, new Pen(TickBrush, 1), arcGeometry);
+        _cachedArcGeometry = arcGeometry;
 
-        Pen? majorTickPen = null;
-        IBrush? majorTickPenBrush = null;
-        Pen? minorTickPen = null;
-        IBrush? minorTickPenBrush = null;
+        Array.Clear(_cachedMajorTicks);
+        Array.Clear(_cachedMinorTicks);
 
-        double labelRadius = radius - Math.Max(15, TickLabelFontSize + 7);
-        for (int index = 0; index <= tickCount; index++)
+        if (!showTicks || tickCount <= 0)
         {
-            double progress = index / (double)tickCount;
-            double angle = StartAngle + (progress * SweepAngle);
-            bool isMajor = ShouldDrawTickLabel(index, tickCount, TickLabelInterval);
-            if (ShowTicks)
+            return;
+        }
+
+        int bucketCount = tickColorMode == DialGaugeTickColorMode.Range ? 3 : 1;
+        var majorContexts = new StreamGeometryContext?[bucketCount];
+        var minorContexts = new StreamGeometryContext?[bucketCount];
+        try
+        {
+            for (int index = 0; index <= tickCount; index++)
             {
+                double progress = index / (double)tickCount;
+                double angle = StartAngle + (progress * SweepAngle);
+                bool isMajor = ShouldDrawTickLabel(index, tickCount, tickLabelInterval);
+                int bucket = tickColorMode == DialGaugeTickColorMode.Range ? ResolveRangeBucket(progress) : 0;
                 double tickLength = isMajor ? 9 : 5;
-                IBrush? brush = ResolveTickBrush(progress);
-                Pen pen;
+
+                StreamGeometryContext gc;
                 if (isMajor)
                 {
-                    if (majorTickPen is null || !ReferenceEquals(majorTickPenBrush, brush))
+                    if (majorContexts[bucket] is null)
                     {
-                        majorTickPenBrush = brush;
-                        majorTickPen = new Pen(brush, 2, lineCap: PenLineCap.Round);
+                        var geom = new StreamGeometry();
+                        _cachedMajorTicks[bucket] = geom;
+                        majorContexts[bucket] = geom.Open();
                     }
 
-                    pen = majorTickPen;
+                    gc = majorContexts[bucket]!;
                 }
                 else
                 {
-                    if (minorTickPen is null || !ReferenceEquals(minorTickPenBrush, brush))
+                    if (minorContexts[bucket] is null)
                     {
-                        minorTickPenBrush = brush;
-                        minorTickPen = new Pen(brush, 1, lineCap: PenLineCap.Round);
+                        var geom = new StreamGeometry();
+                        _cachedMinorTicks[bucket] = geom;
+                        minorContexts[bucket] = geom.Open();
                     }
 
-                    pen = minorTickPen;
+                    gc = minorContexts[bucket]!;
                 }
 
-                context.DrawLine(
-                    pen,
-                    PointOnCircle(centerX, centerY, radius, angle),
-                    PointOnCircle(centerX, centerY, radius - tickLength, angle));
+                gc.BeginFigure(PointOnCircle(centerX, centerY, radius, angle), false);
+                gc.LineTo(PointOnCircle(centerX, centerY, radius - tickLength, angle));
+                gc.EndFigure(false);
             }
-
-            if (ShowTickLabels && isMajor)
+        }
+        finally
+        {
+            for (int i = 0; i < bucketCount; i++)
             {
+                majorContexts[i]?.Dispose();
+                minorContexts[i]?.Dispose();
+            }
+        }
+    }
+
+    private void DrawScale(
+        DrawingContext context,
+        double centerX,
+        double centerY,
+        double radius,
+        int tickCount)
+    {
+        if (_cachedArcGeometry is not null)
+        {
+            context.DrawGeometry(null, GetArcPen(TickBrush), _cachedArcGeometry);
+        }
+
+        if (ShowTicks)
+        {
+            int bucketCount = TickColorMode == DialGaugeTickColorMode.Range ? 3 : 1;
+            for (int bucket = 0; bucket < bucketCount; bucket++)
+            {
+                IBrush brush = ResolveBucketBrush(bucket);
+                if (_cachedMinorTicks[bucket] is { } minorGeom)
+                {
+                    context.DrawGeometry(null, GetTickPen(_cachedMinorPens, _cachedMinorBrushes, bucket, brush, 1), minorGeom);
+                }
+
+                if (_cachedMajorTicks[bucket] is { } majorGeom)
+                {
+                    context.DrawGeometry(null, GetTickPen(_cachedMajorPens, _cachedMajorBrushes, bucket, brush, 2), majorGeom);
+                }
+            }
+        }
+
+        if (ShowTickLabels)
+        {
+            double labelRadius = radius - Math.Max(15, TickLabelFontSize + 7);
+            for (int index = 0; index <= tickCount; index++)
+            {
+                if (!ShouldDrawTickLabel(index, tickCount, TickLabelInterval))
+                {
+                    continue;
+                }
+
+                double progress = index / (double)tickCount;
+                double angle = StartAngle + (progress * SweepAngle);
                 DrawTickLabel(context, index, tickCount, centerX, centerY, labelRadius, angle);
             }
         }
@@ -211,19 +329,48 @@ public class DialGauge : GaugeBase
         context.DrawText(text, new Point(position.X - (text.Width / 2), position.Y - (text.Height / 2)));
     }
 
-    private IBrush ResolveTickBrush(double progress)
+    private static int ResolveRangeBucket(double progress) => progress switch
+    {
+        < 0.6 => 0,
+        < 0.8 => 1,
+        _ => 2,
+    };
+
+    private IBrush ResolveBucketBrush(int bucket)
     {
         if (TickColorMode != DialGaugeTickColorMode.Range)
         {
             return TickBrush;
         }
 
-        return progress switch
+        return bucket switch
         {
-            < 0.6 => LowRangeBrush,
-            < 0.8 => MediumRangeBrush,
+            0 => LowRangeBrush,
+            1 => MediumRangeBrush,
             _ => HighRangeBrush,
         };
+    }
+
+    private Pen GetArcPen(IBrush? brush)
+    {
+        if (_cachedArcPen is null || !ReferenceEquals(_cachedArcBrush, brush))
+        {
+            _cachedArcBrush = brush;
+            _cachedArcPen = new Pen(brush, 1);
+        }
+
+        return _cachedArcPen;
+    }
+
+    private static Pen GetTickPen(Pen?[] pens, IBrush?[] brushes, int bucket, IBrush? brush, double thickness)
+    {
+        if (pens[bucket] is null || !ReferenceEquals(brushes[bucket], brush))
+        {
+            brushes[bucket] = brush;
+            pens[bucket] = new Pen(brush, thickness, lineCap: PenLineCap.Round);
+        }
+
+        return pens[bucket]!;
     }
 
     private void DrawNeedle(
@@ -232,28 +379,15 @@ public class DialGauge : GaugeBase
         double centerY,
         double radius)
     {
-        double angle = StartAngle + (NormalizeValue(Value, Minimum, Maximum) * SweepAngle);
-        double radians = (180 - angle) * Math.PI / 180;
-        double unitX = Math.Cos(radians);
-        double unitY = -Math.Sin(radians);
-        double perpendicularX = Math.Sin(radians);
-        double perpendicularY = Math.Cos(radians);
-        double needleLength = Math.Max(8, radius - 14);
-        double halfBase = Math.Clamp(radius * 0.025, 1.5, 3.5);
-
-        Point tip = new(centerX + (needleLength * unitX), centerY + (needleLength * unitY));
-        Point left = new(centerX - (halfBase * perpendicularX), centerY - (halfBase * perpendicularY));
-        Point right = new(centerX + (halfBase * perpendicularX), centerY + (halfBase * perpendicularY));
-        var needleGeometry = new StreamGeometry();
-        using (StreamGeometryContext geometryContext = needleGeometry.Open())
+        if (_cachedNeedleGeometry is not null)
         {
-            geometryContext.BeginFigure(left, true);
-            geometryContext.LineTo(tip);
-            geometryContext.LineTo(right);
-            geometryContext.EndFigure(true);
+            double angle = StartAngle + (NormalizeValue(Value, Minimum, Maximum) * SweepAngle);
+            using (context.PushTransform(Matrix.CreateRotation(angle * Math.PI / 180.0) * Matrix.CreateTranslation(centerX, centerY)))
+            {
+                context.DrawGeometry(NeedleBrush, null, _cachedNeedleGeometry);
+            }
         }
 
-        context.DrawGeometry(NeedleBrush, null, needleGeometry);
         double pivotRadius = Math.Clamp(radius * 0.055, 4, 7);
         context.DrawEllipse(PivotBrush, null, new Point(centerX, centerY), pivotRadius, pivotRadius);
     }

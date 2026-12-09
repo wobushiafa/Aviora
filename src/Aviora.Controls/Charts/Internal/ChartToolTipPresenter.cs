@@ -7,9 +7,36 @@ namespace Aviora.Controls;
 
 internal sealed class ChartToolTipPresenter
 {
+    private sealed class ToolTipHostControl : Control
+    {
+        private readonly ChartToolTipPresenter _presenter;
+
+        public ToolTipHostControl(ChartToolTipPresenter presenter, Border visual)
+        {
+            _presenter = presenter;
+            IsHitTestVisible = false;
+            VisualChildren.Add(visual);
+            LogicalChildren.Add(visual);
+        }
+
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            _presenter.MeasureVisual(availableSize);
+            return availableSize;
+        }
+
+        protected override Size ArrangeOverride(Size finalSize)
+        {
+            _presenter.ArrangeVisual(finalSize);
+            return finalSize;
+        }
+    }
+
     private readonly CartesianChart _owner;
     private readonly ContentControl _content = new() { ClipToBounds = true };
     private readonly ChartToolTipState _state = new();
+    private readonly StringBuilder _sharedCategoryBuilder = new();
+    private readonly ToolTipHostControl _host;
     private DispatcherTimer? _hideTimer;
     private bool _reevaluatePointerOnHide;
     private int _displayedIndex = -1;
@@ -27,8 +54,11 @@ internal sealed class ChartToolTipPresenter
             IsHitTestVisible = false,
             IsVisible = false,
         };
+        _host = new ToolTipHostControl(this, Visual);
         ApplyStyle();
     }
+
+    public Control Host => _host;
 
     public Border Visual { get; }
 
@@ -169,6 +199,7 @@ internal sealed class ChartToolTipPresenter
         int hoveredIndex,
         IChartDataPoint hoveredItem)
     {
+        _ = hoveredIndex;
         if (hoveredItem is not ChartDataPipeline.SeriesDataPoint seriesPoint)
         {
             return _owner.ToolTipFormatter?.Invoke(hoveredItem) ??
@@ -177,37 +208,95 @@ internal sealed class ChartToolTipPresenter
         }
 
         int targetCategory = seriesPoint.PointIndex;
-        IReadOnlyList<ChartDataPipeline.ChartSeriesMeta> metas = _owner.GetSeriesMetadata();
-        var sb = new StringBuilder();
-        string? categoryLabel = _owner.ResolveCategoryLabel(targetCategory, hoveredItem.Label);
+        ChartRenderState? renderState = _owner.TryGetCurrentRenderState(items);
+        IReadOnlyList<ChartDataPipeline.ChartSeriesMeta> metas = renderState != null
+            ? renderState.SeriesMeta
+            : _owner.GetSeriesMetadata();
+        _sharedCategoryBuilder.Clear();
+
+        string? categoryLabel;
+        if (renderState != null)
+        {
+            IReadOnlyList<string> explicitLabels = renderState.ExplicitXAxisLabels;
+            categoryLabel = targetCategory >= 0 && targetCategory < explicitLabels.Count &&
+                            !string.IsNullOrWhiteSpace(explicitLabels[targetCategory])
+                ? explicitLabels[targetCategory]
+                : hoveredItem.Label;
+        }
+        else
+        {
+            categoryLabel = _owner.ResolveCategoryLabel(targetCategory, hoveredItem.Label);
+        }
+
         if (!string.IsNullOrWhiteSpace(categoryLabel))
         {
-            sb.AppendLine(categoryLabel);
+            _sharedCategoryBuilder.AppendLine(categoryLabel);
         }
 
         bool hasLine = false;
-        for (int index = 0; index < items.Count; index++)
+        if (renderState != null)
         {
-            if (items[index] is not ChartDataPipeline.SeriesDataPoint entry || entry.PointIndex != targetCategory)
+            ReadOnlySpan<int> categoryItemIndices = renderState.GetCategoryItemIndices(targetCategory);
+            for (int i = 0; i < categoryItemIndices.Length; i++)
             {
-                continue;
-            }
+                if (items[categoryItemIndices[i]] is not ChartDataPipeline.SeriesDataPoint entry)
+                {
+                    continue;
+                }
 
-            string seriesTitle = entry.SeriesIndex >= 0 && entry.SeriesIndex < metas.Count
-                ? metas[entry.SeriesIndex].Title
-                : $"Series {entry.SeriesIndex + 1}";
-            string valueText = _owner.ToolTipFormatter?.Invoke(entry) ??
-                               ChartValueFormatter.Format(entry.Value);
-            if (hasLine)
+                AppendSharedSeriesLine(_sharedCategoryBuilder, entry, metas, ref hasLine);
+            }
+        }
+        else
+        {
+            for (int index = 0; index < items.Count; index++)
             {
-                sb.AppendLine();
-            }
+                if (items[index] is not ChartDataPipeline.SeriesDataPoint entry || entry.PointIndex != targetCategory)
+                {
+                    continue;
+                }
 
-            sb.Append(seriesTitle).Append(": ").Append(valueText);
-            hasLine = true;
+                AppendSharedSeriesLine(_sharedCategoryBuilder, entry, metas, ref hasLine);
+            }
         }
 
-        return sb.ToString();
+        return _sharedCategoryBuilder.ToString();
+    }
+
+    private void AppendSharedSeriesLine(
+        StringBuilder sb,
+        ChartDataPipeline.SeriesDataPoint entry,
+        IReadOnlyList<ChartDataPipeline.ChartSeriesMeta> metas,
+        ref bool hasLine)
+    {
+        string seriesTitle = ResolveSeriesTitle(entry.SeriesIndex, metas);
+        string valueText = _owner.ToolTipFormatter?.Invoke(entry) ??
+                           ChartValueFormatter.Format(entry.Value);
+        if (hasLine)
+        {
+            sb.AppendLine();
+        }
+
+        sb.Append(seriesTitle).Append(": ").Append(valueText);
+        hasLine = true;
+    }
+
+    private static string ResolveSeriesTitle(int seriesIndex, IReadOnlyList<ChartDataPipeline.ChartSeriesMeta> metas)
+    {
+        if (seriesIndex >= 0 && seriesIndex < metas.Count && metas[seriesIndex].SeriesIndex == seriesIndex)
+        {
+            return metas[seriesIndex].Title;
+        }
+
+        for (int i = 0; i < metas.Count; i++)
+        {
+            if (metas[i].SeriesIndex == seriesIndex)
+            {
+                return metas[i].Title;
+            }
+        }
+
+        return $"Series {seriesIndex + 1}";
     }
 
     public void Hide()
@@ -268,20 +357,24 @@ internal sealed class ChartToolTipPresenter
         }
 
         Visual.IsVisible = false;
-        _owner.InvalidateArrange();
+        _host.InvalidateArrange();
     }
 
     private void MeasureAndArrange()
     {
         Visual.InvalidateMeasure();
         Visual.Measure(_owner.Bounds.Size);
-        _owner.InvalidateArrange();
+        _host.InvalidateArrange();
         _styleNeedsMeasure = false;
     }
 
-    public void Measure(Size availableSize) => Visual.Measure(availableSize);
+    public void Measure(Size availableSize) => _host.Measure(availableSize);
 
-    public void Arrange(Size finalSize)
+    public void Arrange(Size finalSize) => _host.Arrange(new Rect(finalSize));
+
+    private void MeasureVisual(Size availableSize) => Visual.Measure(availableSize);
+
+    private void ArrangeVisual(Size finalSize)
     {
         if (!Visual.IsVisible)
         {

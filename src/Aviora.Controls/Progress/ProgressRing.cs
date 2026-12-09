@@ -47,6 +47,8 @@ public class ProgressRing : RangeBase
 
     private bool _animationFrameRequested;
     private int _animationGeneration;
+    private double _animationPhase;
+    private TimeSpan? _lastFrameTimestamp;
     private TopLevel? _topLevel;
     private Pen? _cachedTrackPen;
     private IBrush? _cachedTrackPenBrush;
@@ -55,6 +57,14 @@ public class ProgressRing : RangeBase
     private IBrush? _cachedIndicatorPenBrush;
     private double _cachedIndicatorPenThickness;
     private PenLineCap _cachedIndicatorPenLineCap;
+
+    private readonly Dictionary<int, StreamGeometry> _indeterminateArcCache = [];
+    private double _cachedIndeterminateRadius;
+    private StreamGeometry? _cachedDeterminateArc;
+    private Point _cachedDeterminateCenter;
+    private double _cachedDeterminateRadius;
+    private double _cachedDeterminateStartAngle;
+    private double _cachedDeterminateSweep;
 
     static ProgressRing()
     {
@@ -161,7 +171,13 @@ public class ProgressRing : RangeBase
             }
 
             (double start, double sweep) = RingDrawing.CalculateIndeterminateArc(GetAnimationProgress());
-            DrawArc(context, center, radius, thickness, start + StartAngle + 90, sweep);
+            StreamGeometry geometry = GetCachedIndeterminateArc(radius, sweep);
+            double rotation = (start + StartAngle + 90) * Math.PI / 180.0;
+            using (context.PushTransform(Matrix.CreateRotation(rotation) * Matrix.CreateTranslation(center.X, center.Y)))
+            {
+                context.DrawGeometry(null, GetIndicatorPen(IndicatorBrush, thickness, PenLineCap.Round), geometry);
+            }
+
             return;
         }
 
@@ -173,7 +189,7 @@ public class ProgressRing : RangeBase
         }
         else if (progress > 0)
         {
-            DrawArc(context, center, radius, thickness, StartAngle, progress * 360);
+            DrawDeterminateArc(context, center, radius, thickness, StartAngle, progress * 360);
         }
     }
 
@@ -193,13 +209,44 @@ public class ProgressRing : RangeBase
         _topLevel = null;
         _animationGeneration++;
         _animationFrameRequested = false;
+        _lastFrameTimestamp = null;
         base.OnDetachedFromVisualTree(e);
     }
 
-    private void DrawArc(DrawingContext context, Point center, double radius, double thickness, double start, double sweep)
+    private StreamGeometry GetCachedIndeterminateArc(double radius, double sweep)
     {
-        StreamGeometry geometry = RingDrawing.CreateArcStreamGeometry(center, radius, start, sweep);
-        context.DrawGeometry(null, GetIndicatorPen(IndicatorBrush, thickness, PenLineCap.Round), geometry);
+        if (_cachedIndeterminateRadius != radius)
+        {
+            _cachedIndeterminateRadius = radius;
+            _indeterminateArcCache.Clear();
+        }
+
+        int sweepKey = Math.Clamp((int)Math.Round(sweep * 2), 1, 719);
+        if (!_indeterminateArcCache.TryGetValue(sweepKey, out StreamGeometry? geometry))
+        {
+            geometry = RingDrawing.CreateArcStreamGeometry(default, radius, 0, sweepKey * 0.5);
+            _indeterminateArcCache[sweepKey] = geometry;
+        }
+
+        return geometry;
+    }
+
+    private void DrawDeterminateArc(DrawingContext context, Point center, double radius, double thickness, double start, double sweep)
+    {
+        if (_cachedDeterminateArc is null ||
+            _cachedDeterminateCenter != center ||
+            _cachedDeterminateRadius != radius ||
+            _cachedDeterminateStartAngle != start ||
+            _cachedDeterminateSweep != sweep)
+        {
+            _cachedDeterminateCenter = center;
+            _cachedDeterminateRadius = radius;
+            _cachedDeterminateStartAngle = start;
+            _cachedDeterminateSweep = sweep;
+            _cachedDeterminateArc = RingDrawing.CreateArcStreamGeometry(center, radius, start, sweep);
+        }
+
+        context.DrawGeometry(null, GetIndicatorPen(IndicatorBrush, thickness, PenLineCap.Round), _cachedDeterminateArc);
     }
 
     private Pen GetTrackPen(IBrush? brush, double thickness)
@@ -232,14 +279,15 @@ public class ProgressRing : RangeBase
         return _cachedIndicatorPen;
     }
 
-    private double GetAnimationProgress()
-    {
-        double duration = Math.Max(1, AnimationDuration.TotalMilliseconds);
-        return (TimeProvider.System.GetTimestamp() / (double)TimeProvider.System.TimestampFrequency * 1000 / duration) % 1;
-    }
+    private double GetAnimationProgress() => _animationPhase;
 
     private void OnAnimationStateChanged()
     {
+        if (!CanAnimate())
+        {
+            _lastFrameTimestamp = null;
+        }
+
         InvalidateVisual();
         RequestAnimationFrame();
     }
@@ -254,6 +302,7 @@ public class ProgressRing : RangeBase
         {
             _animationGeneration++;
             _animationFrameRequested = false;
+            _lastFrameTimestamp = null;
         }
     }
 
@@ -278,7 +327,7 @@ public class ProgressRing : RangeBase
         topLevel.RequestAnimationFrame(timestamp => OnAnimationFrame(timestamp, generation));
     }
 
-    private void OnAnimationFrame(TimeSpan _, int generation)
+    private void OnAnimationFrame(TimeSpan timestamp, int generation)
     {
         if (generation != _animationGeneration)
         {
@@ -288,9 +337,18 @@ public class ProgressRing : RangeBase
         _animationFrameRequested = false;
         if (!CanAnimate())
         {
+            _lastFrameTimestamp = null;
             return;
         }
 
+        if (_lastFrameTimestamp is { } last)
+        {
+            double deltaMs = Math.Clamp((timestamp - last).TotalMilliseconds, 0, 100);
+            double duration = Math.Max(1, AnimationDuration.TotalMilliseconds);
+            _animationPhase = (_animationPhase + (deltaMs / duration)) % 1.0;
+        }
+
+        _lastFrameTimestamp = timestamp;
         InvalidateVisual();
         RequestAnimationFrame();
     }

@@ -184,4 +184,45 @@ public class DialGaugeTests
 
         Assert.True(visiblePixels > 500, $"Expected a rendered dial gauge, but found {visiblePixels} visible pixels.");
     }
+
+    [AvaloniaFact]
+    public void Value_updates_redraw_needle_across_frames_with_cached_scale()
+    {
+        const int width = 240;
+        const int height = 180;
+        var gauge = new DialGauge
+        {
+            Minimum = 0,
+            Maximum = 100,
+            Value = 10,
+            TickColorMode = DialGaugeTickColorMode.Range,
+            NeedleBrush = Brushes.Red,
+            PivotBrush = Brushes.Black,
+            TickBrush = Brushes.Gray,
+        };
+        gauge.Measure(new Size(width, height));
+        gauge.Arrange(new Rect(0, 0, width, height));
+
+        byte[] RenderPixels()
+        {
+            using var target = new RenderTargetBitmap(new PixelSize(width, height));
+            target.Render(gauge);
+            using var wb = new WriteableBitmap(
+                new PixelSize(width, height),
+                new Vector(96, 96),
+                PixelFormat.Bgra8888,
+                AlphaFormat.Unpremul);
+            using ILockedFramebuffer fb = wb.Lock();
+            target.CopyPixels(fb);
+            var bytes = new byte[fb.RowBytes * fb.Size.Height];
+            Marshal.Copy(fb.Address, bytes, 0, bytes.Length);
+            return bytes;
+        }
+
+        byte[] at10 = RenderPixels();
+        gauge.Value = 90;
+        byte[] at90 = RenderPixels();
+
+        Assert.False(at10.SequenceEqual(at90));
+    }
 }

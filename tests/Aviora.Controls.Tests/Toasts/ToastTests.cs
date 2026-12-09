@@ -722,6 +722,110 @@ public class ToastTests
         }
     }
 
+    [AvaloniaFact]
+    public async Task Shared_lifetime_timer_expires_staggered_toasts_in_order_and_stops_when_empty_or_detached()
+    {
+        var service = new ToastService();
+        var host = CreateHost(service);
+        var closedOrder = new List<string>();
+        host.ToastClosed += (_, args) =>
+        {
+            if (args.Reason == ToastDismissReason.Timeout && args.Request.Content is string label)
+            {
+                closedOrder.Add(label);
+            }
+        };
+        var window = new Window { Width = 600, Height = 400, Content = host };
+
+        try
+        {
+            window.Show();
+            await FlushDispatcherAsync();
+
+            Assert.False(host.IsLifetimeTimerRunning);
+
+            IToastSession slow = service.Show(new ToastRequest("slow") { Duration = TimeSpan.FromMilliseconds(220) });
+            IToastSession fast = service.Show(new ToastRequest("fast") { Duration = TimeSpan.FromMilliseconds(50) });
+            IToastSession medium = service.Show(new ToastRequest("medium") { Duration = TimeSpan.FromMilliseconds(130) });
+            await FlushDispatcherAsync();
+
+            Assert.True(host.IsLifetimeTimerRunning);
+
+            await Task.WhenAll(fast.Completion, medium.Completion, slow.Completion).WaitAsync(TimeSpan.FromSeconds(2));
+            await FlushDispatcherAsync();
+
+            Assert.Equal(["fast", "medium", "slow"], closedOrder);
+            Assert.Empty(host.ActiveToasts);
+            Assert.False(host.IsLifetimeTimerRunning);
+
+            IToastSession longToast = service.Show(new ToastRequest("long") { Duration = TimeSpan.FromSeconds(30) });
+            await FlushDispatcherAsync();
+            Assert.True(host.IsLifetimeTimerRunning);
+
+            window.Close();
+            Assert.Equal(ToastDismissReason.HostDetached, await longToast.Completion);
+            Assert.False(host.IsLifetimeTimerRunning);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Hovering_one_toast_pauses_only_that_toast_without_delaying_others()
+    {
+        var service = new ToastService();
+        var host = CreateHost(service);
+        host.PauseOnPointerOver = true;
+        var window = new Window { Width = 600, Height = 400, Content = host };
+
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            // Show "other" first and "hovered" second so "hovered" sits at index 0 (TopRight)
+            // and does not shift out from under the pointer when "other" expires below it.
+            IToastSession otherSession = service.Show(new ToastRequest("other") { Duration = TimeSpan.FromMilliseconds(140) });
+            IToastSession hoveredSession = service.Show(new ToastRequest("hovered") { Duration = TimeSpan.FromMilliseconds(100) });
+            await FlushDispatcherAsync();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            Dispatcher.UIThread.RunJobs();
+
+            Toast hoveredToast = host.ActiveToasts.Single(toast => Equals(toast.Content, "hovered"));
+            Point? hoveredCenter = hoveredToast.TranslatePoint(
+                new Point(hoveredToast.Bounds.Width / 2, hoveredToast.Bounds.Height / 2),
+                window);
+            Assert.NotNull(hoveredCenter);
+
+            window.MouseMove(hoveredCenter.Value, RawInputModifiers.None);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(hoveredToast.IsPointerOver);
+
+            await otherSession.Completion.WaitAsync(TimeSpan.FromSeconds(2));
+            await FlushDispatcherAsync();
+
+            Assert.Equal(ToastDismissReason.Timeout, await otherSession.Completion);
+            Assert.False(hoveredSession.Completion.IsCompleted);
+            Assert.Single(host.ActiveToasts);
+            Assert.False(host.IsLifetimeTimerRunning);
+
+            window.MouseMove(new Point(1, 1), RawInputModifiers.None);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(host.IsLifetimeTimerRunning);
+
+            Assert.Equal(ToastDismissReason.Timeout, await hoveredSession.Completion.WaitAsync(TimeSpan.FromSeconds(2)));
+            await FlushDispatcherAsync();
+            Assert.Empty(host.ActiveToasts);
+            Assert.False(host.IsLifetimeTimerRunning);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
     private static ToastHost CreateHost(IToastHostService service) => new()
     {
         Service = service,

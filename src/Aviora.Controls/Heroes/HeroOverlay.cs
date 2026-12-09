@@ -9,9 +9,9 @@ using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.Immutable;
 using Avalonia.Rendering.Composition;
-using Avalonia.Rendering.Composition.Animations;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Aviora.Controls.Presentation;
 
 namespace Aviora.Controls;
 
@@ -25,6 +25,8 @@ public class HeroOverlay : ContentControl
 {
     internal const string BackdropPartName = "PART_Backdrop";
     internal const string PresenterPartName = "PART_OverlayPresenter";
+
+    private static readonly Easing DefaultEasing = new CubicEaseInOut();
 
     /// <summary>Defines the <see cref="IsOpen"/> property.</summary>
     public static readonly StyledProperty<bool> IsOpenProperty =
@@ -51,7 +53,7 @@ public class HeroOverlay : ContentControl
 
     /// <summary>Defines the <see cref="TransitionEasing"/> property.</summary>
     public static readonly StyledProperty<Easing?> TransitionEasingProperty =
-        AvaloniaProperty.Register<HeroOverlay, Easing?>(nameof(TransitionEasing), new CubicEaseInOut());
+        AvaloniaProperty.Register<HeroOverlay, Easing?>(nameof(TransitionEasing), DefaultEasing);
 
     /// <summary>Defines the <see cref="IsLightDismissEnabled"/> property.</summary>
     public static readonly StyledProperty<bool> IsLightDismissEnabledProperty =
@@ -209,6 +211,7 @@ public class HeroOverlay : ContentControl
             EndOverlayCloseForHeroes();
             SetCurrentValue(IsVisibleProperty, true);
             SetCurrentValue(IsHitTestVisibleProperty, true);
+            NotifyOverlayOpenForHeroes();
         }
         else
         {
@@ -221,12 +224,10 @@ public class HeroOverlay : ContentControl
         _startTimestamp = Stopwatch.GetTimestamp();
         _isAnimating = true;
 
-        CompositionVisual? backdropVisual = _backdrop is not null ? ElementComposition.GetElementVisual(_backdrop) : null;
-        CompositionVisual? presenterVisual = _presenter is not null ? ElementComposition.GetElementVisual(_presenter) : null;
-
-        if (backdropVisual is not null && presenterVisual is not null)
+        if (OverlayCompositionAnimator.TryGetVisual(_backdrop, out CompositionVisual? backdropVisual) &&
+            OverlayCompositionAnimator.TryGetVisual(_presenter, out CompositionVisual? presenterVisual))
         {
-            StartCompositionFade(backdropVisual, presenterVisual, open, keepPresenterOpaque: hasDirectExitHero);
+            StartCompositionFade(backdropVisual!, presenterVisual!, open, keepPresenterOpaque: hasDirectExitHero);
             return;
         }
 
@@ -242,35 +243,20 @@ public class HeroOverlay : ContentControl
     {
         float from = (float)_fromProgress;
         float to = open ? 1.0f : 0.0f;
-        Easing easing = TransitionEasing ?? new CubicEaseInOut();
+        Easing easing = TransitionEasing ?? DefaultEasing;
         TimeSpan duration = TransitionDuration;
-        Compositor compositor = backdropVisual.Compositor;
 
-        backdropVisual.StopAnimation("Opacity");
-        presenterVisual.StopAnimation("Opacity");
-        backdropVisual.Opacity = from;
-
-        ScalarKeyFrameAnimation backdropAnim = compositor.CreateScalarKeyFrameAnimation();
-        backdropAnim.Duration = duration;
-        backdropAnim.StopBehavior = AnimationStopBehavior.SetToFinalValue;
-        backdropAnim.InsertKeyFrame(0.0f, from);
-        backdropAnim.InsertKeyFrame(1.0f, to, easing);
-        backdropVisual.StartAnimation("Opacity", backdropAnim);
+        OverlayCompositionAnimator.AnimateOpacity(backdropVisual, from, to, duration, easing);
 
         if (keepPresenterOpaque)
         {
+            presenterVisual.StopAnimation(OverlayCompositionAnimator.OpacityPropertyName);
             presenterVisual.Opacity = 1.0f;
             _presenter?.SetCurrentValue(Visual.OpacityProperty, 1.0);
         }
         else
         {
-            presenterVisual.Opacity = from;
-            ScalarKeyFrameAnimation presenterAnim = compositor.CreateScalarKeyFrameAnimation();
-            presenterAnim.Duration = duration;
-            presenterAnim.StopBehavior = AnimationStopBehavior.SetToFinalValue;
-            presenterAnim.InsertKeyFrame(0.0f, from);
-            presenterAnim.InsertKeyFrame(1.0f, to, easing);
-            presenterVisual.StartAnimation("Opacity", presenterAnim);
+            OverlayCompositionAnimator.AnimateOpacity(presenterVisual, from, to, duration, easing);
         }
 
         DispatcherTimer timer = new() { Interval = duration };
@@ -303,10 +289,10 @@ public class HeroOverlay : ContentControl
         double elapsedMs = (Stopwatch.GetTimestamp() - _startTimestamp) * 1000.0 / Stopwatch.Frequency;
         double durationMs = Math.Max(1.0, TransitionDuration.TotalMilliseconds);
         double rawT = Math.Clamp(elapsedMs / durationMs, 0.0, 1.0);
-        Easing easing = TransitionEasing ?? new CubicEaseInOut();
-        double easedT = Math.Clamp(easing.Ease(rawT), 0.0, 1.0);
+        Easing easing = TransitionEasing ?? DefaultEasing;
+        double easedT = easing.Ease(rawT);
         double target = _animatingOpen ? 1.0 : 0.0;
-        return _fromProgress + ((target - _fromProgress) * easedT);
+        return Math.Clamp(_fromProgress + ((target - _fromProgress) * easedT), 0.0, 1.0);
     }
 
     private void SyncImmediateState(bool open)
@@ -320,6 +306,10 @@ public class HeroOverlay : ContentControl
         ApplyProgress(_currentProgress);
         SetCurrentValue(IsVisibleProperty, open);
         SetCurrentValue(IsHitTestVisibleProperty, open);
+        if (open)
+        {
+            NotifyOverlayOpenForHeroes();
+        }
     }
 
     private void StopCompletionTimer()
@@ -330,26 +320,9 @@ public class HeroOverlay : ContentControl
 
     private void StopCompositionAnimations(double targetOpacity)
     {
-        float opacity = (float)targetOpacity;
-        if (_backdrop is not null)
-        {
-            CompositionVisual? backdropVisual = ElementComposition.GetElementVisual(_backdrop);
-            backdropVisual?.StopAnimation("Opacity");
-            if (backdropVisual is not null)
-            {
-                backdropVisual.Opacity = opacity;
-            }
-        }
-
-        if (_presenter is not null)
-        {
-            CompositionVisual? presenterVisual = ElementComposition.GetElementVisual(_presenter);
-            presenterVisual?.StopAnimation("Opacity");
-            if (presenterVisual is not null)
-            {
-                presenterVisual.Opacity = opacity;
-            }
-        }
+        float opacity = (float)Math.Clamp(targetOpacity, 0.0, 1.0);
+        OverlayCompositionAnimator.StopOpacity(_backdrop, opacity);
+        OverlayCompositionAnimator.StopOpacity(_presenter, opacity);
     }
 
     private void RequestNextFrame()
@@ -381,11 +354,11 @@ public class HeroOverlay : ContentControl
         double elapsedMs = (Stopwatch.GetTimestamp() - _startTimestamp) * 1000.0 / Stopwatch.Frequency;
         double durationMs = Math.Max(1.0, TransitionDuration.TotalMilliseconds);
         double rawT = Math.Clamp(elapsedMs / durationMs, 0.0, 1.0);
-        Easing easing = TransitionEasing ?? new CubicEaseInOut();
-        double easedT = Math.Clamp(easing.Ease(rawT), 0.0, 1.0);
+        Easing easing = TransitionEasing ?? DefaultEasing;
+        double easedT = easing.Ease(rawT);
 
         double target = _animatingOpen ? 1.0 : 0.0;
-        _currentProgress = _fromProgress + ((target - _fromProgress) * easedT);
+        _currentProgress = Math.Clamp(_fromProgress + ((target - _fromProgress) * easedT), 0.0, 1.0);
         ApplyProgress(_currentProgress);
 
         if (rawT >= 1.0)
@@ -448,6 +421,19 @@ public class HeroOverlay : ContentControl
         foreach (Hero hero in _presenter.GetVisualDescendants().OfType<Hero>())
         {
             hero.EndOverlayCloseDeparture();
+        }
+    }
+
+    private void NotifyOverlayOpenForHeroes()
+    {
+        if (_presenter is null)
+        {
+            return;
+        }
+
+        foreach (Hero hero in _presenter.GetVisualDescendants().OfType<Hero>())
+        {
+            hero.NotifyAncestorVisibilityChanged();
         }
     }
 }

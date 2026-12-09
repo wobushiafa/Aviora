@@ -20,6 +20,20 @@ internal sealed class ChartAnimationController
 
     public bool IsAnimating { get; private set; }
 
+    public bool SetTargets(IReadOnlyList<IChartDataPoint> items, bool animate)
+    {
+        int previousCount = _count;
+        int newCount = items.Count;
+        EnsureCapacity(newCount);
+        for (int index = 0; index < newCount; index++)
+        {
+            double value = items[index].Value;
+            _targetValues[index] = double.IsFinite(value) ? value : 0;
+        }
+
+        return FinalizeTargets(previousCount, newCount, animate);
+    }
+
     public bool SetTargets(IEnumerable<double> targets, bool animate)
     {
         int previousCount = _count;
@@ -41,6 +55,11 @@ internal sealed class ChartAnimationController
             }
         }
 
+        return FinalizeTargets(previousCount, newCount, animate);
+    }
+
+    private bool FinalizeTargets(int previousCount, int newCount, bool animate)
+    {
         if (newCount > _count)
         {
             Array.Clear(_currentValues, _count, newCount - _count);

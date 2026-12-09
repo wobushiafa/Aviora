@@ -21,6 +21,9 @@ namespace Aviora.Controls;
 public class HeroHost : ContentControl
 {
     internal const string OverlayLayerPartName = "PART_HeroOverlayLayer";
+    internal const int FlightKeyframeSteps = 32;
+
+    private static readonly Easing DefaultEasing = new CubicEaseInOut();
 
     /// <summary>Defines the <see cref="IsAnimationEnabled"/> property.</summary>
     public static readonly StyledProperty<bool> IsAnimationEnabledProperty =
@@ -35,7 +38,7 @@ public class HeroHost : ContentControl
 
     /// <summary>Defines the <see cref="Easing"/> property.</summary>
     public static readonly StyledProperty<Easing?> EasingProperty =
-        AvaloniaProperty.Register<HeroHost, Easing?>(nameof(Easing), new CubicEaseInOut());
+        AvaloniaProperty.Register<HeroHost, Easing?>(nameof(Easing), DefaultEasing);
 
     /// <summary>Defines the <see cref="FlightMode"/> property.</summary>
     public static readonly StyledProperty<HeroFlightMode> FlightModeProperty =
@@ -63,7 +66,7 @@ public class HeroHost : ContentControl
     public static readonly StyledProperty<IDataTemplate?> DefaultShuttleTemplateProperty =
         AvaloniaProperty.Register<HeroHost, IDataTemplate?>(nameof(DefaultShuttleTemplate));
 
-    private readonly List<Hero> _activeHeroes = [];
+    private readonly Dictionary<object, List<Hero>> _heroesByTag = new(EqualityComparer<object>.Default);
     private readonly Dictionary<object, DepartureRecord> _departures = new(EqualityComparer<object>.Default);
     private readonly Dictionary<object, ActiveFlight> _activeFlights = new(EqualityComparer<object>.Default);
     private readonly List<PendingArrival> _pendingArrivals = [];
@@ -142,6 +145,11 @@ public class HeroHost : ContentControl
 
     internal int SnapshotCaptureCount { get; private set; }
 
+    internal int RegisteredTagCount => _heroesByTag.Count;
+
+    internal bool IsHeroRegistered(object tag, Hero hero) =>
+        _heroesByTag.TryGetValue(tag, out List<Hero>? bucket) && bucket.Contains(hero);
+
     /// <summary>
     /// Cancels all active hero flights and restores placeholder visibility.
     /// </summary>
@@ -174,15 +182,21 @@ public class HeroHost : ContentControl
         CancelAllFlights();
         ClearDepartures();
         ReleasePendingArrivals();
-        _activeHeroes.Clear();
+        _heroesByTag.Clear();
         base.OnDetachedFromVisualTree(e);
     }
 
     internal void NotifyHeroArrived(Hero hero, object tag)
     {
-        if (!_activeHeroes.Contains(hero))
+        if (!_heroesByTag.TryGetValue(tag, out List<Hero>? bucket))
         {
-            _activeHeroes.Add(hero);
+            bucket = [];
+            _heroesByTag[tag] = bucket;
+        }
+
+        if (!bucket.Contains(hero))
+        {
+            bucket.Add(hero);
         }
 
         bool hasPendingHide = false;
@@ -293,9 +307,35 @@ public class HeroHost : ContentControl
         return false;
     }
 
-    internal void UnregisterHero(Hero hero)
+    internal void UnregisterHero(Hero hero, object? tag = null)
     {
-        _activeHeroes.Remove(hero);
+        if (tag is not null)
+        {
+            if (_heroesByTag.TryGetValue(tag, out List<Hero>? bucket) && bucket.Remove(hero) && bucket.Count == 0)
+            {
+                _heroesByTag.Remove(tag);
+            }
+
+            return;
+        }
+
+        List<object>? emptyTags = null;
+        foreach (KeyValuePair<object, List<Hero>> pair in _heroesByTag)
+        {
+            if (pair.Value.Remove(hero) && pair.Value.Count == 0)
+            {
+                emptyTags ??= [];
+                emptyTags.Add(pair.Key);
+            }
+        }
+
+        if (emptyTags is not null)
+        {
+            for (int i = 0; i < emptyTags.Count; i++)
+            {
+                _heroesByTag.Remove(emptyTags[i]);
+            }
+        }
     }
 
     private void ScheduleArrivalProcessing(DispatcherPriority priority)
@@ -401,9 +441,14 @@ public class HeroHost : ContentControl
 
     private Hero? FindVisiblePeer(Hero exclude, object tag)
     {
-        for (int i = _activeHeroes.Count - 1; i >= 0; i--)
+        if (!_heroesByTag.TryGetValue(tag, out List<Hero>? bucket))
         {
-            Hero candidate = _activeHeroes[i];
+            return null;
+        }
+
+        for (int i = bucket.Count - 1; i >= 0; i--)
+        {
+            Hero candidate = bucket[i];
             if (!ReferenceEquals(candidate, exclude) &&
                 candidate.IsHeroEnabled &&
                 candidate.IsEffectivelyVisible &&
@@ -474,7 +519,7 @@ public class HeroHost : ContentControl
         object tag = departure.Tag;
         TimeSpan duration = destination.Duration ?? Duration;
         HeroFlightMode flightMode = destination.FlightMode ?? FlightMode;
-        Easing easing = destination.Easing ?? Easing ?? new CubicEaseInOut();
+        Easing easing = destination.Easing ?? Easing ?? DefaultEasing;
 
         if (!IsAnimationEnabled || duration <= TimeSpan.Zero || _overlayLayer is null)
         {
@@ -759,14 +804,15 @@ public class HeroHost : ContentControl
         scaleAnim.Duration = duration;
         scaleAnim.StopBehavior = AnimationStopBehavior.SetToFinalValue;
 
-        const int steps = 20;
-        for (int i = 0; i <= steps; i++)
+        for (int i = 0; i <= FlightKeyframeSteps; i++)
         {
-            float key = i / (float)steps;
-            double easedT = Math.Clamp(easing.Ease(key), 0.0, 1.0);
+            float key = i / (float)FlightKeyframeSteps;
+            double easedT = easing.Ease(key);
             Rect rect = InterpolateRect(from, to, easedT, mode);
             translationAnim.InsertKeyFrame(key, new Vector3D(rect.X - anchorBounds.X, rect.Y - anchorBounds.Y, 0));
-            scaleAnim.InsertKeyFrame(key, new Vector3D(rect.Width / baseWidth, rect.Height / baseHeight, 1));
+            scaleAnim.InsertKeyFrame(
+                key,
+                new Vector3D(Math.Max(0.01, rect.Width / baseWidth), Math.Max(0.01, rect.Height / baseHeight), 1));
         }
 
         targetVisual.StopAnimation("Translation");
@@ -809,14 +855,15 @@ public class HeroHost : ContentControl
         scaleAnim.Duration = duration;
         scaleAnim.StopBehavior = AnimationStopBehavior.SetToFinalValue;
 
-        const int steps = 20;
-        for (int i = 0; i <= steps; i++)
+        for (int i = 0; i <= FlightKeyframeSteps; i++)
         {
-            float key = i / (float)steps;
-            double easedT = Math.Clamp(easing.Ease(key), 0.0, 1.0);
+            float key = i / (float)FlightKeyframeSteps;
+            double easedT = easing.Ease(key);
             Rect rect = InterpolateRect(from, to, easedT, mode);
             translationAnim.InsertKeyFrame(key, new Vector3D(rect.X, rect.Y, 0));
-            scaleAnim.InsertKeyFrame(key, new Vector3D(rect.Width / baseWidth, rect.Height / baseHeight, 1));
+            scaleAnim.InsertKeyFrame(
+                key,
+                new Vector3D(Math.Max(0.01, rect.Width / baseWidth), Math.Max(0.01, rect.Height / baseHeight), 1));
         }
 
         shuttleVisual.CenterPoint = new Vector3D(0, 0, 0);
@@ -959,15 +1006,15 @@ public class HeroHost : ContentControl
             double elapsedMs = (now - flight.StartTimestamp) * 1000.0 / Stopwatch.Frequency;
             double durationMs = Math.Max(1.0, flight.Duration.TotalMilliseconds);
             double rawT = Math.Clamp(elapsedMs / durationMs, 0.0, 1.0);
-            double easedT = Math.Clamp(flight.Easing.Ease(rawT), 0.0, 1.0);
+            double easedT = flight.Easing.Ease(rawT);
 
             Rect rect = InterpolateRect(flight.SourceBounds, flight.DestinationBounds, easedT, flight.FlightMode);
             CornerRadius cornerRadius = InterpolateCornerRadius(flight.SourceCornerRadius, flight.DestinationCornerRadius, easedT);
 
             double baseWidth = Math.Max(1.0, flight.ShuttleBaseSize.Width);
             double baseHeight = Math.Max(1.0, flight.ShuttleBaseSize.Height);
-            double scaleX = rect.Width / baseWidth;
-            double scaleY = rect.Height / baseHeight;
+            double scaleX = Math.Max(0.01, rect.Width / baseWidth);
+            double scaleY = Math.Max(0.01, rect.Height / baseHeight);
 
             if (flight.ShuttleVisual is null)
             {
@@ -985,8 +1032,8 @@ public class HeroHost : ContentControl
 
                 if (flight.SourceImage is not null && flight.DestImage is not null)
                 {
-                    flight.SourceImage.Opacity = Math.Min(1.0, (1.0 - easedT) * 2.0);
-                    flight.DestImage.Opacity = Math.Min(1.0, easedT * 2.0);
+                    flight.SourceImage.Opacity = Math.Clamp((1.0 - easedT) * 2.0, 0.0, 1.0);
+                    flight.DestImage.Opacity = Math.Clamp(easedT * 2.0, 0.0, 1.0);
                 }
             }
 
@@ -1050,8 +1097,8 @@ public class HeroHost : ContentControl
 
     internal static Rect InterpolateRect(Rect from, Rect to, double t, HeroFlightMode mode)
     {
-        double width = Lerp(from.Width, to.Width, t);
-        double height = Lerp(from.Height, to.Height, t);
+        double width = Math.Max(0.0, Lerp(from.Width, to.Width, t));
+        double height = Math.Max(0.0, Lerp(from.Height, to.Height, t));
 
         if (mode == HeroFlightMode.Linear)
         {
@@ -1098,10 +1145,13 @@ public class HeroHost : ContentControl
 
     internal static CornerRadius InterpolateCornerRadius(CornerRadius from, CornerRadius to, double t) =>
         new(
-            Lerp(from.TopLeft, to.TopLeft, t),
-            Lerp(from.TopRight, to.TopRight, t),
-            Lerp(from.BottomRight, to.BottomRight, t),
-            Lerp(from.BottomLeft, to.BottomLeft, t));
+            Math.Max(0.0, Lerp(from.TopLeft, to.TopLeft, t)),
+            Math.Max(0.0, Lerp(from.TopRight, to.TopRight, t)),
+            Math.Max(0.0, Lerp(from.BottomRight, to.BottomRight, t)),
+            Math.Max(0.0, Lerp(from.BottomLeft, to.BottomLeft, t)));
+
+    internal static Rect EvaluateFlightRect(Rect from, Rect to, double rawT, HeroFlightMode mode, Easing? easing) =>
+        InterpolateRect(from, to, (easing ?? DefaultEasing).Ease(Math.Clamp(rawT, 0.0, 1.0)), mode);
 
     private static CornerRadius ScaleCornerRadiusForShuttle(CornerRadius target, double scaleX, double scaleY)
     {
@@ -1144,8 +1194,9 @@ public class HeroHost : ContentControl
             }
         }
 
-        int pixelWidth = Math.Max(1, (int)Math.Ceiling(size.Width * scale));
-        int pixelHeight = Math.Max(1, (int)Math.Ceiling(size.Height * scale));
+        int maxPixels = maxDimension > 0 ? Math.Max(1, (int)Math.Floor(maxDimension)) : int.MaxValue;
+        int pixelWidth = Math.Clamp((int)Math.Ceiling(size.Width * scale), 1, maxPixels);
+        int pixelHeight = Math.Clamp((int)Math.Ceiling(size.Height * scale), 1, maxPixels);
 
         try
         {
@@ -1342,7 +1393,7 @@ public class HeroHost : ContentControl
             double elapsedMs = (timestamp - StartTimestamp) * 1000.0 / Stopwatch.Frequency;
             double durationMs = Math.Max(1.0, Duration.TotalMilliseconds);
             double rawT = Math.Clamp(elapsedMs / durationMs, 0.0, 1.0);
-            double easedT = Math.Clamp(Easing.Ease(rawT), 0.0, 1.0);
+            double easedT = Easing.Ease(rawT);
             return (
                 InterpolateRect(SourceBounds, DestinationBounds, easedT, FlightMode),
                 InterpolateCornerRadius(SourceCornerRadius, DestinationCornerRadius, easedT));

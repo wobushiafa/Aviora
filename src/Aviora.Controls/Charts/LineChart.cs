@@ -79,8 +79,6 @@ public class LineChart : CartesianChart
             PointStrokeThicknessProperty,
             SelectedPointBrushProperty,
             SelectedPointRadiusProperty,
-            HoverPointRadiusProperty,
-            HoverHaloBrushProperty,
             ShowDataLabelsProperty,
             DataLabelBrushProperty,
             DataLabelFontSizeProperty,
@@ -113,6 +111,14 @@ public class LineChart : CartesianChart
     internal int RenderStateBuildCount => _renderer.StateBuildCount;
 
     internal int MarkerGeometryCacheCount => _renderer.MarkerGeometryCacheCount;
+
+    internal int PointPenCacheCount => _renderer.PointPenCacheCount;
+
+    internal int SkiaFastPathRenderCount => _renderer.SkiaFastPathRenderCount;
+
+    internal bool HasCachedGridPen => _renderer.HasCachedGridPen;
+
+    internal bool HasCachedPlotBorderPen => _renderer.HasCachedPlotBorderPen;
 
     protected override List<IChartDataPoint> BuildChartItems() =>
         Series?.Any() == true ? ChartDataPipeline.BuildSeriesItems(Series) : base.BuildChartItems();
@@ -166,7 +172,9 @@ public class LineChart : CartesianChart
 
         foreach (LineChartSeries? series in Series)
         {
-            if (series != null && ReferenceEquals(collection, series.ItemsSource))
+            if (series != null &&
+                (ReferenceEquals(collection, series.ItemsSource) ||
+                 (series.ItemsSource == null && ReferenceEquals(collection, series.Values))))
             {
                 return true;
             }
@@ -174,6 +182,14 @@ public class LineChart : CartesianChart
 
         return false;
     }
+
+    internal override bool TryApplyIncrementalDataChange(
+        List<IChartDataPoint> currentItems,
+        object? sender,
+        ChartDataObserver.CollectionChangeInfo change) =>
+        Series?.Any() == true
+            ? ChartDataPipeline.TryApplyIncrementalLineSeries(currentItems, Series, sender, change)
+            : base.TryApplyIncrementalDataChange(currentItems, sender, change);
 
     internal override IReadOnlyList<ChartDataPipeline.ChartSeriesMeta> GetSeriesMetadata()
     {
@@ -205,10 +221,22 @@ public class LineChart : CartesianChart
         return result;
     }
 
+    internal override ChartRenderState? TryGetCurrentRenderState(IReadOnlyList<IChartDataPoint> items) =>
+        ReferenceEquals(items, ChartItems) ? _renderer.GetOrEnsureState(this, items) : null;
+
     internal override bool HasHoverVisuals() =>
-        base.HasHoverVisuals() ||
-        HoverHaloBrush != null ||
-        (double.IsFinite(HoverPointRadius) && HoverPointRadius > 0);
+        base.HasHoverVisuals() || HasHoverItemVisuals();
+
+    internal override bool HasHoverItemVisuals() =>
+        HoverHaloBrush != null || (double.IsFinite(HoverPointRadius) && HoverPointRadius > 0);
+
+    internal override Point? GetCurrentCrosshairSnapPoint(int hoveredItemIndex) =>
+        _renderer.GetCrosshairSnapPoint(this, ChartItems, AnimatedValues, hoveredItemIndex);
+
+    internal override bool IsInteractionOverlayProperty(AvaloniaProperty property) =>
+        base.IsInteractionOverlayProperty(property) ||
+        property == HoverPointRadiusProperty ||
+        property == HoverHaloBrushProperty;
 
     internal override bool IsSeriesDataAffectingProperty(AvaloniaProperty property) =>
         property == LineChartSeries.ItemsSourceProperty ||
@@ -221,7 +249,7 @@ public class LineChart : CartesianChart
         if (change.Property == SeriesProperty)
         {
             SubscribeToCollections();
-            HandleNewData();
+            HandleNewData(immediate: true);
         }
     }
 
@@ -267,6 +295,15 @@ public class LineChart : CartesianChart
     protected override void RenderChart(DrawingContext context)
     {
         _renderer.Render(
+            context,
+            this,
+            ChartItems,
+            AnimatedValues);
+    }
+
+    internal override void RenderInteractionOverlay(DrawingContext context)
+    {
+        _renderer.RenderInteractionOverlay(
             context,
             this,
             ChartItems,

@@ -514,6 +514,65 @@ public class SmoothScrollAssistTests
         });
     }
 
+    [AvaloniaFact]
+    public async Task Cached_options_refresh_on_property_change_and_host_prefers_part_scroll_viewer()
+    {
+        Action<TimeSpan>? pendingFrame = null;
+        ScrollViewer? innerDistractor = null;
+        ScrollViewer? partScroller = null;
+
+        var host = new ContentControl
+        {
+            Width = 200,
+            Height = 100,
+            Template = new FuncControlTemplate<ContentControl>((_, scope) =>
+            {
+                innerDistractor = CreateScrollViewer(null, width: 200, height: 20, contentHeight: 200);
+                partScroller = CreateScrollViewer(null, width: 200, height: 80, contentHeight: 500);
+                scope.Register("PART_ScrollViewer", partScroller);
+                return new StackPanel
+                {
+                    Children =
+                    {
+                        innerDistractor,
+                        partScroller,
+                    },
+                };
+            }),
+        };
+
+        SmoothScrollAssist.SetIsEnabled(host, true);
+        SmoothScrollAssist.SetStepSize(host, 60.0);
+        SmoothScrollAssist.SetInitialStepFactor(host, 0.5);
+        SmoothScrollAssist.SetFrameScheduler(host, callback =>
+        {
+            pendingFrame = callback;
+            return true;
+        });
+
+        await RunInWindowAsync(host, async window =>
+        {
+            Assert.NotNull(partScroller);
+            Assert.NotNull(innerDistractor);
+
+            Point partPoint = partScroller!.TranslatePoint(
+                new Point(partScroller.Bounds.Width / 2, partScroller.Bounds.Height / 2),
+                window)!.Value;
+            window.MouseMove(partPoint, RawInputModifiers.None);
+            window.MouseWheel(partPoint, new Vector(0, -1), RawInputModifiers.None);
+            AdvanceExponentialFrames(ref pendingFrame);
+            Assert.Equal(60.0, partScroller.Offset.Y, 2);
+
+            // Dynamically change StepSize on host and verify cached options invalidate immediately.
+            SmoothScrollAssist.SetStepSize(host, 120.0);
+            window.MouseWheel(partPoint, new Vector(0, -1), RawInputModifiers.None);
+            AdvanceExponentialFrames(ref pendingFrame);
+            Assert.Equal(180.0, partScroller.Offset.Y, 2);
+            Assert.Equal(0.0, innerDistractor!.Offset.Y, 2);
+            await Task.CompletedTask;
+        });
+    }
+
     private static ScrollViewer CreateScrollViewer(
         Func<Action<TimeSpan>, bool>? scheduler,
         double width = 200,

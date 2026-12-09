@@ -19,6 +19,20 @@ internal sealed class ChartUpdateScheduler
         _canApplyDeferred = canApplyDeferred;
     }
 
+    public bool HasPendingUpdate => _pendingBuilder != null || _pendingItems != null;
+
+    public bool WillApplyImmediately(TimeSpan interval)
+    {
+        interval = interval > TimeSpan.Zero ? interval : TimeSpan.Zero;
+        return !HasPendingUpdate && HasElapsed(interval, out _);
+    }
+
+    public void ApplyImmediate(List<IChartDataPoint> items)
+    {
+        _timer?.Stop();
+        Apply(items);
+    }
+
     public void Schedule(List<IChartDataPoint> items, TimeSpan interval)
     {
         interval = interval > TimeSpan.Zero ? interval : TimeSpan.Zero;

@@ -11,6 +11,7 @@ internal abstract class CartesianChartRenderer<TChart>
     private readonly Dictionary<int, Pen> _thresholdPens = [];
     private ChartRenderState? _state;
     private XAxisLabelCache? _xAxisLabelCache;
+    private Pen? _cachedPlotBorderPen;
     private Pen? _cachedGridPen;
     private Pen? _cachedVerticalGridPen;
     private Pen? _cachedAxisPen;
@@ -18,6 +19,10 @@ internal abstract class CartesianChartRenderer<TChart>
     private Pen? _cachedCrosshairPen;
 
     public int StateBuildCount { get; private set; }
+
+    internal bool HasCachedGridPen => _cachedGridPen != null;
+
+    internal bool HasCachedPlotBorderPen => _cachedPlotBorderPen != null;
 
     public virtual void Invalidate() => Invalidate(ChartInvalidationFlags.All);
 
@@ -35,9 +40,9 @@ internal abstract class CartesianChartRenderer<TChart>
             _xAxisLabelCache = null;
         }
 
-        if ((flags & ChartInvalidationFlags.VisualOnly) != 0 ||
-            (flags & ChartInvalidationFlags.LayoutAndScale) != 0)
+        if ((flags & ChartInvalidationFlags.VisualOnly) != 0)
         {
+            _cachedPlotBorderPen = null;
             _cachedGridPen = null;
             _cachedVerticalGridPen = null;
             _cachedAxisPen = null;
@@ -46,6 +51,9 @@ internal abstract class CartesianChartRenderer<TChart>
             _thresholdPens.Clear();
         }
     }
+
+    internal ChartRenderState GetOrEnsureState(TChart chart, IReadOnlyList<IChartDataPoint> items) =>
+        EnsureState(chart, items);
 
     public Rect GetPlotBounds(TChart chart, IReadOnlyList<IChartDataPoint> items) =>
         EnsureState(chart, items).Layout.Plot;
@@ -141,7 +149,6 @@ internal abstract class CartesianChartRenderer<TChart>
         DrawThresholdLines(context, chart, state);
         DrawAxisLines(context, chart, state);
         DrawXAxisLabels(context, chart, state);
-        DrawCrosshair(context, chart, state, animatedValues);
 
         if (chart.PlotOverlayRenderer != null)
         {
@@ -150,6 +157,35 @@ internal abstract class CartesianChartRenderer<TChart>
                 chart.PlotOverlayRenderer(context, plotContext);
             }
         }
+    }
+
+    public void RenderInteractionOverlay(
+        DrawingContext context,
+        TChart chart,
+        IReadOnlyList<IChartDataPoint> items,
+        IReadOnlyList<double> animatedValues)
+    {
+        if (!chart.HasHoverVisuals() || chart.Bounds.Width <= 0 || chart.Bounds.Height <= 0)
+        {
+            return;
+        }
+
+        ChartRenderState state = EnsureState(chart, items);
+        if (state.Layout.Plot.Width <= 0 || state.Layout.Plot.Height <= 0 || state.Items.Count == 0)
+        {
+            return;
+        }
+
+        DrawInteractionOverlay(context, chart, state, animatedValues);
+    }
+
+    protected virtual void DrawInteractionOverlay(
+        DrawingContext context,
+        TChart chart,
+        ChartRenderState state,
+        IReadOnlyList<double> animatedValues)
+    {
+        DrawCrosshair(context, chart, state, animatedValues);
     }
 
     public virtual int HitTest(TChart chart, IReadOnlyList<IChartDataPoint> items, Point point)
@@ -269,10 +305,19 @@ internal abstract class CartesianChartRenderer<TChart>
             yLabels = scale.Ticks.Select(formatter).ToList();
         }
 
-        List<string> xLabels = ChartDataPipeline.ResolveLabels(chart.XAxisLabelsSource, chart.XAxisLabels);
-        if (xLabels.Count == 0)
+        List<string> explicitXLabels = ChartDataPipeline.ResolveLabels(chart.XAxisLabelsSource, chart.XAxisLabels);
+        IReadOnlyList<string> xLabels = explicitXLabels.Count > 0
+            ? explicitXLabels
+            : GetDefaultXAxisLabels(items);
+
+        bool isMultiSeries = false;
+        for (int index = 0; index < items.Count; index++)
         {
-            xLabels = GetDefaultXAxisLabels(items).ToList();
+            if (items[index] is ChartDataPipeline.SeriesDataPoint)
+            {
+                isMultiSeries = true;
+                break;
+            }
         }
 
         _state = new ChartRenderState
@@ -284,6 +329,8 @@ internal abstract class CartesianChartRenderer<TChart>
             Scale = scale,
             YAxisLabels = yLabels,
             XAxisLabels = xLabels,
+            ExplicitXAxisLabels = explicitXLabels,
+            IsMultiSeries = isMultiSeries,
             SeriesMeta = seriesMeta,
             LegendItems = legendItems,
         };
@@ -463,25 +510,13 @@ internal abstract class CartesianChartRenderer<TChart>
         }
     }
 
-    private static void DrawPlotSurface(DrawingContext context, TChart chart, ChartRenderState state)
+    private void DrawPlotSurface(DrawingContext context, TChart chart, ChartRenderState state)
     {
         bool hasBackground = chart.PlotBackground != null;
-        bool hasBorder = chart.PlotBorderBrush != null && chart.PlotBorderThickness != default;
-        if (!hasBackground && !hasBorder)
+        Pen? borderPen = GetOrCreatePlotBorderPen(chart);
+        if (!hasBackground && borderPen == null)
         {
             return;
-        }
-
-        Pen? borderPen = null;
-        if (hasBorder)
-        {
-            double thickness = Math.Max(
-                Math.Max(chart.PlotBorderThickness.Left, chart.PlotBorderThickness.Top),
-                Math.Max(chart.PlotBorderThickness.Right, chart.PlotBorderThickness.Bottom));
-            if (double.IsFinite(thickness) && thickness > 0)
-            {
-                borderPen = new Pen(chart.PlotBorderBrush, thickness);
-            }
         }
 
         if (chart.PlotCornerRadius != default)
@@ -768,17 +803,54 @@ internal abstract class CartesianChartRenderer<TChart>
             return _xAxisLabelCache;
         }
 
+        int labelCount = state.XAxisLabels.Count;
+        int categoryCount = state.CategoryCount;
         int viewStart = state.Layout.ViewportStartIndex;
         int viewEnd = viewStart + state.Layout.ViewportCount - 1;
 
-        var placements = new List<XAxisLabelPlacement>(Math.Min(state.XAxisLabels.Count, state.Layout.ViewportCount));
-        for (int index = 0; index < state.XAxisLabels.Count; index++)
+        int startIdx;
+        int endIdx;
+        if (labelCount == 0 || state.Layout.ViewportCount <= 0)
         {
-            double itemIndex = state.XAxisLabels.Count == state.CategoryCount
+            startIdx = 0;
+            endIdx = -1;
+        }
+        else if (labelCount == categoryCount)
+        {
+            startIdx = Math.Clamp(viewStart, 0, labelCount - 1);
+            endIdx = Math.Clamp(viewEnd, -1, labelCount - 1);
+        }
+        else if (labelCount == 1)
+        {
+            startIdx = 0;
+            endIdx = 0;
+        }
+        else if (categoryCount <= 1)
+        {
+            startIdx = 0;
+            endIdx = labelCount - 1;
+        }
+        else
+        {
+            double invScale = (labelCount - 1.0) / (categoryCount - 1.0);
+            startIdx = Math.Clamp((int)Math.Floor((viewStart - 0.5) * invScale), 0, labelCount - 1);
+            endIdx = Math.Clamp((int)Math.Ceiling((viewEnd + 0.5) * invScale), -1, labelCount - 1);
+        }
+
+        int estimatedCapacity = endIdx >= startIdx ? Math.Min(endIdx - startIdx + 1, Math.Max(1, state.Layout.ViewportCount)) : 0;
+        var placements = new List<XAxisLabelPlacement>(estimatedCapacity);
+        double plotLeft = state.Layout.Plot.Left;
+        double plotRight = state.Layout.Plot.Right;
+        double slotWidth = state.Layout.SlotWidth;
+        double halfSlot = slotWidth / 2;
+
+        for (int index = startIdx; index <= endIdx; index++)
+        {
+            double itemIndex = labelCount == categoryCount
                 ? index
-                : state.XAxisLabels.Count == 1
-                    ? (state.CategoryCount - 1) / 2.0
-                    : index * (state.CategoryCount - 1.0) / (state.XAxisLabels.Count - 1);
+                : labelCount == 1
+                    ? (categoryCount - 1) / 2.0
+                    : index * (categoryCount - 1.0) / (labelCount - 1);
 
             if (itemIndex < viewStart - 0.5 || itemIndex > viewEnd + 0.5)
             {
@@ -792,22 +864,55 @@ internal abstract class CartesianChartRenderer<TChart>
             }
 
             FormattedText text = FormatText(chart, label, chart.XAxisFontSize, chart.XAxisTextBrush);
-            double center = state.Layout.Plot.Left +
-                            ((itemIndex - viewStart) * state.Layout.SlotWidth) +
-                            (state.Layout.SlotWidth / 2);
+            double center = plotLeft + ((itemIndex - viewStart) * slotWidth) + halfSlot;
             double left = Math.Clamp(
                 center - (text.Width / 2),
-                state.Layout.Plot.Left,
-                Math.Max(state.Layout.Plot.Left, state.Layout.Plot.Right - text.Width));
+                plotLeft,
+                Math.Max(plotLeft, plotRight - text.Width));
             placements.Add(new XAxisLabelPlacement(text, left));
         }
 
-        IReadOnlyList<int> visible = ChartAxisCalculator.SelectLabelIndices(
-            placements.Select(item => item.Left).ToList(),
-            placements.Select(item => item.Right).ToList(),
-            chart.XAxisLabelMode,
-            chart.XAxisLabelInterval);
-        _xAxisLabelCache = new XAxisLabelCache(state, placements.ToArray(), visible.ToArray());
+        int placementCount = placements.Count;
+        XAxisLabelPlacement[] placementArray;
+        int[] visibleArray;
+        if (placementCount == 0)
+        {
+            placementArray = [];
+            visibleArray = [];
+        }
+        else
+        {
+            placementArray = new XAxisLabelPlacement[placementCount];
+            var leftEdges = new double[placementCount];
+            var rightEdges = new double[placementCount];
+            for (int i = 0; i < placementCount; i++)
+            {
+                XAxisLabelPlacement placement = placements[i];
+                placementArray[i] = placement;
+                leftEdges[i] = placement.Left;
+                rightEdges[i] = placement.Right;
+            }
+
+            IReadOnlyList<int> visible = ChartAxisCalculator.SelectLabelIndices(
+                leftEdges,
+                rightEdges,
+                chart.XAxisLabelMode,
+                chart.XAxisLabelInterval);
+            if (visible is int[] arr)
+            {
+                visibleArray = arr;
+            }
+            else
+            {
+                visibleArray = new int[visible.Count];
+                for (int i = 0; i < visible.Count; i++)
+                {
+                    visibleArray[i] = visible[i];
+                }
+            }
+        }
+
+        _xAxisLabelCache = new XAxisLabelCache(state, placementArray, visibleArray);
         return _xAxisLabelCache;
     }
 
@@ -865,6 +970,30 @@ internal abstract class CartesianChartRenderer<TChart>
             new Point(
                 state.Layout.Plot.Center.X - (text.Width / 2),
                 state.Layout.Plot.Center.Y - (text.Height / 2)));
+    }
+
+    private Pen? GetOrCreatePlotBorderPen(TChart chart)
+    {
+        if (_cachedPlotBorderPen != null)
+        {
+            return _cachedPlotBorderPen;
+        }
+
+        if (chart.PlotBorderBrush == null || chart.PlotBorderThickness == default)
+        {
+            return null;
+        }
+
+        double thickness = Math.Max(
+            Math.Max(chart.PlotBorderThickness.Left, chart.PlotBorderThickness.Top),
+            Math.Max(chart.PlotBorderThickness.Right, chart.PlotBorderThickness.Bottom));
+        if (!double.IsFinite(thickness) || thickness <= 0)
+        {
+            return null;
+        }
+
+        _cachedPlotBorderPen = new Pen(chart.PlotBorderBrush, thickness);
+        return _cachedPlotBorderPen;
     }
 
     private Pen GetOrCreateGridPen(TChart chart) =>

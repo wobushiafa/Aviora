@@ -8,5 +8,5 @@ internal enum ChartInvalidationFlags
     SeriesGeometry = 2,
     LayoutAndScale = 4,
     TextCache = 8,
-    All = LayoutAndScale | SeriesGeometry | TextCache,
+    All = VisualOnly | LayoutAndScale | SeriesGeometry | TextCache,
 }

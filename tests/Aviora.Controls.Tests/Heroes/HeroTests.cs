@@ -1,4 +1,6 @@
+using System.Reflection;
 using Avalonia;
+using Avalonia.Animation.Easings;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
@@ -537,6 +539,131 @@ public class HeroTests
         {
             window.Close();
         }
+    }
+
+    [AvaloniaFact]
+    public void Hero_does_not_subscribe_to_window_LayoutUpdated_and_tracks_tag_registry_accurately()
+    {
+        Hero hero = CreateSizedHero("tag-a", 20, 20, 80, 60, Brushes.Teal);
+        HeroHost host = new() { Content = CreateCanvasWithChild(hero) };
+        Window window = new() { Width = 600, Height = 400, Content = host };
+
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            FieldInfo? layoutUpdatedField = typeof(Layoutable).GetField(
+                "_layoutUpdated",
+                BindingFlags.Instance | BindingFlags.NonPublic);
+            FieldInfo? viewportChangedField = typeof(Layoutable).GetField(
+                "_effectiveViewportChanged",
+                BindingFlags.Instance | BindingFlags.NonPublic);
+            Assert.NotNull(layoutUpdatedField);
+            Assert.NotNull(viewportChangedField);
+            Assert.Null(layoutUpdatedField!.GetValue(hero));
+            Assert.NotNull(viewportChangedField!.GetValue(hero));
+
+            Assert.True(host.IsHeroRegistered("tag-a", hero));
+            Assert.Equal(1, host.RegisteredTagCount);
+
+            hero.Tag = "tag-b";
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.False(host.IsHeroRegistered("tag-a", hero));
+            Assert.True(host.IsHeroRegistered("tag-b", hero));
+            Assert.Equal(1, host.RegisteredTagCount);
+
+            hero.IsHeroEnabled = false;
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.False(host.IsHeroRegistered("tag-b", hero));
+            Assert.Equal(0, host.RegisteredTagCount);
+
+            hero.IsHeroEnabled = true;
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(host.IsHeroRegistered("tag-b", hero));
+
+            host.Content = null;
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(host.IsHeroRegistered("tag-b", hero));
+            Assert.Equal(0, host.RegisteredTagCount);
+            Assert.Null(viewportChangedField.GetValue(hero));
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [Fact]
+    public void Overshoot_easing_is_preserved_in_hero_interpolation_and_arc_density_is_high()
+    {
+        Rect from = new(10, 20, 60, 40);
+        Rect to = new(210, 120, 160, 140);
+
+        OvershootEasing customOvershoot = new(1.2);
+        Rect linearOvershoot = HeroHost.EvaluateFlightRect(from, to, 0.5, HeroFlightMode.Linear, customOvershoot);
+        Assert.True(linearOvershoot.X > to.X);
+        Assert.True(linearOvershoot.Width > to.Width);
+        Assert.True(linearOvershoot.Height > to.Height);
+
+        BackEaseOut backEaseOut = new();
+        double sampleT = 0.7;
+        Assert.True(backEaseOut.Ease(sampleT) > 1.0);
+        Rect arcOvershoot = HeroHost.EvaluateFlightRect(from, to, sampleT, HeroFlightMode.Arc, backEaseOut);
+        Assert.True(arcOvershoot.Width > to.Width);
+        Assert.True(arcOvershoot.Height > to.Height);
+
+        Assert.InRange(HeroHost.FlightKeyframeSteps, 24, 32);
+    }
+
+    [AvaloniaFact]
+    public void Hero_transition_control_MaxSnapshotSize_caps_snapshot_pixel_dimensions()
+    {
+        HeroTransitionControl transition = new()
+        {
+            Width = 400,
+            Height = 200,
+            MaxSnapshotSize = 128,
+            TransitionDuration = TimeSpan.FromMilliseconds(160),
+            Content = new Border { Background = Brushes.Teal },
+        };
+        Window window = new() { Width = 500, Height = 300, Content = transition };
+
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            transition.Content = new Border { Background = Brushes.Coral };
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.NotNull(transition.LastSnapshotPixelSize);
+            PixelSize pixelSize = transition.LastSnapshotPixelSize!.Value;
+            Assert.True(pixelSize.Width <= 128);
+            Assert.True(pixelSize.Height <= 128);
+            Assert.Equal(128, pixelSize.Width);
+            Assert.Equal(64, pixelSize.Height);
+
+            Assert.Throws<ArgumentException>(() => transition.MaxSnapshotSize = -1);
+            Assert.Throws<ArgumentException>(() => transition.MaxSnapshotSize = double.NaN);
+            Assert.Throws<ArgumentException>(() => transition.MaxSnapshotSize = double.PositiveInfinity);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    private sealed class OvershootEasing(double peak) : Easing
+    {
+        public override double Ease(double progress) => progress switch
+        {
+            <= 0.0 => 0.0,
+            >= 1.0 => 1.0,
+            _ => peak,
+        };
     }
 
     private static Hero CreateSizedHero(string tag, double left, double top, double width, double height, IBrush fill)

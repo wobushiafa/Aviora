@@ -406,6 +406,38 @@ public class BackdropBlurTests
         finally { window.Close(); }
     }
 
+    [AvaloniaTheory]
+    [InlineData(1.0)]
+    [InlineData(0.5)]
+    public void Incremental_resizing_reuses_backdrop_buffers_cleanly(double scale)
+    {
+        var blur = new BackdropBlur
+        {
+            BlurRadius = 10,
+            RenderScale = scale,
+            Width = 60,
+            Height = 60,
+            Background = new SolidColorBrush(Color.FromArgb(100, 255, 255, 255)),
+            BorderBrush = Brushes.White,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(12),
+        };
+        var scene = CreateScene(blur);
+        var window = new Window { Width = Size, Height = Size, Content = scene };
+        try
+        {
+            window.Show();
+            for (int delta = 0; delta <= 20; delta += 4)
+            {
+                blur.Width = 60 + delta;
+                blur.Height = 60 + delta;
+                byte[] pixels = Capture(window);
+                Assert.InRange(Channel(pixels, 80, 80, 3), 250, 255);
+            }
+        }
+        finally { window.Close(); }
+    }
+
     private static Slider CreateTestSlider() => new()
     {
         Minimum = 0,

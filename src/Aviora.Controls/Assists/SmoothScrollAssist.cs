@@ -162,7 +162,35 @@ public static class SmoothScrollAssist
 
     private static readonly ConditionalWeakTable<Control, Func<Action<TimeSpan>, bool>> FrameSchedulers = new();
 
-    static SmoothScrollAssist() => IsEnabledProperty.Changed.AddClassHandler<Control>(OnIsEnabledChanged);
+    static SmoothScrollAssist()
+    {
+        IsEnabledProperty.Changed.AddClassHandler<Control>(OnIsEnabledChanged);
+        PresetProperty.Changed.AddClassHandler<Control>(OnOptionPropertyChanged);
+        CurveModeProperty.Changed.AddClassHandler<Control>(OnOptionPropertyChanged);
+        OrientationProperty.Changed.AddClassHandler<Control>(OnOptionPropertyChanged);
+        StepSizeProperty.Changed.AddClassHandler<Control>(OnOptionPropertyChanged);
+        InitialStepFactorProperty.Changed.AddClassHandler<Control>(OnOptionPropertyChanged);
+        DecayRateProperty.Changed.AddClassHandler<Control>(OnOptionPropertyChanged);
+        MinSpeedProperty.Changed.AddClassHandler<Control>(OnOptionPropertyChanged);
+        DurationProperty.Changed.AddClassHandler<Control>(OnOptionPropertyChanged);
+        EasingProperty.Changed.AddClassHandler<Control>(OnOptionPropertyChanged);
+        SettleThresholdProperty.Changed.AddClassHandler<Control>(OnOptionPropertyChanged);
+        MaxQueueDistanceProperty.Changed.AddClassHandler<Control>(OnOptionPropertyChanged);
+        TrackpadThresholdProperty.Changed.AddClassHandler<Control>(OnOptionPropertyChanged);
+        IsShiftWheelHorizontalEnabledProperty.Changed.AddClassHandler<Control>(OnOptionPropertyChanged);
+        AutoHorizontalWhenVerticalDisabledProperty.Changed.AddClassHandler<Control>(OnOptionPropertyChanged);
+        RespectNestedScrollViewersProperty.Changed.AddClassHandler<Control>(OnOptionPropertyChanged);
+    }
+
+    private static void OnOptionPropertyChanged(Control control, AvaloniaPropertyChangedEventArgs _)
+    {
+        if (control is ScrollViewer scroller)
+        {
+            scroller.GetValue(ControllerProperty)?.InvalidateOptions();
+        }
+
+        control.GetValue(HostBinderProperty)?.InvalidateBoundOptions();
+    }
 
     /// <summary>Gets whether smooth scrolling is enabled on <paramref name="control"/>.</summary>
     public static bool GetIsEnabled(Control control) => control.GetValue(IsEnabledProperty);
@@ -419,6 +447,10 @@ public static class SmoothScrollAssist
     {
         private bool _attached;
         private ScrollViewer? _boundScroller;
+        private ScrollViewer? _templateScrollViewer;
+
+        public void InvalidateBoundOptions() =>
+            _boundScroller?.GetValue(ControllerProperty)?.InvalidateOptions();
 
         public void Attach()
         {
@@ -447,6 +479,7 @@ public static class SmoothScrollAssist
                 templated.TemplateApplied -= OnTemplateApplied;
             }
 
+            _templateScrollViewer = null;
             UnbindCurrent();
         }
 
@@ -458,7 +491,11 @@ public static class SmoothScrollAssist
 
         private void OnDetachedFromVisualTree(object? sender, VisualTreeAttachmentEventArgs e) => UnbindCurrent();
 
-        private void OnTemplateApplied(object? sender, TemplateAppliedEventArgs e) => Rebind();
+        private void OnTemplateApplied(object? sender, TemplateAppliedEventArgs e)
+        {
+            _templateScrollViewer = e.NameScope.Find<ScrollViewer>("PART_ScrollViewer");
+            Rebind();
+        }
 
         private void PostDeferredRebind() =>
             Dispatcher.UIThread.Post(() =>
@@ -469,6 +506,40 @@ public static class SmoothScrollAssist
                 }
             }, DispatcherPriority.Loaded);
 
+        private ScrollViewer? FindTargetScrollViewer()
+        {
+            if (_templateScrollViewer is not null && host.IsVisualAncestorOf(_templateScrollViewer))
+            {
+                return _templateScrollViewer;
+            }
+
+            if (host.FindNameScope()?.Find<ScrollViewer>("PART_ScrollViewer") is { } named &&
+                host.IsVisualAncestorOf(named))
+            {
+                _templateScrollViewer = named;
+                return named;
+            }
+
+            // Lightweight breadth-first search stops at the first ScrollViewer without LINQ allocations.
+            var queue = new Queue<Visual>();
+            queue.Enqueue(host);
+            while (queue.Count > 0)
+            {
+                Visual current = queue.Dequeue();
+                foreach (Visual child in current.GetVisualChildren())
+                {
+                    if (child is ScrollViewer scroller)
+                    {
+                        return scroller;
+                    }
+
+                    queue.Enqueue(child);
+                }
+            }
+
+            return null;
+        }
+
         private void Rebind()
         {
             if (!_attached || !GetIsEnabled(host))
@@ -477,7 +548,7 @@ public static class SmoothScrollAssist
                 return;
             }
 
-            var target = host.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault();
+            var target = FindTargetScrollViewer();
             if (ReferenceEquals(target, _boundScroller))
             {
                 return;
@@ -528,6 +599,8 @@ public static class SmoothScrollAssist
         private double _easingStartX;
         private double _easingStartY;
         private TimeSpan _easingElapsed;
+        private ResolvedOptions _cachedOptions;
+        private bool _optionsDirty = true;
 
         public bool DirectEnabled { get; private set; }
 
@@ -535,15 +608,30 @@ public static class SmoothScrollAssist
 
         public bool IsActive => DirectEnabled || DelegatingHost is not null;
 
+        public void InvalidateOptions() => _optionsDirty = true;
+
+        internal ResolvedOptions GetOptions()
+        {
+            if (_optionsDirty)
+            {
+                _cachedOptions = ResolveOptions(scroller, DelegatingHost);
+                _optionsDirty = false;
+            }
+
+            return _cachedOptions;
+        }
+
         public void SetDirectEnabled(bool enabled)
         {
             DirectEnabled = enabled;
+            _optionsDirty = true;
             SyncAttachment();
         }
 
         public void SetDelegatingHost(Control? host)
         {
             DelegatingHost = host;
+            _optionsDirty = true;
             SyncAttachment();
         }
 
@@ -640,7 +728,7 @@ public static class SmoothScrollAssist
                 return;
             }
 
-            var options = ResolveOptions(scroller, DelegatingHost);
+            var options = GetOptions();
             var isShift = e.KeyModifiers == KeyModifiers.Shift;
             if (e.KeyModifiers != KeyModifiers.None && (!isShift || !options.IsShiftWheelHorizontalEnabled))
             {
@@ -865,7 +953,7 @@ public static class SmoothScrollAssist
                 return;
             }
 
-            var options = ResolveOptions(scroller, DelegatingHost);
+            var options = GetOptions();
             _targetX = Math.Clamp(_targetX, 0, MaxOffsetX(scroller));
             _targetY = Math.Clamp(_targetY, 0, MaxOffsetY(scroller));
 
@@ -1030,7 +1118,9 @@ public static class SmoothScrollAssist
         private static bool CanScrollInDelta(ScrollViewer candidate, double dx, double dy)
         {
             var candidateController = candidate.GetValue(ControllerProperty);
-            var candidateOptions = ResolveOptions(candidate, candidateController?.DelegatingHost);
+            var candidateOptions = candidateController is not null
+                ? candidateController.GetOptions()
+                : ResolveOptions(candidate, null);
             if (candidateOptions.AutoHorizontalWhenVerticalDisabled &&
                 Math.Abs(dx) <= double.Epsilon &&
                 Math.Abs(dy) > double.Epsilon &&
