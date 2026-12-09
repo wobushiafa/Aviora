@@ -164,7 +164,10 @@ public class HeroOverlay : ContentControl
         _frameRequested = false;
         _isAnimating = false;
         StopCompletionTimer();
-        StopCompositionAnimations();
+        double target = IsOpen ? 1.0 : 0.0;
+        _currentProgress = target;
+        StopCompositionAnimations(target);
+        ApplyProgress(target);
         EndOverlayCloseForHeroes();
         base.OnDetachedFromVisualTree(e);
     }
@@ -204,12 +207,12 @@ public class HeroOverlay : ContentControl
         if (open)
         {
             EndOverlayCloseForHeroes();
-            IsVisible = true;
-            IsHitTestVisible = true;
+            SetCurrentValue(IsVisibleProperty, true);
+            SetCurrentValue(IsHitTestVisibleProperty, true);
         }
         else
         {
-            IsHitTestVisible = false;
+            SetCurrentValue(IsHitTestVisibleProperty, false);
             hasDirectExitHero = BeginOverlayCloseForHeroes();
         }
 
@@ -257,6 +260,7 @@ public class HeroOverlay : ContentControl
         if (keepPresenterOpaque)
         {
             presenterVisual.Opacity = 1.0f;
+            _presenter?.SetCurrentValue(Visual.OpacityProperty, 1.0);
         }
         else
         {
@@ -281,10 +285,12 @@ public class HeroOverlay : ContentControl
             _completionTimer = null;
             _isAnimating = false;
             _currentProgress = to;
+            StopCompositionAnimations(to);
+            ApplyProgress(to);
 
             if (!open)
             {
-                IsVisible = false;
+                SetCurrentValue(IsVisibleProperty, false);
                 EndOverlayCloseForHeroes();
             }
         };
@@ -308,12 +314,12 @@ public class HeroOverlay : ContentControl
         _isAnimating = false;
         _frameRequested = false;
         StopCompletionTimer();
-        StopCompositionAnimations();
         _currentProgress = open ? 1.0 : 0.0;
+        StopCompositionAnimations(_currentProgress);
         EndOverlayCloseForHeroes();
         ApplyProgress(_currentProgress);
-        IsVisible = open;
-        IsHitTestVisible = open;
+        SetCurrentValue(IsVisibleProperty, open);
+        SetCurrentValue(IsHitTestVisibleProperty, open);
     }
 
     private void StopCompletionTimer()
@@ -322,15 +328,16 @@ public class HeroOverlay : ContentControl
         _completionTimer = null;
     }
 
-    private void StopCompositionAnimations()
+    private void StopCompositionAnimations(double targetOpacity)
     {
+        float opacity = (float)targetOpacity;
         if (_backdrop is not null)
         {
             CompositionVisual? backdropVisual = ElementComposition.GetElementVisual(_backdrop);
             backdropVisual?.StopAnimation("Opacity");
             if (backdropVisual is not null)
             {
-                backdropVisual.Opacity = 1.0f;
+                backdropVisual.Opacity = opacity;
             }
         }
 
@@ -340,7 +347,7 @@ public class HeroOverlay : ContentControl
             presenterVisual?.StopAnimation("Opacity");
             if (presenterVisual is not null)
             {
-                presenterVisual.Opacity = 1.0f;
+                presenterVisual.Opacity = opacity;
             }
         }
     }
@@ -389,7 +396,7 @@ public class HeroOverlay : ContentControl
 
             if (!_animatingOpen)
             {
-                IsVisible = false;
+                SetCurrentValue(IsVisibleProperty, false);
                 EndOverlayCloseForHeroes();
             }
 
@@ -403,12 +410,12 @@ public class HeroOverlay : ContentControl
     {
         if (_backdrop is not null)
         {
-            _backdrop.Opacity = progress;
+            _backdrop.SetCurrentValue(Visual.OpacityProperty, progress);
         }
 
         if (_presenter is not null)
         {
-            _presenter.Opacity = progress;
+            _presenter.SetCurrentValue(Visual.OpacityProperty, progress);
         }
     }
 

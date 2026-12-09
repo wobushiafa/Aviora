@@ -112,6 +112,8 @@ public class LineChart : CartesianChart
 
     internal int RenderStateBuildCount => _renderer.StateBuildCount;
 
+    internal int MarkerGeometryCacheCount => _renderer.MarkerGeometryCacheCount;
+
     protected override List<IChartDataPoint> BuildChartItems() =>
         Series?.Any() == true ? ChartDataPipeline.BuildSeriesItems(Series) : base.BuildChartItems();
 
@@ -123,8 +125,13 @@ public class LineChart : CartesianChart
         }
 
         yield return Series;
-        foreach (LineChartSeries series in Series)
+        foreach (LineChartSeries? series in Series)
         {
+            if (series == null)
+            {
+                continue;
+            }
+
             yield return series.ItemsSource ?? (object?)series.Values;
         }
     }
@@ -136,10 +143,36 @@ public class LineChart : CartesianChart
             yield break;
         }
 
-        foreach (LineChartSeries series in Series)
+        foreach (LineChartSeries? series in Series)
         {
-            yield return series;
+            if (series != null)
+            {
+                yield return series;
+            }
         }
+    }
+
+    protected override bool IsItemCollection(object? collection)
+    {
+        if (base.IsItemCollection(collection))
+        {
+            return true;
+        }
+
+        if (Series == null || ReferenceEquals(collection, Series))
+        {
+            return false;
+        }
+
+        foreach (LineChartSeries? series in Series)
+        {
+            if (series != null && ReferenceEquals(collection, series.ItemsSource))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     internal override IReadOnlyList<ChartDataPipeline.ChartSeriesMeta> GetSeriesMetadata()
@@ -151,8 +184,14 @@ public class LineChart : CartesianChart
 
         var result = new List<ChartDataPipeline.ChartSeriesMeta>();
         int index = 0;
-        foreach (LineChartSeries series in Series)
+        foreach (LineChartSeries? series in Series)
         {
+            if (series == null)
+            {
+                index++;
+                continue;
+            }
+
             result.Add(new ChartDataPipeline.ChartSeriesMeta(
                 index,
                 string.IsNullOrWhiteSpace(series.Title) ? $"Series {index + 1}" : series.Title!,
@@ -199,18 +238,18 @@ public class LineChart : CartesianChart
             property == LineThicknessProperty ||
             property == LineDashArrayProperty ||
             property == LineCapProperty ||
-            property == AreaFillBrushProperty)
-        {
-            return ChartInvalidationFlags.SeriesGeometry;
-        }
-
-        if (property == ShowPointsProperty ||
+            property == AreaFillBrushProperty ||
+            property == ShowPointsProperty ||
             property == PointBrushProperty ||
             property == PointRadiusProperty ||
             property == PointShapeProperty ||
             property == PointStrokeBrushProperty ||
-            property == PointStrokeThicknessProperty ||
-            property == SelectedPointBrushProperty ||
+            property == PointStrokeThicknessProperty)
+        {
+            return ChartInvalidationFlags.SeriesGeometry;
+        }
+
+        if (property == SelectedPointBrushProperty ||
             property == SelectedPointRadiusProperty ||
             property == HoverPointRadiusProperty ||
             property == HoverHaloBrushProperty ||

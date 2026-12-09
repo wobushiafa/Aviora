@@ -376,6 +376,74 @@ public class LoadingOverlayTests
         Assert.True(service.WasDetached);
     }
 
+    [AvaloniaFact]
+    public async Task Overlapping_requests_do_not_starve_show_delay()
+    {
+        var service = new LoadingService();
+        var overlay = new LoadingOverlay
+        {
+            Service = service,
+            ShowDelay = TimeSpan.FromMilliseconds(120),
+        };
+        var window = new Window { Content = overlay };
+
+        try
+        {
+            window.Show();
+            using ILoadingSession first = service.Show(new LoadingRequest("First"));
+            await FlushDispatcherAsync();
+            Assert.False(overlay.IsOpen);
+
+            await Task.Delay(70);
+            using ILoadingSession second = service.Show(new LoadingRequest("Second"));
+            await FlushDispatcherAsync();
+
+            await Task.Delay(75);
+            await FlushDispatcherAsync();
+
+            Assert.True(overlay.IsOpen);
+            Assert.Equal("Second", overlay.LoadingContent);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Duplicate_host_registration_failure_rolls_back_attachment()
+    {
+        var service = new LoadingService();
+        var primary = new LoadingOverlay { Service = service, HostId = "primary" };
+        var secondary = new LoadingOverlay { Service = service, HostId = "secondary" };
+        var primaryWindow = new Window { Content = primary };
+        var secondaryWindow = new Window { Content = secondary };
+
+        try
+        {
+            primaryWindow.Show();
+            secondaryWindow.Show();
+            await FlushDispatcherAsync();
+
+            Assert.Throws<InvalidOperationException>(() => secondary.HostId = "primary");
+
+            secondary.HostId = "secondary";
+            using ILoadingSession primarySession = service.Show(new LoadingRequest("Primary") { HostId = "primary" });
+            using ILoadingSession secondarySession = service.Show(new LoadingRequest("Secondary") { HostId = "secondary" });
+            await FlushDispatcherAsync();
+
+            Assert.True(primary.IsOpen);
+            Assert.Equal("Primary", primary.LoadingContent);
+            Assert.True(secondary.IsOpen);
+            Assert.Equal("Secondary", secondary.LoadingContent);
+        }
+        finally
+        {
+            primaryWindow.Close();
+            secondaryWindow.Close();
+        }
+    }
+
     private static async Task FlushDispatcherAsync()
     {
         await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);

@@ -5,9 +5,11 @@ using Avalonia.Controls;
 using Avalonia.Controls.Templates;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Aviora.Presentation.Toasts;
 
 namespace Aviora.Controls.Tests;
@@ -558,6 +560,161 @@ public class ToastTests
             await FlushDispatcherAsync();
 
             Assert.Equal(0, reflowTransform.Y);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Detaching_host_raises_ToastClosed_with_HostDetached_and_completes_sessions()
+    {
+        var service = new ToastService();
+        var host = CreateHost(service);
+        host.MaxVisible = 1;
+        var closedReasons = new List<ToastDismissReason>();
+        host.ToastClosed += (_, args) => closedReasons.Add(args.Reason);
+        var window = new Window { Content = host };
+
+        try
+        {
+            window.Show();
+            IToastSession first = service.Show(Persistent("first"));
+            IToastSession second = service.Show(Persistent("second"));
+            await FlushDispatcherAsync();
+
+            Assert.Single(host.ActiveToasts);
+            Assert.Equal(1, host.WaitingCount);
+
+            window.Close();
+
+            Assert.Equal(ToastDismissReason.HostDetached, await first.Completion);
+            Assert.Equal(ToastDismissReason.HostDetached, await second.Completion);
+            Assert.Equal(0, host.ActiveCount);
+            Assert.Equal([ToastDismissReason.HostDetached, ToastDismissReason.HostDetached], closedReasons);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Content_factory_invoked_from_background_thread_runs_on_ui_thread()
+    {
+        var service = new ToastService();
+        var host = CreateHost(service);
+        var window = new Window { Content = host };
+        var ranOnUiThread = false;
+
+        try
+        {
+            window.Show();
+            await FlushDispatcherAsync();
+
+            IToastSession session = await Task.Run(() => service.Show(ToastRequest.Create(_ =>
+            {
+                ranOnUiThread = Dispatcher.UIThread.CheckAccess();
+                return "background content";
+            })));
+            await FlushDispatcherAsync();
+
+            Assert.True(ranOnUiThread);
+            Assert.Equal("background content", Assert.Single(host.ActiveToasts).Content);
+            Assert.True(session.Dismiss());
+            await FlushDispatcherAsync();
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Duplicate_host_registration_failure_rolls_back_attachment()
+    {
+        var service = new ToastService();
+        var primary = CreateHost(service);
+        primary.HostId = "primary";
+        var secondary = CreateHost(service);
+        secondary.HostId = "secondary";
+        var primaryWindow = new Window { Content = primary };
+        var secondaryWindow = new Window { Content = secondary };
+
+        try
+        {
+            primaryWindow.Show();
+            secondaryWindow.Show();
+            await FlushDispatcherAsync();
+
+            Assert.Throws<InvalidOperationException>(() => secondary.HostId = "primary");
+
+            secondary.HostId = "secondary";
+            service.Show(new ToastRequest("to-primary") { HostId = "primary", Duration = Timeout.InfiniteTimeSpan });
+            service.Show(new ToastRequest("to-secondary") { HostId = "secondary", Duration = Timeout.InfiniteTimeSpan });
+            await FlushDispatcherAsync();
+
+            Assert.Equal("to-primary", Assert.Single(primary.ActiveToasts).Content);
+            Assert.Equal("to-secondary", Assert.Single(secondary.ActiveToasts).Content);
+        }
+        finally
+        {
+            primaryWindow.Close();
+            secondaryWindow.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Hovering_during_entry_animation_pauses_lifetime_until_pointer_exits()
+    {
+        var service = new ToastService();
+        var host = new ToastHost
+        {
+            Service = service,
+            IsAnimationEnabled = true,
+            PauseOnPointerOver = true,
+            EntryAnimationDuration = TimeSpan.FromMilliseconds(120),
+            ExitAnimationDuration = TimeSpan.Zero,
+            DefaultDuration = TimeSpan.FromMilliseconds(60),
+            SlideDistance = 0,
+            Placement = ToastPlacement.TopRight,
+        };
+        var window = new Window { Width = 600, Height = 400, Content = host };
+
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            Dispatcher.UIThread.RunJobs();
+
+            IToastSession session = service.Show(new ToastRequest("hovered"));
+            await FlushDispatcherAsync();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            Dispatcher.UIThread.RunJobs();
+
+            Toast toast = Assert.Single(host.ActiveToasts);
+            Point? center = toast.TranslatePoint(new Point(toast.Bounds.Width / 2, toast.Bounds.Height / 2), window);
+            Assert.NotNull(center);
+
+            window.MouseMove(center.Value, RawInputModifiers.None);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(toast.IsPointerOver);
+
+            await Task.Delay(220);
+            await FlushDispatcherAsync();
+
+            Assert.False(session.Completion.IsCompleted);
+            Assert.Single(host.ActiveToasts);
+
+            window.MouseMove(new Point(1, 1), RawInputModifiers.None);
+            Dispatcher.UIThread.RunJobs();
+            await Task.Delay(140);
+            await FlushDispatcherAsync();
+
+            Assert.Equal(ToastDismissReason.Timeout, await session.Completion);
+            Assert.Empty(host.ActiveToasts);
         }
         finally
         {

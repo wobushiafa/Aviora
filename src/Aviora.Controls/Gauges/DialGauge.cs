@@ -41,8 +41,7 @@ public class DialGauge : GaugeBase
             LowRangeBrushProperty,
             MediumRangeBrushProperty,
             HighRangeBrushProperty,
-            TickLabelIntervalProperty
-            );
+            TickLabelIntervalProperty);
     }
 
     public DialGaugeTickColorMode TickColorMode { get => GetValue(TickColorModeProperty); set => SetValue(TickColorModeProperty, value); }
@@ -65,7 +64,8 @@ public class DialGauge : GaugeBase
             change.Property == TickLabelBrushProperty ||
             change.Property == TickLabelFontSizeProperty ||
             change.Property == TickLabelFontFamilyProperty ||
-            change.Property == TickLabelFontWeightProperty)
+            change.Property == TickLabelFontWeightProperty ||
+            change.Property == FlowDirectionProperty)
         {
             _tickLabelCache.Clear();
         }
@@ -101,7 +101,7 @@ public class DialGauge : GaugeBase
         }
 
         int tickCount = Math.Clamp(TickCount, 0, 200);
-        if (ShowTicks && tickCount > 0)
+        if ((ShowTicks || ShowTickLabels) && tickCount > 0)
         {
             DrawScale(context, centerX, centerY, radius, tickCount);
         }
@@ -144,33 +144,37 @@ public class DialGauge : GaugeBase
             double progress = index / (double)tickCount;
             double angle = StartAngle + (progress * SweepAngle);
             bool isMajor = ShouldDrawTickLabel(index, tickCount, TickLabelInterval);
-            double tickLength = isMajor ? 9 : 5;
-            IBrush? brush = ResolveTickBrush(progress);
-            Pen pen;
-            if (isMajor)
+            if (ShowTicks)
             {
-                if (majorTickPen is null || !ReferenceEquals(majorTickPenBrush, brush))
+                double tickLength = isMajor ? 9 : 5;
+                IBrush? brush = ResolveTickBrush(progress);
+                Pen pen;
+                if (isMajor)
                 {
-                    majorTickPenBrush = brush;
-                    majorTickPen = new Pen(brush, 2, lineCap: PenLineCap.Round);
+                    if (majorTickPen is null || !ReferenceEquals(majorTickPenBrush, brush))
+                    {
+                        majorTickPenBrush = brush;
+                        majorTickPen = new Pen(brush, 2, lineCap: PenLineCap.Round);
+                    }
+
+                    pen = majorTickPen;
+                }
+                else
+                {
+                    if (minorTickPen is null || !ReferenceEquals(minorTickPenBrush, brush))
+                    {
+                        minorTickPenBrush = brush;
+                        minorTickPen = new Pen(brush, 1, lineCap: PenLineCap.Round);
+                    }
+
+                    pen = minorTickPen;
                 }
 
-                pen = majorTickPen;
+                context.DrawLine(
+                    pen,
+                    PointOnCircle(centerX, centerY, radius, angle),
+                    PointOnCircle(centerX, centerY, radius - tickLength, angle));
             }
-            else
-            {
-                if (minorTickPen is null || !ReferenceEquals(minorTickPenBrush, brush))
-                {
-                    minorTickPenBrush = brush;
-                    minorTickPen = new Pen(brush, 1, lineCap: PenLineCap.Round);
-                }
-
-                pen = minorTickPen;
-            }
-            context.DrawLine(
-                pen,
-                PointOnCircle(centerX, centerY, radius, angle),
-                PointOnCircle(centerX, centerY, radius - tickLength, angle));
 
             if (ShowTickLabels && isMajor)
             {
@@ -192,12 +196,13 @@ public class DialGauge : GaugeBase
         {
             double progress = index / (double)tickCount;
             double value = Minimum + (progress * (Maximum - Minimum));
+            double fontSize = double.IsFinite(TickLabelFontSize) && TickLabelFontSize > 0 ? TickLabelFontSize : 11.0;
             text = new FormattedText(
                 FormatTickLabel(value),
                 CultureInfo.CurrentCulture,
-                FlowDirection.LeftToRight,
+                FlowDirection,
                 new Typeface(TickLabelFontFamily, FontStyle.Normal, TickLabelFontWeight),
-                Math.Max(1, TickLabelFontSize),
+                fontSize,
                 TickLabelBrush);
             _tickLabelCache[index] = text;
         }
@@ -252,5 +257,4 @@ public class DialGauge : GaugeBase
         double pivotRadius = Math.Clamp(radius * 0.055, 4, 7);
         context.DrawEllipse(PivotBrush, null, new Point(centerX, centerY), pivotRadius, pivotRadius);
     }
-
 }

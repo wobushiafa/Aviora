@@ -360,6 +360,185 @@ public class HeroTests
         window.Close();
     }
 
+    [AvaloniaFact]
+    public void Toggling_is_visible_false_still_captures_source_snapshot()
+    {
+        Hero compactHero = CreateSizedHero("avatar-vis", 20, 20, 48, 48, Brushes.SteelBlue);
+        Hero expandedHero = CreateSizedHero("avatar-vis", 180, 100, 160, 120, Brushes.Coral);
+        expandedHero.IsVisible = false;
+
+        Canvas canvas = new();
+        canvas.Children.Add(compactHero);
+        canvas.Children.Add(expandedHero);
+
+        HeroHost host = new() { Content = canvas };
+        Window window = new() { Width = 600, Height = 400, Content = host };
+
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            compactHero.IsVisible = false;
+            expandedHero.IsVisible = true;
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal(1, host.ActiveFlightCount);
+            Assert.Equal(2, host.SnapshotCaptureCount);
+
+            Canvas? overlay = host.GetTemplateDescendants()
+                .OfType<Canvas>()
+                .FirstOrDefault(c => c.Name == HeroHost.OverlayLayerPartName);
+            Assert.NotNull(overlay);
+            Border shuttle = Assert.IsType<Border>(Assert.Single(overlay!.Children));
+            Panel container = Assert.IsType<Panel>(shuttle.Child);
+            Assert.Equal(2, container.Children.OfType<Image>().Count());
+
+            host.CancelAllFlights();
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public void Multi_hero_transition_hides_and_restores_all_departing_heroes()
+    {
+        Hero heroA = CreateSizedHero("multi-a", 10, 10, 60, 60, Brushes.Teal);
+        heroA.Opacity = 0.9;
+        Hero heroB = CreateSizedHero("multi-b", 100, 10, 60, 60, Brushes.SteelBlue);
+        heroB.Opacity = 0.75;
+
+        Canvas sourcePage = new();
+        sourcePage.Children.Add(heroA);
+        sourcePage.Children.Add(heroB);
+
+        HeroTransitionControl transition = new()
+        {
+            TransitionDuration = TimeSpan.FromMilliseconds(200),
+            Content = sourcePage,
+        };
+        HeroHost host = new() { Content = transition };
+        Window window = new() { Width = 600, Height = 400, Content = host };
+
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            Hero destA = CreateSizedHero("multi-a", 200, 120, 120, 90, Brushes.Coral);
+            Hero destB = CreateSizedHero("multi-b", 350, 120, 120, 90, Brushes.Orange);
+            Canvas destPage = new();
+            destPage.Children.Add(destA);
+            destPage.Children.Add(destB);
+
+            transition.Content = destPage;
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal(2, host.ActiveFlightCount);
+            Assert.Equal(0.9, heroA.Opacity);
+            Assert.Equal(0.75, heroB.Opacity);
+
+            host.CancelAllFlights();
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Hero_overlay_synchronizes_visual_opacity_after_open_and_close()
+    {
+        HeroOverlay overlay = new()
+        {
+            TransitionDuration = TimeSpan.FromMilliseconds(40),
+            Content = new Border { Background = Brushes.Teal, Width = 200, Height = 120 },
+        };
+        Window window = new() { Width = 600, Height = 400, Content = overlay };
+
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            overlay.IsOpen = true;
+            await Task.Delay(100);
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+
+            Border backdrop = overlay.GetTemplateDescendants()
+                .OfType<Border>()
+                .Single(control => control.Name == HeroOverlay.BackdropPartName);
+            ContentControl presenter = overlay.GetTemplateDescendants()
+                .OfType<ContentControl>()
+                .Single(control => control.Name == HeroOverlay.PresenterPartName);
+
+            Assert.True(overlay.IsVisible);
+            Assert.Equal(1.0, backdrop.Opacity);
+            Assert.Equal(1.0, presenter.Opacity);
+
+            overlay.IsOpen = false;
+            await Task.Delay(100);
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+
+            Assert.False(overlay.IsVisible);
+            Assert.Equal(0.0, backdrop.Opacity);
+            Assert.Equal(0.0, presenter.Opacity);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public void Direct_shuttle_mode_does_not_decrement_unrelated_destination_hide_count()
+    {
+        Hero sourceHero = CreateSizedHero("video-hide", 20, 20, 200, 120, Brushes.Teal);
+        Hero overlayHero = CreateSizedHero("video-hide", 40, 40, 520, 320, Brushes.Teal);
+        sourceHero.ShuttleMode = HeroShuttleMode.Direct;
+        overlayHero.ShuttleMode = HeroShuttleMode.Direct;
+
+        HeroOverlay overlay = new()
+        {
+            TransitionDuration = TimeSpan.FromMilliseconds(220),
+            Content = CreateCanvasWithChild(overlayHero),
+        };
+
+        Grid root = new();
+        root.Children.Add(CreateCanvasWithChild(sourceHero));
+        root.Children.Add(overlay);
+
+        HeroHost host = new() { Content = root };
+        Window window = new() { Width = 600, Height = 400, Content = host };
+
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            overlayHero.BeginFlightPlaceholderHide();
+            Assert.Equal(0, overlayHero.Opacity);
+
+            overlay.IsOpen = true;
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal(1, host.ActiveFlightCount);
+            Assert.True(overlayHero.IsDirectFlightActive);
+
+            host.CancelAllFlights();
+
+            Assert.Equal(0, overlayHero.Opacity);
+            overlayHero.EndFlightPlaceholderHide();
+            Assert.Equal(1, overlayHero.Opacity);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
     private static Hero CreateSizedHero(string tag, double left, double top, double width, double height, IBrush fill)
     {
         Hero hero = new()

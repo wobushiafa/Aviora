@@ -10,6 +10,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Rendering.Composition;
 using Avalonia.Rendering.Composition.Animations;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 
 namespace Aviora.Controls;
 
@@ -261,7 +262,10 @@ public class HeroHost : ContentControl
         {
             HeroShuttleMode effectiveMode = settledPeer.ShuttleMode ?? hero.ShuttleMode ?? ShuttleMode;
             bool hasTemplate = (settledPeer.ShuttleTemplate ?? hero.ShuttleTemplate ?? DefaultShuttleTemplate) is not null;
-            RenderTargetBitmap? sourceSnapshot = effectiveMode == HeroShuttleMode.Direct || hasTemplate
+            bool willAnimate = IsAnimationEnabled &&
+                (settledPeer.Duration ?? Duration) > TimeSpan.Zero &&
+                _overlayLayer is not null;
+            RenderTargetBitmap? sourceSnapshot = !willAnimate || effectiveMode == HeroShuttleMode.Direct || hasTemplate
                 ? null
                 : CaptureSnapshot(hero, bounds.Size, scaling);
 
@@ -512,7 +516,7 @@ public class HeroHost : ContentControl
             double sourceArea = departure.BoundsInHost.Width * departure.BoundsInHost.Height;
             double sourceScaling = sourceArea > 250_000 ? 1.0 : Math.Min(departure.RenderScaling, 1.5);
 
-            sourceSnapshot = departure.Snapshot ??
+            sourceSnapshot = departure.TakeSnapshot() ??
                 CaptureSnapshot(departure.SourceHero, departure.BoundsInHost.Size, sourceScaling);
             destSnapshot = CaptureSnapshot(destination, destBounds.Size, destScaling);
         }
@@ -600,6 +604,8 @@ public class HeroHost : ContentControl
             destSnapshot,
             destination,
             sourcePeer,
+            hidDestination: true,
+            hidSourcePeer: sourcePeer is not null,
             directAnimatedHero: null,
             needsUiFrameLoop);
 
@@ -655,13 +661,17 @@ public class HeroHost : ContentControl
             return false;
         }
 
+        bool hidDestination = false;
+        bool hidSourcePeer = false;
         if (hideDestination)
         {
             destination.BeginFlightPlaceholderHide();
+            hidDestination = true;
         }
-        else
+        else if (sourcePeer is not null)
         {
-            sourcePeer?.BeginFlightPlaceholderHide();
+            sourcePeer.BeginFlightPlaceholderHide();
+            hidSourcePeer = true;
         }
 
         animatedHero.IsDirectFlightActive = true;
@@ -696,6 +706,8 @@ public class HeroHost : ContentControl
             destSnapshot: null,
             destination,
             sourcePeer,
+            hidDestination,
+            hidSourcePeer,
             directAnimatedHero: animatedHero,
             needsUiFrameLoop: false);
 
@@ -718,7 +730,7 @@ public class HeroHost : ContentControl
         flight.CompletionTimer = completionTimer;
         completionTimer.Start();
 
-        departure.OwnershipTransferred();
+        departure.Dispose();
         _activeFlights[tag] = flight;
 
         HeroFlightStarted?.Invoke(
@@ -1014,8 +1026,16 @@ public class HeroHost : ContentControl
             _overlayLayer?.Children.Remove(flight.ShuttleBorder);
         }
 
-        flight.DestinationHero.EndFlightPlaceholderHide();
-        flight.SourcePeer?.EndFlightPlaceholderHide();
+        if (flight.HidDestination)
+        {
+            flight.DestinationHero.EndFlightPlaceholderHide();
+        }
+
+        if (flight.HidSourcePeer)
+        {
+            flight.SourcePeer?.EndFlightPlaceholderHide();
+        }
+
         flight.DisposeSnapshots();
 
         HeroFlightCompleted?.Invoke(
@@ -1097,9 +1117,20 @@ public class HeroHost : ContentControl
 
     private RenderTargetBitmap? CaptureSnapshot(Control? visual, Size size, double renderScaling)
     {
-        if (visual is null || size.Width < 1 || size.Height < 1 || !visual.IsVisible)
+        if (visual is null || size.Width < 1 || size.Height < 1)
         {
             return null;
+        }
+
+        Visual? renderTarget = visual;
+        if (!visual.IsVisible)
+        {
+            renderTarget = visual.GetVisualChildren().FirstOrDefault(child =>
+                child.IsVisible && child.Bounds.Width >= 1 && child.Bounds.Height >= 1);
+            if (renderTarget is null)
+            {
+                return null;
+            }
         }
 
         double scale = double.IsFinite(renderScaling) && renderScaling > 0 ? renderScaling : 1.0;
@@ -1120,7 +1151,7 @@ public class HeroHost : ContentControl
         {
             SnapshotCaptureCount++;
             RenderTargetBitmap bitmap = new(new PixelSize(pixelWidth, pixelHeight), new Vector(96 * scale, 96 * scale));
-            bitmap.Render(visual);
+            bitmap.Render(renderTarget);
             return bitmap;
         }
         catch
@@ -1180,10 +1211,10 @@ public class HeroHost : ContentControl
             ExpiryTimer = null;
         }
 
-        public void OwnershipTransferred()
+        public RenderTargetBitmap? TakeSnapshot()
         {
-            StopTimer();
             _ownershipTransferred = true;
+            return Snapshot;
         }
 
         public void Dispose()
@@ -1223,6 +1254,8 @@ public class HeroHost : ContentControl
             RenderTargetBitmap? destSnapshot,
             Hero destinationHero,
             Hero? sourcePeer,
+            bool hidDestination,
+            bool hidSourcePeer,
             Hero? directAnimatedHero,
             bool needsUiFrameLoop)
         {
@@ -1248,6 +1281,8 @@ public class HeroHost : ContentControl
             _destSnapshot = destSnapshot;
             DestinationHero = destinationHero;
             SourcePeer = sourcePeer;
+            HidDestination = hidDestination;
+            HidSourcePeer = hidSourcePeer;
             DirectAnimatedHero = directAnimatedHero;
             NeedsUiFrameLoop = needsUiFrameLoop;
         }
@@ -1291,6 +1326,10 @@ public class HeroHost : ContentControl
         public Hero DestinationHero { get; }
 
         public Hero? SourcePeer { get; }
+
+        public bool HidDestination { get; }
+
+        public bool HidSourcePeer { get; }
 
         public Hero? DirectAnimatedHero { get; }
 

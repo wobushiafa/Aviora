@@ -30,6 +30,20 @@ public sealed class BackdropBlur : TemplatedControl
     {
         AffectsRender<BackdropBlur>(BlurRadiusProperty, RenderScaleProperty, BackgroundProperty, BackgroundSizingProperty,
             BorderBrushProperty, BorderThicknessProperty, CornerRadiusProperty);
+        IsVisibleProperty.Changed.AddClassHandler<BackdropBlur>((control, e) =>
+        {
+            if (!e.GetNewValue<bool>())
+            {
+                control._backdropResources.ReleaseTransientSurfaces();
+            }
+        });
+    }
+
+    /// <inheritdoc />
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        _backdropResources.ReleaseTransientSurfaces();
+        base.OnDetachedFromVisualTree(e);
     }
 
     /// <summary>
@@ -89,6 +103,19 @@ public sealed class BackdropBlur : TemplatedControl
                 return resources;
             }
         }
+        public void ReleaseTransientSurfaces()
+        {
+            BackdropResources? resources;
+            lock (this)
+            {
+                if (_last is null || !_last.TryGetTarget(out resources))
+                {
+                    return;
+                }
+            }
+
+            resources.ReleaseTransientSurfaces();
+        }
     }
 
     private sealed class BackdropOperation : ICustomDrawOperation
@@ -98,9 +125,6 @@ public sealed class BackdropBlur : TemplatedControl
         private readonly double _radius;
         private readonly double _renderScale;
         private BackdropResources? _resources;
-
-        public BackdropOperation(Rect bounds, CornerRadius corners, double radius, double renderScale)
-            : this(bounds, corners, radius, renderScale, new BackdropResourcesOwner()) { }
 
         public BackdropOperation(Rect bounds, CornerRadius corners, double radius, double renderScale,
             BackdropResourcesOwner owner)
@@ -113,8 +137,9 @@ public sealed class BackdropBlur : TemplatedControl
         }
 
         public Rect Bounds => _bounds;
-        public bool HitTest(Point point) => false;
+        public bool HitTest(Point point) => _bounds.Contains(point);
         public bool Equals(ICustomDrawOperation? other) => other is BackdropOperation operation
+            && ReferenceEquals(operation._resources, _resources)
             && operation._bounds == _bounds && operation._corners == _corners
             && operation._radius == _radius && operation._renderScale == _renderScale;
         public void Dispose() => Interlocked.Exchange(ref _resources, null)?.Release();
@@ -185,6 +210,15 @@ public sealed class BackdropBlur : TemplatedControl
             }
         }
 
+        public void ReleaseTransientSurfaces()
+        {
+            lock (this)
+            {
+                DisposeWorkSurfaces();
+                DisposeCleanBackdrop();
+            }
+        }
+
         public void Render(ImmediateDrawingContext context, Rect bounds, CornerRadius corners, double radius, double renderScale)
         {
             // Protect resource updates when the same control is also rendered to a
@@ -217,71 +251,88 @@ public sealed class BackdropBlur : TemplatedControl
                 // the full halo beyond that clip, bounded only by the source surface.
                 captureRect.Inflate(3 * sigmaX, 3 * sigmaY);
 
-                using var snapshot = lease.SkSurface?.Snapshot();
-                var gpu = lease.GrContext;
-                if (snapshot is null || (snapshot.IsTextureBacked && gpu is null))
-                {
-                    if (renderScale == 1 && _blurSurface is not null) DisposeWorkSurfaces();
-                    RenderNativeBackdrop(canvas, deviceRect, sigmaX, sigmaY, lease.CurrentOpacity);
-                    return;
-                }
-
-                // Partial dirty-rect redraws (e.g. a foreground Slider updating above the blur)
-                // only clear the dirty rect on the target surface; outside it, the surface still
-                // holds the previous frame's blur, tint, and foreground. Maintain an uncontaminated
-                // backdrop copy and patch only the newly redrawn dirty rect into it.
-                if (!EnsureAndPatchCleanBackdrop(lease.SkSurface!, snapshot, gpu, deviceRect, sigmaX, sigmaY, visible, captureRect, out bool fullCleanVisible, out var renderCapture))
-                {
-                    if (renderScale == 1 && _blurSurface is not null) DisposeWorkSurfaces();
-                    RenderNativeBackdrop(canvas, deviceRect, sigmaX, sigmaY, lease.CurrentOpacity);
-                    return;
-                }
-
-                if (renderScale == 1)
-                {
-                    if (_blurSurface is not null) DisposeWorkSurfaces();
-                    if (fullCleanVisible)
-                    {
-                        RenderNativeBackdrop(canvas, deviceRect, sigmaX, sigmaY, lease.CurrentOpacity);
-                        return;
-                    }
-
-                    using var cleanImage = _cleanBackdrop!.Snapshot();
-                    if (cleanImage is null)
-                    {
-                        RenderNativeBackdrop(canvas, deviceRect, sigmaX, sigmaY, lease.CurrentOpacity);
-                        return;
-                    }
-                    RenderCleanBackdrop(canvas, cleanImage, _cleanRect, sigmaX, sigmaY, lease.CurrentOpacity);
-                    return;
-                }
-
-                using var downsampledSource = fullCleanVisible ? null : _cleanBackdrop!.Snapshot();
-                var sourceImage = downsampledSource ?? snapshot;
-                var sourceOffset = fullCleanVisible ? default : new SKPoint(_cleanRect.Left, _cleanRect.Top);
-                using var image = CaptureBackdrop(sourceImage, sourceOffset, gpu, renderCapture, sigmaX, sigmaY, renderScale, out var sampleRect);
-                if (image is null)
-                {
-                    if (fullCleanVisible)
-                        RenderNativeBackdrop(canvas, deviceRect, sigmaX, sigmaY, lease.CurrentOpacity);
-                    else if (downsampledSource is not null)
-                        RenderCleanBackdrop(canvas, downsampledSource, _cleanRect, sigmaX, sigmaY, lease.CurrentOpacity);
-                    return;
-                }
-                _compositePaint ??= new SKPaint();
-                _compositePaint.Color = SKColors.White.WithAlpha((byte)Math.Clamp(lease.CurrentOpacity * 255, 0, 255));
-                canvas.Save();
+                // Dispose snapshot before writing back to canvas so Skia never triggers
+                // a full-window framebuffer copy-on-write on the target surface.
+                SKImage? snapshot = lease.SkSurface?.Snapshot();
                 try
                 {
-                    canvas.ClipRoundRect(_clip!, SKClipOperation.Intersect, antialias: true);
-                    canvas.ResetMatrix();
-                    var destination = new SKRect(renderCapture.Left, renderCapture.Top, renderCapture.Right, renderCapture.Bottom);
-                    if (sampleRect.Width == image.Width && sampleRect.Height == image.Height)
-                        canvas.DrawImage(image, destination, LinearSampling, _compositePaint);
-                    else
-                        canvas.DrawImage(image, sampleRect, destination, LinearSampling, _compositePaint);
+                    var gpu = lease.GrContext;
+                    if (snapshot is null || (snapshot.IsTextureBacked && gpu is null))
+                    {
+                        snapshot?.Dispose();
+                        snapshot = null;
+                        if (renderScale == 1 && _blurSurface is not null) DisposeWorkSurfaces();
+                        RenderNativeBackdrop(canvas, deviceRect, sigmaX, sigmaY, lease.CurrentOpacity);
+                        return;
+                    }
+
+                    // Partial dirty-rect redraws (e.g. a foreground Slider updating above the blur)
+                    // only clear the dirty rect on the target surface; outside it, the surface still
+                    // holds the previous frame's blur, tint, and foreground. Maintain an uncontaminated
+                    // backdrop copy and patch only the newly redrawn dirty rect into it.
+                    if (!EnsureAndPatchCleanBackdrop(lease.SkSurface!, snapshot, gpu, deviceRect, sigmaX, sigmaY, visible, captureRect, out bool fullCleanVisible, out var renderCapture))
+                    {
+                        snapshot.Dispose();
+                        snapshot = null;
+                        if (renderScale == 1 && _blurSurface is not null) DisposeWorkSurfaces();
+                        RenderNativeBackdrop(canvas, deviceRect, sigmaX, sigmaY, lease.CurrentOpacity);
+                        return;
+                    }
+
+                    if (renderScale == 1)
+                    {
+                        snapshot.Dispose();
+                        snapshot = null;
+                        if (_blurSurface is not null) DisposeWorkSurfaces();
+                        if (fullCleanVisible)
+                        {
+                            RenderNativeBackdrop(canvas, deviceRect, sigmaX, sigmaY, lease.CurrentOpacity);
+                            return;
+                        }
+
+                        using var cleanImage = _cleanBackdrop!.Snapshot();
+                        if (cleanImage is null)
+                        {
+                            RenderNativeBackdrop(canvas, deviceRect, sigmaX, sigmaY, lease.CurrentOpacity);
+                            return;
+                        }
+                        RenderCleanBackdrop(canvas, cleanImage, _cleanRect, sigmaX, sigmaY, lease.CurrentOpacity);
+                        return;
+                    }
+
+                    using var downsampledSource = fullCleanVisible ? null : _cleanBackdrop!.Snapshot();
+                    var sourceImage = downsampledSource ?? snapshot;
+                    var sourceOffset = fullCleanVisible ? default : new SKPoint(_cleanRect.Left, _cleanRect.Top);
+                    using var image = CaptureBackdrop(sourceImage, sourceOffset, gpu, renderCapture, sigmaX, sigmaY, renderScale, out var sampleRect);
+                    snapshot.Dispose();
+                    snapshot = null;
+                    if (image is null)
+                    {
+                        if (fullCleanVisible)
+                            RenderNativeBackdrop(canvas, deviceRect, sigmaX, sigmaY, lease.CurrentOpacity);
+                        else if (downsampledSource is not null)
+                            RenderCleanBackdrop(canvas, downsampledSource, _cleanRect, sigmaX, sigmaY, lease.CurrentOpacity);
+                        return;
+                    }
+                    _compositePaint ??= new SKPaint();
+                    _compositePaint.Color = SKColors.White.WithAlpha((byte)Math.Clamp(lease.CurrentOpacity * 255, 0, 255));
+                    canvas.Save();
+                    try
+                    {
+                        canvas.ClipRoundRect(_clip!, SKClipOperation.Intersect, antialias: true);
+                        canvas.ResetMatrix();
+                        var destination = new SKRect(renderCapture.Left, renderCapture.Top, renderCapture.Right, renderCapture.Bottom);
+                        if (sampleRect.Width == image.Width && sampleRect.Height == image.Height)
+                            canvas.DrawImage(image, destination, LinearSampling, _compositePaint);
+                        else
+                            canvas.DrawImage(image, sampleRect, destination, LinearSampling, _compositePaint);
+                    }
+                    finally { canvas.Restore(); }
                 }
-                finally { canvas.Restore(); }
+                finally
+                {
+                    snapshot?.Dispose();
+                }
             }
         }
 

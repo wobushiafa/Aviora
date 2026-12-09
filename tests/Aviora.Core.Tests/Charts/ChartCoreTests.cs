@@ -149,4 +149,113 @@ public class ChartCoreTests
             Assert.True(minMax[i] > minMax[i - 1]);
         }
     }
+
+    [Fact]
+    public void Downsampler_MinMax_preserves_non_finite_gaps_before_and_between_extrema()
+    {
+        var values = Enumerable.Range(0, 100).Select(i => (double)(i % 5)).ToArray();
+
+        // Bucket with NaN before both min and max
+        values[2] = double.NaN;
+        values[5] = -50.0;
+        values[9] = 100.0;
+
+        // Bucket with NaN between min and max
+        values[22] = -80.0;
+        values[25] = double.NaN;
+        values[29] = 120.0;
+
+        // Bucket with +Infinity before both min and max (bucket 4 spans [44..54])
+        values[45] = double.PositiveInfinity;
+        values[48] = -60.0;
+        values[52] = 90.0;
+
+        int[] minMax = ChartDownsampler.SelectIndices(values, 20, ChartDownsampleMode.MinMax);
+
+        Assert.Equal(0, minMax[0]);
+        Assert.Equal(values.Length - 1, minMax[^1]);
+        Assert.Contains(2, minMax);
+        Assert.Contains(5, minMax);
+        Assert.Contains(9, minMax);
+        Assert.Contains(22, minMax);
+        Assert.Contains(25, minMax);
+        Assert.Contains(29, minMax);
+        Assert.Contains(45, minMax);
+        Assert.Contains(48, minMax);
+        Assert.Contains(52, minMax);
+        for (int i = 1; i < minMax.Length; i++)
+        {
+            Assert.True(minMax[i] > minMax[i - 1]);
+        }
+    }
+
+    [Fact]
+    public void Threshold_resolver_ignores_null_entries()
+    {
+        ThresholdRule[] rules =
+        [
+            null!,
+            new ThresholdRule { Value = 50, Label = "Warning" },
+            null!,
+        ];
+
+        ThresholdRule? result = ThresholdResolver.Resolve(
+            60,
+            rules,
+            ThresholdDirection.HigherIsMoreSevere);
+
+        Assert.Equal("Warning", result?.Label);
+
+        ThresholdRule[] onlyNulls = [null!, null!];
+        Assert.Null(ThresholdResolver.Resolve(60, onlyNulls, ThresholdDirection.HigherIsMoreSevere));
+    }
+
+    [Fact]
+    public void Axis_calculator_treats_near_flat_large_values_as_flat_range()
+    {
+        double baseValue = 1_000_000.0;
+        double jitteredValue = baseValue + 1e-10;
+
+        ChartAxisScale scale = ChartAxisCalculator.Calculate(
+            [baseValue, jitteredValue],
+            autoRange: true,
+            minimum: 0,
+            maximum: 100,
+            desiredTickCount: 5,
+            paddingRatio: 0.08,
+            includeZero: false);
+
+        Assert.True(double.IsFinite(scale.Minimum));
+        Assert.True(double.IsFinite(scale.Maximum));
+        Assert.True(scale.Minimum <= baseValue);
+        Assert.True(scale.Maximum >= jitteredValue);
+        Assert.True(scale.Range > 1.0);
+        Assert.InRange(scale.Ticks.Count, 2, 20);
+    }
+
+    [Fact]
+    public void Axis_calculator_keeps_step_and_range_consistent_when_clamping_max_ticks()
+    {
+        ChartAxisScale scale = ChartAxisCalculator.Calculate(
+            [0.001, 19.001],
+            autoRange: true,
+            minimum: 0,
+            maximum: 100,
+            desiredTickCount: 20,
+            paddingRatio: 0,
+            includeZero: false);
+
+        Assert.InRange(scale.Ticks.Count, 2, 20);
+        Assert.True(scale.Minimum <= 0.001);
+        Assert.True(scale.Maximum >= 19.001);
+        Assert.Equal(scale.Maximum, scale.Ticks[0]);
+        Assert.Equal(scale.Minimum, scale.Ticks[^1]);
+
+        double tickStep = scale.Ticks[0] - scale.Ticks[1];
+        Assert.Equal(2.0, tickStep, precision: 8);
+        for (int i = 1; i < scale.Ticks.Count; i++)
+        {
+            Assert.Equal(tickStep, scale.Ticks[i - 1] - scale.Ticks[i], precision: 8);
+        }
+    }
 }

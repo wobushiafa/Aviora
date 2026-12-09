@@ -257,6 +257,8 @@
       <Setter Property="Height" Value="NaN" />
       <Setter Property="MinWidth" Value="{Binding MinDrawerSize, RelativeSource={RelativeSource TemplatedParent}}" />
       <Setter Property="MaxWidth" Value="{Binding MaxDrawerSize, RelativeSource={RelativeSource TemplatedParent}}" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="MaxHeight" Value="Infinity" />
       <Setter Property="HorizontalAlignment" Value="Left" />
       <Setter Property="VerticalAlignment" Value="Stretch" />
     </Style>
@@ -269,6 +271,8 @@
       <Setter Property="Height" Value="NaN" />
       <Setter Property="MinWidth" Value="{Binding MinDrawerSize, RelativeSource={RelativeSource TemplatedParent}}" />
       <Setter Property="MaxWidth" Value="{Binding MaxDrawerSize, RelativeSource={RelativeSource TemplatedParent}}" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="MaxHeight" Value="Infinity" />
       <Setter Property="HorizontalAlignment" Value="Right" />
       <Setter Property="VerticalAlignment" Value="Stretch" />
     </Style>
@@ -279,6 +283,8 @@
       <Setter Property="Grid.ColumnSpan" Value="2" />
       <Setter Property="Width" Value="NaN" />
       <Setter Property="Height" Value="{Binding DrawerSize, RelativeSource={RelativeSource TemplatedParent}}" />
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="MaxWidth" Value="Infinity" />
       <Setter Property="MinHeight" Value="{Binding MinDrawerSize, RelativeSource={RelativeSource TemplatedParent}}" />
       <Setter Property="MaxHeight" Value="{Binding MaxDrawerSize, RelativeSource={RelativeSource TemplatedParent}}" />
       <Setter Property="HorizontalAlignment" Value="Stretch" />
@@ -291,6 +297,8 @@
       <Setter Property="Grid.ColumnSpan" Value="2" />
       <Setter Property="Width" Value="NaN" />
       <Setter Property="Height" Value="{Binding DrawerSize, RelativeSource={RelativeSource TemplatedParent}}" />
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="MaxWidth" Value="Infinity" />
       <Setter Property="MinHeight" Value="{Binding MinDrawerSize, RelativeSource={RelativeSource TemplatedParent}}" />
       <Setter Property="MaxHeight" Value="{Binding MaxDrawerSize, RelativeSource={RelativeSource TemplatedParent}}" />
       <Setter Property="HorizontalAlignment" Value="Stretch" />

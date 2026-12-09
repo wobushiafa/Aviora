@@ -383,6 +383,29 @@ public class BackdropBlurTests
         }
     }
 
+    [AvaloniaFact]
+    public void Hiding_and_reshowing_rebuilds_backdrop_cleanly()
+    {
+        var blur = new BackdropBlur { BlurRadius = 8, Width = 80, Height = 80, RenderScale = 0.5 };
+        var scene = CreateScene(blur);
+        var window = new Window { Width = Size, Height = Size, Content = scene };
+        try
+        {
+            window.Show();
+            Assert.InRange(Channel(Capture(window), 42, 80, 0), 30, 200);
+
+            blur.IsVisible = false;
+            Assert.Equal(0, Channel(Capture(window), 42, 80, 0));
+
+            scene.Background = Brushes.Red;
+            blur.IsVisible = true;
+            byte[] reshow = Capture(window);
+            Assert.Equal(0, Channel(reshow, 42, 80, 0));
+            Assert.InRange(Channel(reshow, 42, 80, 2), 30, 200);
+        }
+        finally { window.Close(); }
+    }
+
     private static Slider CreateTestSlider() => new()
     {
         Minimum = 0,

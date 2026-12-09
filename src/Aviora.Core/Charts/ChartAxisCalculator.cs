@@ -70,7 +70,8 @@ public static class ChartAxisCalculator
 
         double dataMinimum = includeZero ? Math.Min(0, minVal) : minVal;
         double dataMaximum = includeZero ? Math.Max(0, maxVal) : maxVal;
-        if (dataMaximum - dataMinimum < double.Epsilon)
+        double flatEpsilon = 1e-12 * Math.Max(1.0, Math.Max(Math.Abs(dataMinimum), Math.Abs(dataMaximum)));
+        if (dataMaximum - dataMinimum <= flatEpsilon)
         {
             if (includeZero)
             {
@@ -103,15 +104,34 @@ public static class ChartAxisCalculator
             dataMaximum += padding;
         }
 
+        const int MaxTickCount = 20;
         double step = NiceCeiling((dataMaximum - dataMinimum) / (desiredTickCount - 1));
         double niceMinimum = Math.Floor(dataMinimum / step) * step;
         double niceMaximum = Math.Ceiling(dataMaximum / step) * step;
         (niceMinimum, niceMaximum) = NormalizeRange(niceMinimum, niceMaximum);
 
-        int actualTickCount = Clamp(
-            (int)Math.Round((niceMaximum - niceMinimum) / step) + 1,
-            2,
-            20);
+        double rawSteps = (niceMaximum - niceMinimum) / step;
+        int guard = 0;
+        while ((!IsFinite(rawSteps) || Math.Round(rawSteps) + 1 > MaxTickCount) && guard < 8)
+        {
+            double minRequiredStep = (niceMaximum - niceMinimum) / (MaxTickCount - 1);
+            double nextStep = NiceCeiling(Math.Max(minRequiredStep, step * 1.0001));
+            if (!IsFinite(nextStep) || nextStep <= step)
+            {
+                break;
+            }
+
+            step = nextStep;
+            niceMinimum = Math.Floor(dataMinimum / step) * step;
+            niceMaximum = Math.Ceiling(dataMaximum / step) * step;
+            (niceMinimum, niceMaximum) = NormalizeRange(niceMinimum, niceMaximum);
+            rawSteps = (niceMaximum - niceMinimum) / step;
+            guard++;
+        }
+
+        int actualTickCount = IsFinite(rawSteps)
+            ? Clamp((int)Math.Round(rawSteps) + 1, 2, MaxTickCount)
+            : MaxTickCount;
 
         return new ChartAxisScale(
             niceMinimum,

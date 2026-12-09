@@ -3,6 +3,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -898,6 +899,326 @@ public class DialogTests
 
             Assert.Equal(0, openedCount);
             Assert.False(surface.IsVisible);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Escape_key_on_stacked_dialog_with_escape_disabled_does_not_bypass_via_parent()
+    {
+        var service = new DialogService();
+        var dialog = new Dialog
+        {
+            Service = service,
+            IsAnimationEnabled = false,
+            IsEscapeKeyEnabled = true,
+        };
+        var window = new Window { Content = dialog };
+
+        try
+        {
+            window.Show();
+            Task<DialogResult> parent = service.ShowAsync(new DialogRequest("parent"));
+            await FlushDispatcherAsync();
+
+            Task<DialogResult> child = service.ShowAsync(new DialogRequest("child")
+            {
+                PresentationMode = DialogPresentationMode.Stack,
+                IsEscapeKeyEnabled = false,
+                IsAnimationEnabled = false,
+            });
+            await FlushDispatcherAsync();
+
+            Dialog nested = Assert.Single(dialog.GetVisualDescendants().OfType<Dialog>());
+            nested.RaiseEvent(new KeyEventArgs
+            {
+                RoutedEvent = InputElement.KeyDownEvent,
+                Key = Key.Escape,
+                Source = nested,
+            });
+
+            Assert.True(nested.IsOpen);
+            Assert.False(child.IsCompleted);
+            Assert.False(parent.IsCompleted);
+
+            Task<DialogResult> grandchild = service.ShowAsync(new DialogRequest("grandchild")
+            {
+                PresentationMode = DialogPresentationMode.Stack,
+                IsEscapeKeyEnabled = true,
+                IsAnimationEnabled = false,
+            });
+            await FlushDispatcherAsync();
+
+            Dialog top = dialog.GetVisualDescendants().OfType<Dialog>().Last();
+            top.RaiseEvent(new KeyEventArgs
+            {
+                RoutedEvent = InputElement.KeyDownEvent,
+                Key = Key.Escape,
+                Source = top,
+            });
+
+            Assert.Equal(DialogCloseReason.EscapeKey, (await grandchild).Reason);
+            Assert.True(nested.IsOpen);
+            Assert.False(child.IsCompleted);
+
+            Assert.True(service.Close());
+            await FlushDispatcherAsync();
+            await child;
+
+            Assert.True(service.Close());
+            await FlushDispatcherAsync();
+            await parent;
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Stacked_dialog_propagates_host_layout_and_behavior_defaults()
+    {
+        var service = new DialogService();
+        var dialog = new Dialog
+        {
+            Service = service,
+            DialogWidth = 420,
+            DialogHeight = 260,
+            MinDialogWidth = 200,
+            MaxDialogWidth = 600,
+            MinDialogHeight = 150,
+            MaxDialogHeight = 500,
+            IsLightDismissEnabled = true,
+            IsEscapeKeyEnabled = true,
+            IsOverlayVisible = false,
+            IsAnimationEnabled = false,
+        };
+        var window = new Window { Content = dialog };
+
+        try
+        {
+            window.Show();
+            Task<DialogResult> parent = service.ShowAsync(new DialogRequest("parent")
+            {
+                Width = 300,
+                IsEscapeKeyEnabled = false,
+            });
+            await FlushDispatcherAsync();
+
+            Task<DialogResult> child = service.ShowAsync(new DialogRequest("child")
+            {
+                PresentationMode = DialogPresentationMode.Stack,
+            });
+            await FlushDispatcherAsync();
+
+            Dialog nested = Assert.Single(dialog.GetVisualDescendants().OfType<Dialog>());
+            Assert.Equal(420, nested.DialogWidth);
+            Assert.Equal(260, nested.DialogHeight);
+            Assert.Equal(200, nested.MinDialogWidth);
+            Assert.Equal(600, nested.MaxDialogWidth);
+            Assert.Equal(150, nested.MinDialogHeight);
+            Assert.Equal(500, nested.MaxDialogHeight);
+            Assert.True(nested.IsLightDismissEnabled);
+            Assert.True(nested.IsEscapeKeyEnabled);
+            Assert.False(nested.IsOverlayVisible);
+
+            Assert.True(service.Close());
+            await FlushDispatcherAsync();
+            await child;
+
+            Assert.True(service.Close());
+            await FlushDispatcherAsync();
+            await parent;
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Navigate_request_does_not_inherit_parent_overrides_and_close_clears_content()
+    {
+        var service = new DialogService();
+        var dialog = new Dialog
+        {
+            Service = service,
+            DialogWidth = 500,
+            IsEscapeKeyEnabled = false,
+            IsAnimationEnabled = false,
+        };
+        var window = new Window { Content = dialog };
+
+        try
+        {
+            window.Show();
+            Task<DialogResult> parent = service.ShowAsync(new DialogRequest("parent")
+            {
+                Width = 320,
+                IsEscapeKeyEnabled = true,
+            });
+            await FlushDispatcherAsync();
+
+            Assert.Equal(320, dialog.DialogWidth);
+            Assert.True(dialog.IsEscapeKeyEnabled);
+
+            Task<DialogResult> child = service.ShowAsync(new DialogRequest("child")
+            {
+                PresentationMode = DialogPresentationMode.Navigate,
+            });
+            await FlushDispatcherAsync();
+
+            Assert.Equal(500, dialog.DialogWidth);
+            Assert.False(dialog.IsEscapeKeyEnabled);
+
+            Assert.True(service.Close());
+            await FlushDispatcherAsync();
+            await child;
+
+            Assert.Equal(320, dialog.DialogWidth);
+            Assert.True(dialog.IsEscapeKeyEnabled);
+
+            Assert.True(service.Close());
+            await FlushDispatcherAsync();
+            await parent;
+
+            Assert.Null(dialog.DialogContent);
+            Assert.Equal(500, dialog.DialogWidth);
+            Assert.False(dialog.IsEscapeKeyEnabled);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Closing_parent_directly_cleans_up_stacked_nested_dialogs()
+    {
+        var service = new DialogService();
+        var dialog = new Dialog { Service = service, IsAnimationEnabled = false };
+        var window = new Window { Content = dialog };
+
+        try
+        {
+            window.Show();
+            Task<DialogResult> parent = service.ShowAsync(new DialogRequest("parent"));
+            await FlushDispatcherAsync();
+
+            Task<DialogResult> child = service.ShowAsync(new DialogRequest("child")
+            {
+                PresentationMode = DialogPresentationMode.Stack,
+                IsAnimationEnabled = false,
+            });
+            await FlushDispatcherAsync();
+
+            Assert.Single(dialog.GetVisualDescendants().OfType<Dialog>());
+
+            dialog.IsOpen = false;
+            await FlushDispatcherAsync();
+
+            Assert.False(dialog.IsOpen);
+            Assert.Empty(dialog.GetVisualDescendants().OfType<Dialog>());
+            Assert.Equal(DialogCloseReason.Programmatic, (await child).Reason);
+            Assert.Equal(DialogCloseReason.Programmatic, (await parent).Reason);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Detaching_dialog_completes_active_and_queued_requests_with_HostDetached()
+    {
+        var service = new DialogService();
+        var dialog = new Dialog { Service = service, IsAnimationEnabled = false };
+        var window = new Window { Content = dialog };
+
+        try
+        {
+            window.Show();
+            Task<DialogResult> first = service.ShowAsync(new DialogRequest("first"));
+            Task<DialogResult> second = service.ShowAsync(new DialogRequest("second"));
+            await FlushDispatcherAsync();
+
+            window.Close();
+
+            Assert.Equal(DialogCloseReason.HostDetached, (await first).Reason);
+            Assert.Equal(DialogCloseReason.HostDetached, (await second).Reason);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Content_factory_invoked_from_background_thread_runs_on_ui_thread()
+    {
+        var service = new DialogService();
+        var dialog = new Dialog { Service = service, IsAnimationEnabled = false };
+        var window = new Window { Content = dialog };
+        var ranOnUiThread = false;
+
+        try
+        {
+            window.Show();
+            await FlushDispatcherAsync();
+
+            Task<DialogResult>? result = null;
+            await Task.Run(() =>
+            {
+                result = service.ShowAsync(DialogRequest.Create(_ =>
+                {
+                    ranOnUiThread = Dispatcher.UIThread.CheckAccess();
+                    return "bg-dialog";
+                }));
+            });
+            await FlushDispatcherAsync();
+
+            Assert.True(ranOnUiThread);
+            Assert.Equal("bg-dialog", dialog.DialogContent);
+            Assert.True(dialog.TryClose());
+            await result!;
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public void Right_click_on_overlay_does_not_light_dismiss_dialog()
+    {
+        var dialog = new Dialog
+        {
+            IsOpen = true,
+            DialogWidth = 160,
+            DialogHeight = 120,
+            IsLightDismissEnabled = true,
+            IsAnimationEnabled = false,
+            DialogContent = "dialog",
+            Content = "primary",
+        };
+        var window = new Window { Width = 500, Height = 400, Content = dialog };
+
+        try
+        {
+            window.Show();
+
+            window.MouseDown(new Point(20, 20), MouseButton.Right, RawInputModifiers.None);
+            window.MouseUp(new Point(20, 20), MouseButton.Right, RawInputModifiers.None);
+
+            Assert.True(dialog.IsOpen);
+
+            window.MouseDown(new Point(20, 20), MouseButton.Left, RawInputModifiers.None);
+            window.MouseUp(new Point(20, 20), MouseButton.Left, RawInputModifiers.None);
+
+            Assert.False(dialog.IsOpen);
         }
         finally
         {

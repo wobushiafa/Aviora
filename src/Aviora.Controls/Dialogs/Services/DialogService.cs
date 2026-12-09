@@ -40,13 +40,20 @@ public sealed class DialogService : IDialogHostService
 
         request = ApplyOptions(request);
         var operation = new DialogOperation(this, request, cancellationToken);
-        try
+        if (request.ContentFactory is null)
         {
-            operation.Content = request.ContentFactory?.Invoke(operation) ?? request.Content;
+            operation.SetResolvedContent(request.Content);
         }
-        catch (Exception exception)
+        else if (Dispatcher.UIThread.CheckAccess())
         {
-            return Task.FromException<DialogResult>(exception);
+            try
+            {
+                operation.SetResolvedContent(request.ContentFactory(operation));
+            }
+            catch (Exception exception)
+            {
+                return Task.FromException<DialogResult>(exception);
+            }
         }
 
         IDialogHost? nestedHost = null;
@@ -70,7 +77,7 @@ public sealed class DialogService : IDialogHostService
         operation.RegisterCancellation();
         if (nestedHost is not null)
         {
-            Dispatcher.UIThread.Post(() => nestedHost.Present(request, operation.Content));
+            Dispatcher.UIThread.Post(() => PresentIfActive(operation, nestedHost));
         }
         else
         {
@@ -144,7 +151,7 @@ public sealed class DialogService : IDialogHostService
     /// <inheritdoc />
     public void Detach(IDialogHost host, string hostId)
     {
-        List<DialogOperation>? active = null;
+        List<DialogOperation>? detached = null;
         lock (_syncRoot)
         {
             if (!_hosts.TryGetValue(hostId, out var state) || !ReferenceEquals(state.Host, host))
@@ -153,18 +160,30 @@ public sealed class DialogService : IDialogHostService
             }
 
             state.Host = null;
-            active = [];
+            detached = [];
             if (state.Active is not null)
             {
-                active.Add(state.Active);
+                detached.Add(state.Active);
             }
-            active.AddRange(state.Suspended);
+
+            detached.AddRange(state.Suspended);
+            while (state.Queue.Count > 0)
+            {
+                detached.Add(state.Queue.Dequeue());
+            }
+
             state.Active = null;
             state.Suspended.Clear();
+            if (state.Active is null && state.Suspended.Count == 0 && state.Queue.Count == 0)
+            {
+                _hosts.Remove(hostId);
+            }
         }
 
-        active?.ForEach(operation =>
-            operation.Complete(new DialogResult(null, DialogCloseReason.HostDetached)));
+        foreach (DialogOperation operation in detached)
+        {
+            operation.Complete(new DialogResult(null, DialogCloseReason.HostDetached));
+        }
     }
 
     /// <inheritdoc />
@@ -192,7 +211,7 @@ public sealed class DialogService : IDialogHostService
         operation?.Complete(new DialogResult(result, reason));
         if (restored is not null)
         {
-            Dispatcher.UIThread.Post(() => host.Present(restored.Request, restored.Content));
+            Dispatcher.UIThread.Post(() => PresentIfActive(restored, host));
         }
         else
         {
@@ -218,6 +237,14 @@ public sealed class DialogService : IDialogHostService
             else
             {
                 removed = state.Suspended.Remove(operation) || RemoveFromQueue(state.Queue, operation);
+                if (removed &&
+                    state.Host is null &&
+                    state.Active is null &&
+                    state.Suspended.Count == 0 &&
+                    state.Queue.Count == 0)
+                {
+                    _hosts.Remove(operation.Request.HostId);
+                }
             }
         }
 
@@ -227,7 +254,7 @@ public sealed class DialogService : IDialogHostService
         }
         else if (host is not null)
         {
-            Dispatcher.UIThread.Post(() => host.TryClose(DialogCloseReason.Canceled));
+            Dispatcher.UIThread.Post(() => CloseActive(operation, host, DialogCloseReason.Canceled, null));
         }
     }
 
@@ -259,7 +286,82 @@ public sealed class DialogService : IDialogHostService
             host = state.Host;
         }
 
+        if (!operation.IsContentResolved)
+        {
+            try
+            {
+                operation.EnsureContentResolved();
+            }
+            catch (Exception exception)
+            {
+                FailActiveOperation(operation, host, exception);
+                return;
+            }
+        }
+
         host.Present(operation.Request, operation.Content);
+    }
+
+    private void PresentIfActive(DialogOperation operation, IDialogHost host)
+    {
+        lock (_syncRoot)
+        {
+            if (!_hosts.TryGetValue(operation.Request.HostId, out var state) ||
+                !ReferenceEquals(state.Host, host) ||
+                !ReferenceEquals(state.Active, operation) ||
+                operation.IsCompleted)
+            {
+                return;
+            }
+        }
+
+        if (!operation.IsContentResolved)
+        {
+            try
+            {
+                operation.EnsureContentResolved();
+            }
+            catch (Exception exception)
+            {
+                FailActiveOperation(operation, host, exception);
+                return;
+            }
+        }
+
+        host.Present(operation.Request, operation.Content);
+    }
+
+    private void FailActiveOperation(DialogOperation operation, IDialogHost host, Exception exception)
+    {
+        DialogOperation? restored = null;
+        bool cleared = false;
+        lock (_syncRoot)
+        {
+            if (_hosts.TryGetValue(operation.Request.HostId, out var state) &&
+                ReferenceEquals(state.Host, host) &&
+                ReferenceEquals(state.Active, operation))
+            {
+                if (state.Suspended.Count > 0)
+                {
+                    int index = state.Suspended.Count - 1;
+                    restored = state.Suspended[index];
+                    state.Suspended.RemoveAt(index);
+                }
+
+                state.Active = restored;
+                cleared = true;
+            }
+        }
+
+        operation.Fail(exception);
+        if (restored is not null)
+        {
+            Dispatcher.UIThread.Post(() => PresentIfActive(restored, host));
+        }
+        else if (cleared)
+        {
+            ScheduleNext(operation.Request.HostId);
+        }
     }
 
     private bool Close(DialogOperation operation, DialogCloseReason reason, object? result)
@@ -280,6 +382,14 @@ public sealed class DialogService : IDialogHostService
             else
             {
                 removed = state.Suspended.Remove(operation) || RemoveFromQueue(state.Queue, operation);
+                if (removed &&
+                    state.Host is null &&
+                    state.Active is null &&
+                    state.Suspended.Count == 0 &&
+                    state.Queue.Count == 0)
+                {
+                    _hosts.Remove(operation.Request.HostId);
+                }
             }
         }
 
@@ -362,8 +472,10 @@ public sealed class DialogService : IDialogHostService
     private sealed class DialogOperation : IDialogSession
     {
         private readonly DialogService _owner;
+        private readonly object _registrationLock = new();
         private CancellationTokenRegistration _registration;
         private int _isCompleted;
+        private bool _isContentResolved;
 
         public DialogOperation(
             DialogService owner,
@@ -379,7 +491,9 @@ public sealed class DialogService : IDialogHostService
 
         public CancellationToken CancellationToken { get; }
 
-        public object? Content { get; set; }
+        public object? Content { get; private set; }
+
+        public bool IsContentResolved => _isContentResolved;
 
         public TaskCompletionSource<DialogResult> Completion { get; } =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -387,6 +501,23 @@ public sealed class DialogService : IDialogHostService
         public bool IsCompleted => Volatile.Read(ref _isCompleted) != 0;
 
         public bool IsClosed => IsCompleted;
+
+        public void SetResolvedContent(object? content)
+        {
+            Content = content;
+            _isContentResolved = true;
+        }
+
+        public void EnsureContentResolved()
+        {
+            if (_isContentResolved)
+            {
+                return;
+            }
+
+            Content = Request.ContentFactory?.Invoke(this) ?? Request.Content;
+            _isContentResolved = true;
+        }
 
         public bool Close(object? result = null) =>
             _owner.Close(this, DialogCloseReason.Programmatic, result);
@@ -396,9 +527,29 @@ public sealed class DialogService : IDialogHostService
 
         public void RegisterCancellation()
         {
-            if (CancellationToken.CanBeCanceled)
+            if (!CancellationToken.CanBeCanceled || IsCompleted)
             {
-                _registration = CancellationToken.Register(() => _owner.Cancel(this));
+                return;
+            }
+
+            CancellationTokenRegistration registration = CancellationToken.Register(() => _owner.Cancel(this));
+            bool shouldDispose;
+            lock (_registrationLock)
+            {
+                if (IsCompleted)
+                {
+                    shouldDispose = true;
+                }
+                else
+                {
+                    _registration = registration;
+                    shouldDispose = false;
+                }
+            }
+
+            if (shouldDispose)
+            {
+                registration.Dispose();
             }
         }
 
@@ -409,8 +560,31 @@ public sealed class DialogService : IDialogHostService
                 return;
             }
 
-            _registration.Dispose();
+            DisposeRegistration();
             Completion.TrySetResult(result);
+        }
+
+        public void Fail(Exception exception)
+        {
+            if (Interlocked.Exchange(ref _isCompleted, 1) != 0)
+            {
+                return;
+            }
+
+            DisposeRegistration();
+            Completion.TrySetException(exception);
+        }
+
+        private void DisposeRegistration()
+        {
+            CancellationTokenRegistration registration;
+            lock (_registrationLock)
+            {
+                registration = _registration;
+                _registration = default;
+            }
+
+            registration.Dispose();
         }
     }
 }

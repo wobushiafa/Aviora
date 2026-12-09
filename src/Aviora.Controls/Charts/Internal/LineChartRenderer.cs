@@ -7,6 +7,8 @@ namespace Aviora.Controls;
 
 internal sealed class LineChartRenderer : CartesianChartRenderer<LineChart>
 {
+    private const int MaxMarkerGeometryCacheEntries = 64;
+
     private readonly Dictionary<(ChartPointShape Shape, double Radius), StreamGeometry> _markerGeometryCache = [];
     private HitSeries[]? _hitSeries;
     private ChartRenderState? _hitState;
@@ -18,6 +20,8 @@ internal sealed class LineChartRenderer : CartesianChartRenderer<LineChart>
     private IBrush? _cachedPointPenBrush;
     private double _cachedPointPenThickness;
     private ChartRenderState? _cachedPointPenState;
+
+    internal int MarkerGeometryCacheCount => _markerGeometryCache.Count;
 
     public override void Invalidate(ChartInvalidationFlags flags)
     {
@@ -39,6 +43,7 @@ internal sealed class LineChartRenderer : CartesianChartRenderer<LineChart>
             _cachedPointPenBrush = null;
             _cachedPointPenThickness = 0;
             _cachedPointPenState = null;
+            _markerGeometryCache.Clear();
         }
     }
 
@@ -57,8 +62,13 @@ internal sealed class LineChartRenderer : CartesianChartRenderer<LineChart>
 
         if (!hasSeries && chart.Series != null)
         {
-            foreach (LineChartSeries series in chart.Series)
+            foreach (LineChartSeries? series in chart.Series)
             {
+                if (series == null)
+                {
+                    continue;
+                }
+
                 hasSeries = true;
                 if (series.ItemsSource is ICollection itemsCol)
                 {
@@ -609,6 +619,11 @@ internal sealed class LineChartRenderer : CartesianChartRenderer<LineChart>
                 gc.LineTo(new Point(-w, h * 0.8));
                 gc.EndFigure(true);
             }
+        }
+
+        if (_markerGeometryCache.Count >= MaxMarkerGeometryCacheEntries)
+        {
+            _markerGeometryCache.Clear();
         }
 
         _markerGeometryCache[key] = geometry;

@@ -411,6 +411,109 @@ public class SmoothScrollAssistTests
         });
     }
 
+    [AvaloniaFact]
+    public async Task Detaching_while_frame_is_pending_does_not_deadlock_after_reattach()
+    {
+        Action<TimeSpan>? pendingFrame = null;
+        var scroller = CreateScrollViewer(callback =>
+        {
+            pendingFrame = callback;
+            return true;
+        });
+
+        var host = new ContentControl { Content = scroller };
+        await RunInWindowAsync(host, async window =>
+        {
+            window.MouseMove(new Point(50, 50), RawInputModifiers.None);
+            window.MouseWheel(new Point(50, 50), new Vector(0, -1), RawInputModifiers.None);
+            Assert.NotNull(pendingFrame);
+
+            // Detach while the previous frame callback is still pending (never invoked).
+            Action<TimeSpan> staleCallback = pendingFrame!;
+            pendingFrame = null;
+            host.Content = null;
+            await FlushDispatcherAsync();
+
+            // Reattach and scroll again: controller must schedule a fresh frame, not stay deadlocked.
+            host.Content = scroller;
+            await FlushDispatcherAsync();
+            window.MouseMove(new Point(50, 50), RawInputModifiers.None);
+            window.MouseWheel(new Point(50, 50), new Vector(0, -1), RawInputModifiers.None);
+            Assert.NotNull(pendingFrame);
+
+            // Firing the stale pre-detach callback must be ignored.
+            staleCallback(TimeSpan.FromMilliseconds(16));
+            Assert.NotNull(pendingFrame);
+
+            AdvanceExponentialFrames(ref pendingFrame);
+            Assert.Null(pendingFrame);
+            Assert.True(scroller.Offset.Y > 96.0);
+        });
+    }
+
+    [AvaloniaFact]
+    public async Task Wheel_over_interactive_child_control_is_not_hijacked_by_smooth_scroll()
+    {
+        Action<TimeSpan>? pendingFrame = null;
+        var slider = new Slider
+        {
+            Width = 120,
+            Height = 40,
+            Minimum = 0,
+            Maximum = 100,
+            Value = 50,
+            Background = Brushes.Transparent,
+            Template = new FuncControlTemplate<Slider>((_, _) => new Border
+            {
+                Background = Brushes.Transparent,
+            }),
+        };
+        var scroller = new ScrollViewer
+        {
+            Width = 200,
+            Height = 100,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            Template = CreateScrollerTemplate(canHorizontallyScroll: false, canVerticallyScroll: true),
+            Content = new StackPanel
+            {
+                Width = 200,
+                Children =
+                {
+                    slider,
+                    new Border { Width = 200, Height = 500, Background = Brushes.Transparent },
+                },
+            },
+        };
+        SmoothScrollAssist.SetIsEnabled(scroller, true);
+        SmoothScrollAssist.SetFrameScheduler(scroller, callback =>
+        {
+            pendingFrame = callback;
+            return true;
+        });
+
+        var receivedByChild = false;
+        slider.AddHandler(InputElement.PointerWheelChangedEvent, (_, args) =>
+        {
+            receivedByChild = true;
+            args.Handled = true;
+        });
+
+        await RunInWindowAsync(scroller, async window =>
+        {
+            Point sliderPoint = slider.TranslatePoint(
+                new Point(slider.Bounds.Width / 2, slider.Bounds.Height / 2),
+                window)!.Value;
+            window.MouseMove(sliderPoint, RawInputModifiers.None);
+            window.MouseWheel(sliderPoint, new Vector(0, -1), RawInputModifiers.None);
+
+            Assert.True(receivedByChild);
+            Assert.Null(pendingFrame);
+            Assert.Equal(0.0, scroller.Offset.Y, 4);
+            await Task.CompletedTask;
+        });
+    }
+
     private static ScrollViewer CreateScrollViewer(
         Func<Action<TimeSpan>, bool>? scheduler,
         double width = 200,

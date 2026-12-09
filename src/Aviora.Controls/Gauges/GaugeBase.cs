@@ -20,13 +20,13 @@ public abstract class GaugeBase : Control
     public static readonly StyledProperty<string?> TickLabelFormatProperty = AvaloniaProperty.Register<GaugeBase, string?>(nameof(TickLabelFormat), "0.##");
     public static readonly StyledProperty<Func<double, string?>?> TickLabelFormatterProperty = AvaloniaProperty.Register<GaugeBase, Func<double, string?>?>(nameof(TickLabelFormatter));
     public static readonly StyledProperty<IBrush> TickLabelBrushProperty = AvaloniaProperty.Register<GaugeBase, IBrush>(nameof(TickLabelBrush), AvioraControlPalette.TextMuted);
-    public static readonly StyledProperty<double> TickLabelFontSizeProperty = AvaloniaProperty.Register<GaugeBase, double>(nameof(TickLabelFontSize), 11.0);
+    public static readonly StyledProperty<double> TickLabelFontSizeProperty = AvaloniaProperty.Register<GaugeBase, double>(nameof(TickLabelFontSize), 11.0, validate: value => double.IsFinite(value) && value > 0);
     public static readonly StyledProperty<FontFamily> TickLabelFontFamilyProperty = AvaloniaProperty.Register<GaugeBase, FontFamily>(nameof(TickLabelFontFamily), FontFamily.Default);
     public static readonly StyledProperty<FontWeight> TickLabelFontWeightProperty = AvaloniaProperty.Register<GaugeBase, FontWeight>(nameof(TickLabelFontWeight), FontWeight.Normal);
     public static readonly StyledProperty<IBrush> NeedleBrushProperty = AvaloniaProperty.Register<GaugeBase, IBrush>(nameof(NeedleBrush), AvioraControlPalette.AccentStrong);
     public static readonly StyledProperty<IBrush> PivotBrushProperty = AvaloniaProperty.Register<GaugeBase, IBrush>(nameof(PivotBrush), AvioraControlPalette.AccentStrong);
 
-    static GaugeBase() => AffectsRender<GaugeBase>(BoundsProperty, MinimumProperty, MaximumProperty, ValueProperty, ShowTicksProperty, TickCountProperty, TickBrushProperty, ShowTickLabelsProperty, TickLabelFormatProperty, TickLabelFormatterProperty, TickLabelBrushProperty, TickLabelFontSizeProperty, TickLabelFontFamilyProperty, TickLabelFontWeightProperty, NeedleBrushProperty, PivotBrushProperty);
+    static GaugeBase() => AffectsRender<GaugeBase>(MinimumProperty, MaximumProperty, ValueProperty, ShowTicksProperty, TickCountProperty, TickBrushProperty, ShowTickLabelsProperty, TickLabelFormatProperty, TickLabelFormatterProperty, TickLabelBrushProperty, TickLabelFontSizeProperty, TickLabelFontFamilyProperty, TickLabelFontWeightProperty, NeedleBrushProperty, PivotBrushProperty);
 
     public double Minimum { get => GetValue(MinimumProperty); set => SetValue(MinimumProperty, value); }
     public double Maximum { get => GetValue(MaximumProperty); set => SetValue(MaximumProperty, value); }

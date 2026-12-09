@@ -158,6 +158,27 @@ public class LoadingTests
         Assert.Equal(0, CountVisiblePixels(loading));
     }
 
+    [AvaloniaFact]
+    public void Zero_size_indicator_renders_no_pixels_and_rejects_infinite_stroke()
+    {
+        foreach (LoadingIndicatorStyle style in Enum.GetValues<LoadingIndicatorStyle>())
+        {
+            var loading = new Loading
+            {
+                Width = 0,
+                Height = 0,
+                IndicatorStyle = style,
+                IndicatorBrush = Brushes.White,
+            };
+            loading.Measure(new Size(0, 0));
+            loading.Arrange(new Rect(0, 0, 0, 0));
+
+            Assert.Equal(0, CountVisiblePixels(loading));
+        }
+
+        Assert.Throws<ArgumentException>(() => new Loading { StrokeThickness = double.PositiveInfinity });
+    }
+
     private static int CountVisiblePixels(Control control)
     {
         const int size = 48;

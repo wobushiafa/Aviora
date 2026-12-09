@@ -152,6 +152,8 @@ public class Drawer : ContentControl, IDrawerHost
     private string? _attachedHostId;
     private Border? _paneSurface;
     private TranslateTransform? _paneTransform;
+    private IDisposable? _openedTimer;
+    private IDisposable? _closeTimer;
     private readonly CloseDrawerCommand _closeCommand;
     private bool _internalChange;
     private bool _isPresented;
@@ -170,9 +172,9 @@ public class Drawer : ContentControl, IDrawerHost
         IsOverlayVisibleProperty.Changed.AddClassHandler<Drawer>((drawer, _) => drawer.UpdatePseudoClasses());
         IsOverlayVisibleProperty.Changed.AddClassHandler<Drawer>((drawer, _) => drawer.ApplyOverlayState(drawer._isVisualOpen));
         IsLightDismissEnabledProperty.Changed.AddClassHandler<Drawer>((drawer, _) => drawer.ApplyOverlayState(drawer._isVisualOpen));
-        IsAnimationEnabledProperty.Changed.AddClassHandler<Drawer>((drawer, _) => drawer.ConfigureTransitions());
-        PaneAnimationDurationProperty.Changed.AddClassHandler<Drawer>((drawer, _) => drawer.ConfigureTransitions());
-        OverlayAnimationDurationProperty.Changed.AddClassHandler<Drawer>((drawer, _) => drawer.ConfigureTransitions());
+        IsAnimationEnabledProperty.Changed.AddClassHandler<Drawer>((drawer, _) => drawer.OnAnimationConfigurationChanged());
+        PaneAnimationDurationProperty.Changed.AddClassHandler<Drawer>((drawer, _) => drawer.OnAnimationConfigurationChanged());
+        OverlayAnimationDurationProperty.Changed.AddClassHandler<Drawer>((drawer, _) => drawer.OnAnimationConfigurationChanged());
         PaneAnimationEasingProperty.Changed.AddClassHandler<Drawer>((drawer, _) => drawer.ConfigureTransitions());
         OverlayAnimationEasingProperty.Changed.AddClassHandler<Drawer>((drawer, _) => drawer.ConfigureTransitions());
         DrawerSizeProperty.Changed.AddClassHandler<Drawer>((drawer, _) => drawer.UpdatePaneOffset(drawer._isVisualOpen));
@@ -310,8 +312,15 @@ public class Drawer : ContentControl, IDrawerHost
         }
 
         _internalChange = true;
-        SetCurrentValue(IsOpenProperty, false);
-        _internalChange = false;
+        try
+        {
+            SetCurrentValue(IsOpenProperty, false);
+        }
+        finally
+        {
+            _internalChange = false;
+        }
+
         BeginClose(reason, result);
         return true;
     }
@@ -371,13 +380,22 @@ public class Drawer : ContentControl, IDrawerHost
     /// <inheritdoc />
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
-        if (_attachedService is not null && _attachedHostId is not null)
-        {
-            _attachedService.Detach(this, _attachedHostId);
-        }
+        _transitionVersion++;
+        CancelPendingTimers();
+        _isOpenTransitionPending = false;
+        _previousFocus = null;
+        _activeRequest = null;
+        _hostOptions = null;
 
+        IDrawerHostService? attachedService = _attachedService;
+        string? attachedHostId = _attachedHostId;
         _attachedService = null;
         _attachedHostId = null;
+        if (attachedService is not null && attachedHostId is not null)
+        {
+            attachedService.Detach(this, attachedHostId);
+        }
+
         base.OnDetachedFromVisualTree(e);
     }
 
@@ -393,16 +411,25 @@ public class Drawer : ContentControl, IDrawerHost
 
     internal void Present(DrawerRequest request, object? content)
     {
-        _hostOptions = new HostOptions(
-            Placement,
-            DisplayMode,
-            DrawerSize,
-            IsLightDismissEnabled,
-            IsEscapeKeyEnabled,
-            IsOverlayVisible,
-            IsAnimationEnabled,
-            PaneAnimationDuration,
-            OverlayAnimationDuration);
+        if (!IsOpen && _hostOptions is null)
+        {
+            _hostOptions = new HostOptions(
+                DrawerContent,
+                Placement,
+                DisplayMode,
+                DrawerSize,
+                IsLightDismissEnabled,
+                IsEscapeKeyEnabled,
+                IsOverlayVisible,
+                IsAnimationEnabled,
+                PaneAnimationDuration,
+                OverlayAnimationDuration);
+        }
+        else if (_hostOptions is { } baseline)
+        {
+            ApplyHostOptions(baseline, includeContent: false);
+        }
+
         _activeRequest = request;
         DrawerContent = content;
         if (request.Placement is { } placement)
@@ -487,8 +514,15 @@ public class Drawer : ContentControl, IDrawerHost
             if (closing.Cancel)
             {
                 _internalChange = true;
-                SetCurrentValue(IsOpenProperty, true);
-                _internalChange = false;
+                try
+                {
+                    SetCurrentValue(IsOpenProperty, true);
+                }
+                finally
+                {
+                    _internalChange = false;
+                }
+
                 return;
             }
 
@@ -499,6 +533,7 @@ public class Drawer : ContentControl, IDrawerHost
     private void BeginOpen()
     {
         _transitionVersion++;
+        CancelPendingTimers();
         var version = _transitionVersion;
         TimeSpan openDuration = GetEffectiveOpenDuration();
 
@@ -563,6 +598,9 @@ public class Drawer : ContentControl, IDrawerHost
 
     private void ScheduleOpened(int version, TimeSpan duration)
     {
+        _openedTimer?.Dispose();
+        _openedTimer = null;
+
         if (duration <= TimeSpan.Zero)
         {
             if (version == _transitionVersion && IsOpen)
@@ -573,11 +611,15 @@ public class Drawer : ContentControl, IDrawerHost
             return;
         }
 
-        DispatcherTimer.RunOnce(() =>
+        _openedTimer = DispatcherTimer.RunOnce(() =>
         {
-            if (version == _transitionVersion && IsOpen)
+            if (version == _transitionVersion)
             {
-                Opened?.Invoke(this, EventArgs.Empty);
+                _openedTimer = null;
+                if (IsOpen)
+                {
+                    Opened?.Invoke(this, EventArgs.Empty);
+                }
             }
         }, duration, DispatcherPriority.Render);
     }
@@ -588,6 +630,7 @@ public class Drawer : ContentControl, IDrawerHost
     private void BeginClose(DrawerCloseReason reason, object? result)
     {
         _transitionVersion++;
+        CancelPendingTimers();
         var version = _transitionVersion;
         bool wasOpenTransitionPending = _isOpenTransitionPending;
         _isOpenTransitionPending = false;
@@ -605,8 +648,13 @@ public class Drawer : ContentControl, IDrawerHost
             return;
         }
 
-        DispatcherTimer.RunOnce(() =>
+        _closeTimer = DispatcherTimer.RunOnce(() =>
         {
+            if (version == _transitionVersion)
+            {
+                _closeTimer = null;
+            }
+
             FinishClose(version, reason, result);
         }, closeDuration, DispatcherPriority.Render);
     }
@@ -629,16 +677,21 @@ public class Drawer : ContentControl, IDrawerHost
 
     private void CompleteClose(DrawerCloseReason reason, object? result)
     {
+        bool hadActiveRequest = _activeRequest is not null;
+        _activeRequest = null;
         Closed?.Invoke(this, new DrawerClosedEventArgs(reason, result));
-        RestoreHostOptions();
-        if (_attachedService is not null && _attachedHostId is not null)
+        if (!IsOpen)
+        {
+            RestoreHostOptions();
+        }
+
+        if (hadActiveRequest && _attachedService is not null && _attachedHostId is not null)
         {
             _attachedService.Complete(this, _attachedHostId, result, reason);
         }
 
-        _activeRequest = null;
-
-        if (_previousFocus is { Focusable: true } previous)
+        if (!IsOpen &&
+            _previousFocus is Control { Focusable: true, IsEffectivelyEnabled: true, IsEffectivelyVisible: true } previous)
         {
             previous.Focus();
         }
@@ -648,10 +701,19 @@ public class Drawer : ContentControl, IDrawerHost
 
     private void FocusDrawerContent()
     {
+        int version = _transitionVersion;
         Avalonia.Threading.Dispatcher.UIThread.Post(() =>
         {
+            if (version != _transitionVersion || !IsOpen)
+            {
+                return;
+            }
+
             var pane = this.FindDescendantOfType<ContentControl>(true, control => control.Name == PanePartName);
-            var focusable = pane?.GetVisualDescendants().OfType<Control>().FirstOrDefault(control => control.Focusable && control.IsEffectivelyEnabled);
+            var focusable = pane?.GetVisualDescendants()
+                .OfType<Control>()
+                .FirstOrDefault(control =>
+                    control.Focusable && control.IsEffectivelyEnabled && control.IsEffectivelyVisible);
             (focusable ?? pane)?.Focus();
         });
     }
@@ -666,7 +728,7 @@ public class Drawer : ContentControl, IDrawerHost
 
     private void OnOverlayPointerReleased(object? sender, PointerReleasedEventArgs e)
     {
-        if (IsLightDismissEnabled)
+        if (IsOpen && IsLightDismissEnabled && e.InitialPressMouseButton == MouseButton.Left)
         {
             e.Handled = TryClose(DrawerCloseReason.LightDismiss);
         }
@@ -737,6 +799,29 @@ public class Drawer : ContentControl, IDrawerHost
         }
     }
 
+    private void OnAnimationConfigurationChanged()
+    {
+        if (_isOpenTransitionPending && IsOpen && GetEffectiveOpenDuration() <= TimeSpan.Zero)
+        {
+            _transitionVersion++;
+            CancelPendingTimers();
+            _isOpenTransitionPending = false;
+            _isPresented = true;
+            _isVisualOpen = true;
+            ClearTransitions();
+            UpdatePseudoClasses();
+            UpdateLayoutTracks();
+            ApplyOverlayState(open: true);
+            UpdatePaneOffset(open: true);
+            ConfigureTransitions();
+            FocusDrawerContent();
+            Opened?.Invoke(this, EventArgs.Empty);
+            return;
+        }
+
+        ConfigureTransitions();
+    }
+
     private void ConfigureTransitions()
     {
         if (_isOpenTransitionPending || _paneTransform is null || _overlay is null)
@@ -789,7 +874,7 @@ public class Drawer : ContentControl, IDrawerHost
     {
         if (_overlay is not null)
         {
-            _overlay.IsHitTestVisible = open && IsLightDismissEnabled;
+            _overlay.IsHitTestVisible = open;
             _overlay.Opacity = open && IsOverlayVisible ? 1 : 0;
             _overlay.IsVisible = _isPresented;
         }
@@ -801,6 +886,14 @@ public class Drawer : ContentControl, IDrawerHost
         }
     }
 
+    private void CancelPendingTimers()
+    {
+        _openedTimer?.Dispose();
+        _openedTimer = null;
+        _closeTimer?.Dispose();
+        _closeTimer = null;
+    }
+
     private void UpdateServiceRegistration()
     {
         if (VisualRoot is null)
@@ -808,22 +901,36 @@ public class Drawer : ContentControl, IDrawerHost
             return;
         }
 
-        var next = Service;
-        if (ReferenceEquals(next, _attachedService) && string.Equals(HostId, _attachedHostId, StringComparison.Ordinal))
+        IDrawerHostService? next = Service;
+        string hostId = HostId;
+        if (ReferenceEquals(next, _attachedService) && string.Equals(hostId, _attachedHostId, StringComparison.Ordinal))
         {
             return;
         }
 
         if (_attachedService is not null && _attachedHostId is not null)
         {
-            _attachedService.Detach(this, _attachedHostId);
+            IDrawerHostService previousService = _attachedService;
+            string previousHostId = _attachedHostId;
+            _attachedService = null;
+            _attachedHostId = null;
+            previousService.Detach(this, previousHostId);
         }
 
-        _attachedService = next;
-        _attachedHostId = next is null ? null : HostId;
-        if (_attachedService is not null && _attachedHostId is not null)
+        if (next is not null)
         {
-            _attachedService.Attach(this, _attachedHostId);
+            _attachedService = next;
+            _attachedHostId = hostId;
+            try
+            {
+                next.Attach(this, hostId);
+            }
+            catch
+            {
+                _attachedService = null;
+                _attachedHostId = null;
+                throw;
+            }
         }
     }
 
@@ -832,6 +939,17 @@ public class Drawer : ContentControl, IDrawerHost
         if (_hostOptions is not { } options)
         {
             return;
+        }
+
+        _hostOptions = null;
+        ApplyHostOptions(options, includeContent: true);
+    }
+
+    private void ApplyHostOptions(HostOptions options, bool includeContent)
+    {
+        if (includeContent)
+        {
+            DrawerContent = options.DrawerContent;
         }
 
         Placement = options.Placement;
@@ -843,7 +961,6 @@ public class Drawer : ContentControl, IDrawerHost
         IsAnimationEnabled = options.IsAnimationEnabled;
         PaneAnimationDuration = options.PaneAnimationDuration;
         OverlayAnimationDuration = options.OverlayAnimationDuration;
-        _hostOptions = null;
     }
 
     private sealed class CloseDrawerCommand(Drawer owner) : ICommand
@@ -858,6 +975,7 @@ public class Drawer : ContentControl, IDrawerHost
     }
 
     private sealed record HostOptions(
+        object? DrawerContent,
         DrawerPlacement Placement,
         DrawerDisplayMode DisplayMode,
         double Size,

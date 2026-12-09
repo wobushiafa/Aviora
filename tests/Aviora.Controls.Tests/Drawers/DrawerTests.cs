@@ -834,6 +834,190 @@ public class DrawerTests
         Assert.Equal(["Opening", "Opened"], events);
     }
 
+    [AvaloniaFact]
+    public void Overlay_blocks_hit_testing_when_light_dismiss_is_disabled_and_ignores_right_click()
+    {
+        var drawer = new Drawer
+        {
+            IsOpen = true,
+            DrawerSize = 120,
+            IsAnimationEnabled = false,
+            IsLightDismissEnabled = false,
+            DrawerContent = "pane",
+            Content = "primary",
+        };
+        var window = new Window
+        {
+            Width = 500,
+            Height = 400,
+            Content = drawer,
+        };
+
+        try
+        {
+            window.Show();
+            var overlay = drawer.GetVisualDescendants()
+                .OfType<Border>()
+                .Single(control => control.Name == "PART_Overlay");
+
+            Assert.True(overlay.IsHitTestVisible);
+
+            drawer.IsLightDismissEnabled = true;
+            window.MouseDown(new Point(40, 200), MouseButton.Right, RawInputModifiers.None);
+            window.MouseUp(new Point(40, 200), MouseButton.Right, RawInputModifiers.None);
+
+            Assert.True(drawer.IsOpen);
+
+            window.MouseDown(new Point(40, 200), MouseButton.Left, RawInputModifiers.None);
+            window.MouseUp(new Point(40, 200), MouseButton.Left, RawInputModifiers.None);
+
+            Assert.False(drawer.IsOpen);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public void Vertical_and_horizontal_placements_only_constrain_the_active_axis()
+    {
+        var drawer = new Drawer
+        {
+            IsOpen = true,
+            Placement = DrawerPlacement.Bottom,
+            DrawerSize = 120,
+            MinDrawerSize = 100,
+            MaxDrawerSize = 150,
+            IsAnimationEnabled = false,
+            DrawerContent = "pane",
+            Content = "primary",
+        };
+        var window = new Window
+        {
+            Width = 500,
+            Height = 400,
+            Content = drawer,
+        };
+
+        try
+        {
+            window.Show();
+            var pane = drawer.GetVisualDescendants()
+                .OfType<Border>()
+                .Single(control => control.Name == "PART_PaneSurface");
+
+            Assert.Equal(500, pane.Bounds.Width);
+            Assert.Equal(120, pane.Bounds.Height);
+
+            drawer.Placement = DrawerPlacement.Left;
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+
+            Assert.Equal(120, pane.Bounds.Width);
+            Assert.Equal(400, pane.Bounds.Height);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Closing_service_drawer_clears_service_content_and_preserves_declarative_content()
+    {
+        var service = new DrawerService();
+        var drawer = new Drawer
+        {
+            Service = service,
+            IsAnimationEnabled = false,
+        };
+        var window = new Window { Content = drawer };
+
+        try
+        {
+            window.Show();
+            Task<DrawerResult> presentation = service.ShowAsync(new DrawerRequest("service-vm"));
+            await FlushDispatcherAsync();
+
+            Assert.Equal("service-vm", drawer.DrawerContent);
+            Assert.True(drawer.TryClose());
+            await presentation;
+
+            Assert.Null(drawer.DrawerContent);
+
+            drawer.DrawerContent = "declarative-content";
+            drawer.IsOpen = true;
+            Assert.True(drawer.TryClose());
+            Assert.Equal("declarative-content", drawer.DrawerContent);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Detaching_drawer_completes_active_and_queued_requests_with_HostDetached()
+    {
+        var service = new DrawerService();
+        var drawer = new Drawer { Service = service, IsAnimationEnabled = false };
+        var window = new Window { Content = drawer };
+
+        try
+        {
+            window.Show();
+            Task<DrawerResult> first = service.ShowAsync(new DrawerRequest("first"));
+            Task<DrawerResult> second = service.ShowAsync(new DrawerRequest("second"));
+            await FlushDispatcherAsync();
+
+            Assert.Equal("first", drawer.DrawerContent);
+            window.Close();
+
+            Assert.Equal(DrawerCloseReason.HostDetached, (await first).Reason);
+            Assert.Equal(DrawerCloseReason.HostDetached, (await second).Reason);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Content_factory_invoked_from_background_thread_runs_on_ui_thread()
+    {
+        var service = new DrawerService();
+        var drawer = new Drawer { Service = service, IsAnimationEnabled = false };
+        var window = new Window { Content = drawer };
+        var ranOnUiThread = false;
+
+        try
+        {
+            window.Show();
+            await FlushDispatcherAsync();
+
+            Task<DrawerResult>? result = null;
+            await Task.Run(() =>
+            {
+                result = service.ShowAsync(DrawerRequest.Create(_ =>
+                {
+                    ranOnUiThread = Dispatcher.UIThread.CheckAccess();
+                    return "bg-drawer";
+                }));
+            });
+            await FlushDispatcherAsync();
+
+            Assert.True(ranOnUiThread);
+            Assert.Equal("bg-drawer", drawer.DrawerContent);
+            Assert.True(drawer.TryClose());
+            await result!;
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
     private sealed class RecordingDrawerHostService : IDrawerHostService
     {
         public IDrawerHost? AttachedHost { get; private set; }

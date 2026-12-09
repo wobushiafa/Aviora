@@ -319,7 +319,7 @@ public class ToastHost : ContentControl, IToastHost
 
         ToastPresentation waiting = _waiting[waitingIndex];
         _waiting.RemoveAt(waitingIndex);
-        _attachedService?.Complete(this, HostId, waiting.Id, reason);
+        _attachedService?.Complete(this, _attachedHostId ?? HostId, waiting.Id, reason);
         ToastClosed?.Invoke(this, new ToastClosedEventArgs(waiting.Id, waiting.Request, reason));
         return true;
     }
@@ -355,13 +355,16 @@ public class ToastHost : ContentControl, IToastHost
     /// <inheritdoc />
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
-        if (_attachedService is not null && _attachedHostId is not null)
-        {
-            _attachedService.Detach(this, _attachedHostId);
-        }
-
+        IToastHostService? attachedService = _attachedService;
+        string? attachedHostId = _attachedHostId;
         _attachedService = null;
         _attachedHostId = null;
+
+        if (attachedService is not null && attachedHostId is not null)
+        {
+            attachedService.Detach(this, attachedHostId);
+        }
+
         ResetPresentations();
         base.OnDetachedFromVisualTree(e);
     }
@@ -477,16 +480,27 @@ public class ToastHost : ContentControl, IToastHost
         }
         else
         {
-            DispatcherTimer.RunOnce(
-                () => StartLifetime(entry),
+            entry.DisposePendingTimer();
+            IDisposable? timerHandle = null;
+            timerHandle = DispatcherTimer.RunOnce(
+                () =>
+                {
+                    if (ReferenceEquals(entry.PendingTimer, timerHandle))
+                    {
+                        entry.PendingTimer = null;
+                    }
+
+                    StartLifetime(entry);
+                },
                 entryDuration,
                 DispatcherPriority.Normal);
+            entry.PendingTimer = timerHandle;
         }
     }
 
     private void RequestDismiss(Guid id, ToastDismissReason reason)
     {
-        if (_attachedService is null || !_attachedService.RequestDismiss(this, HostId, id, reason))
+        if (_attachedService is null || !_attachedService.RequestDismiss(this, _attachedHostId ?? HostId, id, reason))
         {
             Dismiss(id, reason);
         }
@@ -497,6 +511,7 @@ public class ToastHost : ContentControl, IToastHost
         bool wasEntryPending = entry.IsEntryPending;
         entry.IsEntryPending = false;
         entry.IsClosing = true;
+        entry.DisposePendingTimer();
         StopLifetime(entry, preserveRemaining: false);
         TimeSpan duration = wasEntryPending ? TimeSpan.Zero : GetExitAnimationDuration();
         ConfigureTransitions(entry, ExitAnimationEasing, duration);
@@ -508,10 +523,20 @@ public class ToastHost : ContentControl, IToastHost
         }
         else
         {
-            DispatcherTimer.RunOnce(
-                () => FinishDismiss(entry, reason),
+            IDisposable? timerHandle = null;
+            timerHandle = DispatcherTimer.RunOnce(
+                () =>
+                {
+                    if (ReferenceEquals(entry.PendingTimer, timerHandle))
+                    {
+                        entry.PendingTimer = null;
+                    }
+
+                    FinishDismiss(entry, reason);
+                },
                 duration,
                 DispatcherPriority.Normal);
+            entry.PendingTimer = timerHandle;
         }
     }
 
@@ -526,7 +551,7 @@ public class ToastHost : ContentControl, IToastHost
         DetachControl(entry);
         AnimateReflow(previousPositions);
         ActiveCount = _activeEntries.Count;
-        _attachedService?.Complete(this, HostId, entry.Presentation.Id, reason);
+        _attachedService?.Complete(this, _attachedHostId ?? HostId, entry.Presentation.Id, reason);
         ToastClosed?.Invoke(
             this,
             new ToastClosedEventArgs(entry.Presentation.Id, entry.Presentation.Request, reason));
@@ -535,7 +560,11 @@ public class ToastHost : ContentControl, IToastHost
 
     private void StartLifetime(ToastEntry entry)
     {
-        if (entry.IsClosing || !_activeEntries.Contains(entry) || entry.Remaining == Timeout.InfiniteTimeSpan)
+        if (entry.IsClosing ||
+            !_activeEntries.Contains(entry) ||
+            entry.Remaining == Timeout.InfiniteTimeSpan ||
+            entry.Timer is not null ||
+            (PauseOnPointerOver && entry.Control.IsPointerOver))
         {
             return;
         }
@@ -575,6 +604,12 @@ public class ToastHost : ContentControl, IToastHost
 
     private void OnLifetimeElapsed(object? sender, EventArgs e)
     {
+        if (sender is DispatcherTimer senderTimer)
+        {
+            senderTimer.Stop();
+            senderTimer.Tick -= OnLifetimeElapsed;
+        }
+
         ToastEntry? entry = _activeEntries.FirstOrDefault(candidate => ReferenceEquals(candidate.Timer, sender));
         if (entry is null)
         {
@@ -815,30 +850,70 @@ public class ToastHost : ContentControl, IToastHost
 
         if (_attachedService is not null && _attachedHostId is not null)
         {
-            _attachedService.Detach(this, _attachedHostId);
+            IToastHostService previousService = _attachedService;
+            string previousHostId = _attachedHostId;
+            _attachedService = null;
+            _attachedHostId = null;
+            previousService.Detach(this, previousHostId);
             ResetPresentations();
         }
 
-        _attachedService = next;
-        _attachedHostId = next is null ? null : hostId;
-        next?.Attach(this, hostId);
+        if (next is not null)
+        {
+            _attachedService = next;
+            _attachedHostId = hostId;
+            try
+            {
+                next.Attach(this, hostId);
+            }
+            catch
+            {
+                _attachedService = null;
+                _attachedHostId = null;
+                throw;
+            }
+        }
     }
 
     private void ResetPresentations()
     {
-        foreach (ToastEntry entry in _activeEntries.ToArray())
+        ToastEntry[] activeEntries = _activeEntries.ToArray();
+        ToastPresentation[] waiting = _waiting.ToArray();
+        _activeEntries.Clear();
+        _waiting.Clear();
+
+        foreach (ToastEntry entry in activeEntries)
         {
             DetachControl(entry);
         }
 
-        _activeEntries.Clear();
-        _waiting.Clear();
         ActiveCount = 0;
         ClearPanelChildren();
+
+        foreach (ToastEntry entry in activeEntries)
+        {
+            ToastClosed?.Invoke(
+                this,
+                new ToastClosedEventArgs(
+                    entry.Presentation.Id,
+                    entry.Presentation.Request,
+                    ToastDismissReason.HostDetached));
+        }
+
+        foreach (ToastPresentation presentation in waiting)
+        {
+            ToastClosed?.Invoke(
+                this,
+                new ToastClosedEventArgs(
+                    presentation.Id,
+                    presentation.Request,
+                    ToastDismissReason.HostDetached));
+        }
     }
 
     private void DetachControl(ToastEntry entry)
     {
+        entry.DisposePendingTimer();
         StopLifetime(entry, preserveRemaining: false);
         entry.Control.DismissRequested -= OnToastDismissRequested;
         entry.Control.PointerEntered -= OnToastPointerEntered;
@@ -889,6 +964,8 @@ public class ToastHost : ContentControl, IToastHost
 
         public DispatcherTimer? Timer { get; set; }
 
+        public IDisposable? PendingTimer { get; set; }
+
         public long StartedTimestamp { get; set; }
 
         public bool IsClosing { get; set; }
@@ -896,6 +973,12 @@ public class ToastHost : ContentControl, IToastHost
         public bool IsEntryPending { get; set; }
 
         public int ReflowVersion { get; set; }
+
+        public void DisposePendingTimer()
+        {
+            PendingTimer?.Dispose();
+            PendingTimer = null;
+        }
     }
 
     private sealed class ToastActionCommand(ICommand inner, object? parameter, Action executed) : ICommand

@@ -53,6 +53,16 @@ internal abstract class CartesianChartRenderer<TChart>
     public int GetCategoryCount(TChart chart, IReadOnlyList<IChartDataPoint> items) =>
         EnsureState(chart, items).CategoryCount;
 
+    internal ChartAxisScale GetScale(TChart chart, IReadOnlyList<IChartDataPoint> items) =>
+        EnsureState(chart, items).Scale;
+
+    internal Point? GetCrosshairSnapPoint(
+        TChart chart,
+        IReadOnlyList<IChartDataPoint> items,
+        IReadOnlyList<double> animatedValues,
+        int hoveredItemIndex) =>
+        ResolveCrosshairPoint(chart, EnsureState(chart, items), animatedValues, hoveredItemIndex);
+
     public IReadOnlyList<Rect> GetLegendItemBounds(TChart chart, IReadOnlyList<IChartDataPoint> items) =>
         EnsureState(chart, items).LegendItems.Select(item => item.Bounds).ToArray();
 
@@ -207,6 +217,16 @@ internal abstract class CartesianChartRenderer<TChart>
     protected virtual IEnumerable<double> GetScaleValues(TChart chart, IReadOnlyList<IChartDataPoint> items) =>
         items.Select(item => item.Value);
 
+    protected virtual ChartAxisScale ResolveAxisScale(TChart chart, IReadOnlyList<IChartDataPoint> items) =>
+        ChartAxisCalculator.Calculate(
+            GetScaleValues(chart, items),
+            chart.AutoRange,
+            chart.MinValue,
+            chart.MaxValue,
+            chart.GridLineCount,
+            chart.AutoRangePaddingRatio,
+            chart.AutoRangeIncludeZero);
+
     protected virtual IReadOnlyList<string> GetDefaultXAxisLabels(IReadOnlyList<IChartDataPoint> items) =>
         items.Select(item => item.Label ?? string.Empty).ToList();
 
@@ -226,7 +246,7 @@ internal abstract class CartesianChartRenderer<TChart>
             return _state;
         }
 
-        IReadOnlyList<ChartThreshold> thresholds = chart.Thresholds?.ToList() ?? [];
+        IReadOnlyList<ChartThreshold> thresholds = chart.Thresholds?.Where(item => item != null).ToList() ?? [];
         IReadOnlyList<ChartDataPipeline.ChartSeriesMeta> seriesMeta = chart.GetSeriesMetadata();
         int categoryCount = ResolveCategoryCount(chart, items);
 
@@ -240,14 +260,7 @@ internal abstract class CartesianChartRenderer<TChart>
             legendTopHeight,
             legendBottomHeight);
 
-        ChartAxisScale scale = ChartAxisCalculator.Calculate(
-            GetScaleValues(chart, items),
-            chart.AutoRange,
-            chart.MinValue,
-            chart.MaxValue,
-            chart.GridLineCount,
-            chart.AutoRangePaddingRatio,
-            chart.AutoRangeIncludeZero);
+        ChartAxisScale scale = ResolveAxisScale(chart, items);
 
         List<string> yLabels = ChartDataPipeline.ResolveLabels(chart.YAxisLabelsSource, chart.YAxisLabels);
         if (yLabels.Count == 0)
@@ -383,7 +396,7 @@ internal abstract class CartesianChartRenderer<TChart>
         if (chart.ShowYAxis && chart.ShowThresholds && chart.ShowThresholdLabels)
         {
             requiredYAxisWidth = thresholds
-                .Where(item => !string.IsNullOrWhiteSpace(item.Label))
+                .Where(item => item != null && !string.IsNullOrWhiteSpace(item.Label))
                 .Select(item => FormatText(
                     chart,
                     item.Label!,
@@ -400,7 +413,7 @@ internal abstract class CartesianChartRenderer<TChart>
             if (chart.ShowThresholds && chart.ShowThresholdLabels)
             {
                 double thresholdLabelHeight = thresholds
-                    .Where(item => !string.IsNullOrWhiteSpace(item.Label))
+                    .Where(item => item != null && !string.IsNullOrWhiteSpace(item.Label))
                     .Select(item => FormatText(
                         chart,
                         item.Label!,
@@ -493,9 +506,9 @@ internal abstract class CartesianChartRenderer<TChart>
 
         using (context.PushClip(state.Layout.Plot))
         {
-            foreach (ChartThreshold threshold in state.Thresholds)
+            foreach (ChartThreshold? threshold in state.Thresholds)
             {
-                if (threshold.BandBrush == null || !double.IsFinite(threshold.Value))
+                if (threshold == null || threshold.BandBrush == null || !double.IsFinite(threshold.Value))
                 {
                     continue;
                 }
@@ -603,8 +616,9 @@ internal abstract class CartesianChartRenderer<TChart>
 
         for (int index = 0; index < state.Thresholds.Count; index++)
         {
-            ChartThreshold threshold = state.Thresholds[index];
-            if (!double.IsFinite(threshold.Value) ||
+            ChartThreshold? threshold = state.Thresholds[index];
+            if (threshold == null ||
+                !double.IsFinite(threshold.Value) ||
                 threshold.Value < state.Scale.Minimum ||
                 threshold.Value > state.Scale.Maximum)
             {
@@ -705,9 +719,10 @@ internal abstract class CartesianChartRenderer<TChart>
             return false;
         }
 
-        foreach (ChartThreshold threshold in state.Thresholds)
+        foreach (ChartThreshold? threshold in state.Thresholds)
         {
-            if (string.IsNullOrWhiteSpace(threshold.Label) ||
+            if (threshold == null ||
+                string.IsNullOrWhiteSpace(threshold.Label) ||
                 !double.IsFinite(threshold.Value) ||
                 threshold.Value < state.Scale.Minimum ||
                 threshold.Value > state.Scale.Maximum)

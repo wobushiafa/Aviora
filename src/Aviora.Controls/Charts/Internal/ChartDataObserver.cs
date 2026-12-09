@@ -7,7 +7,12 @@ namespace Aviora.Controls;
 
 internal sealed class ChartDataObserver : IDisposable
 {
-    private readonly Action<object?, bool> _collectionChanged;
+    internal readonly record struct CollectionChangeInfo(
+        bool IsIncremental,
+        object?[]? OldItems,
+        object?[]? NewItems);
+
+    private readonly Action<object?, CollectionChangeInfo> _collectionChanged;
     private readonly Action _itemChanged;
     private readonly Action<AvaloniaObject, AvaloniaProperty>? _seriesPropertyChanged;
     private readonly List<INotifyCollectionChanged> _collections = [];
@@ -20,7 +25,7 @@ internal sealed class ChartDataObserver : IDisposable
     }
 
     public ChartDataObserver(
-        Action<object?, bool> collectionChanged,
+        Action<object?, CollectionChangeInfo> collectionChanged,
         Action itemChanged,
         Action<AvaloniaObject, AvaloniaProperty>? seriesPropertyChanged)
     {
@@ -28,6 +33,18 @@ internal sealed class ChartDataObserver : IDisposable
         _itemChanged = itemChanged;
         _seriesPropertyChanged = seriesPropertyChanged;
     }
+
+    internal int ObservedCollectionCount => _collections.Count;
+
+    internal int ObservedItemCount => _itemRefCounts.Count;
+
+    internal int ObservedAvaloniaObjectCount => _avaloniaObjects.Count;
+
+    public bool IsObservingCollection(object? sender) =>
+        sender is INotifyCollectionChanged notify && _collections.Contains(notify);
+
+    public bool IsObservingAvaloniaObject(AvaloniaObject item) =>
+        _avaloniaObjects.Contains(item);
 
     public void ObserveCollections(params object?[] sources)
     {
@@ -71,6 +88,12 @@ internal sealed class ChartDataObserver : IDisposable
         }
     }
 
+    public void ApplyIncrementalItems(object?[]? oldItems, object?[]? newItems)
+    {
+        UpdateIncrementalItems(oldItems, add: false);
+        UpdateIncrementalItems(newItems, add: true);
+    }
+
     public void Dispose()
     {
         ClearCollections();
@@ -80,27 +103,39 @@ internal sealed class ChartDataObserver : IDisposable
 
     private void OnCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
-        bool incremental = false;
-        if (e.Action is NotifyCollectionChangedAction.Add or
+        bool incremental = e.Action is NotifyCollectionChangedAction.Add or
             NotifyCollectionChangedAction.Remove or
-            NotifyCollectionChangedAction.Replace)
-        {
-            incremental = true;
-            UpdateIncrementalItems(e.OldItems, add: false);
-            UpdateIncrementalItems(e.NewItems, add: true);
-        }
+            NotifyCollectionChangedAction.Replace;
+        object?[]? oldItems = incremental ? SnapshotItems(e.OldItems) : null;
+        object?[]? newItems = incremental ? SnapshotItems(e.NewItems) : null;
 
-        _collectionChanged(sender, incremental);
+        _collectionChanged(sender, new CollectionChangeInfo(incremental, oldItems, newItems));
     }
 
-    private void UpdateIncrementalItems(IList? list, bool add)
+    private static object?[]? SnapshotItems(IList? list)
     {
-        if (list == null)
+        if (list == null || list.Count == 0)
+        {
+            return null;
+        }
+
+        var snapshot = new object?[list.Count];
+        for (int index = 0; index < list.Count; index++)
+        {
+            snapshot[index] = list[index];
+        }
+
+        return snapshot;
+    }
+
+    private void UpdateIncrementalItems(object?[]? items, bool add)
+    {
+        if (items == null)
         {
             return;
         }
 
-        foreach (object? raw in list)
+        foreach (object? raw in items)
         {
             if (UnwrapSource(raw) is not INotifyPropertyChanged npc)
             {

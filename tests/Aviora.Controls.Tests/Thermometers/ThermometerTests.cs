@@ -229,6 +229,33 @@ public class ThermometerTests
         Assert.True(visiblePixels > 1_000, $"Expected a rendered thermometer, but found {visiblePixels} visible pixels.");
     }
 
+    [Fact]
+    public void Thermometer_rejects_invalid_tick_label_metrics()
+    {
+        var thermometer = new Thermometer();
+        Assert.Throws<ArgumentException>(() => thermometer.TickLabelFontSize = double.NaN);
+        Assert.Throws<ArgumentException>(() => thermometer.TickLabelFontSize = 0);
+        Assert.Throws<ArgumentException>(() => thermometer.TickLabelSpacing = double.NaN);
+        Assert.Throws<ArgumentException>(() => thermometer.TickLabelSpacing = -1);
+    }
+
+    [AvaloniaFact]
+    public void Tick_labels_expand_width_even_when_ticks_are_hidden()
+    {
+        var withoutLabels = new Thermometer { ShowTicks = false, ShowTickLabels = false };
+        var withLabels = new Thermometer
+        {
+            ShowTicks = false,
+            ShowTickLabels = true,
+            TickLabelFormatter = value => $"{value:0} C",
+        };
+
+        withoutLabels.Measure(Size.Infinity);
+        withLabels.Measure(Size.Infinity);
+
+        Assert.True(withLabels.DesiredSize.Width > withoutLabels.DesiredSize.Width);
+    }
+
     private static Color RenderLiquidTopColor(
         IBrush brush,
         LiquidBrushMappingMode mappingMode,

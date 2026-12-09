@@ -45,8 +45,13 @@ internal sealed class ColumnChartRenderer : CartesianChartRenderer<ColumnChart>
 
         if (!hasSeries)
         {
-            foreach (ColumnChartSeries series in chart.Series)
+            foreach (ColumnChartSeries? series in chart.Series)
             {
+                if (series == null)
+                {
+                    continue;
+                }
+
                 hasSeries = true;
                 if (series.ItemsSource is ICollection itemsCol)
                 {
@@ -76,6 +81,25 @@ internal sealed class ColumnChartRenderer : CartesianChartRenderer<ColumnChart>
         return labels.Count > 0 ? labels.Values.ToList() : base.GetDefaultXAxisLabels(items);
     }
 
+    protected override ChartAxisScale ResolveAxisScale(ColumnChart chart, IReadOnlyList<IChartDataPoint> items)
+    {
+        bool hasSeries = items.Any(item => item is ChartDataPipeline.SeriesDataPoint);
+        if (hasSeries && chart.AutoRange && chart.SeriesLayoutMode == ColumnSeriesLayoutMode.Stacked100)
+        {
+            (double min, double max) = ResolveStacked100Bounds(items);
+            return ChartAxisCalculator.Calculate(
+                [min, max],
+                autoRange: false,
+                min,
+                max,
+                chart.GridLineCount,
+                paddingRatio: 0,
+                includeZero: true);
+        }
+
+        return base.ResolveAxisScale(chart, items);
+    }
+
     protected override IEnumerable<double> GetScaleValues(ColumnChart chart, IReadOnlyList<IChartDataPoint> items)
     {
         bool hasSeries = items.Any(item => item is ChartDataPipeline.SeriesDataPoint);
@@ -86,8 +110,8 @@ internal sealed class ColumnChartRenderer : CartesianChartRenderer<ColumnChart>
 
         if (chart.SeriesLayoutMode == ColumnSeriesLayoutMode.Stacked100)
         {
-            bool hasNegative = items.Any(item => double.IsFinite(item.Value) && item.Value < 0);
-            return hasNegative ? [-100.0, 100.0] : [0.0, 100.0];
+            (double min, double max) = ResolveStacked100Bounds(items);
+            return [min, max];
         }
 
         var posSums = new Dictionary<int, double>();
@@ -172,7 +196,14 @@ internal sealed class ColumnChartRenderer : CartesianChartRenderer<ColumnChart>
             return bestItemIndex;
         }
 
-        // Stacked / Stacked100: hit test Y interval in stack.
+        // Stacked / Stacked100: hit test bar rectangle X and Y interval in stack.
+        double stackWidth = ClampBarWidth(state.Layout.BarWidth, chart.MinBarWidth, chart.MaxBarWidth);
+        double barLeft = GetSlotBarLeft(state.Layout, categoryIndex, stackWidth);
+        if (point.X < barLeft || point.X > barLeft + stackWidth)
+        {
+            return -1;
+        }
+
         double posAccum = 0;
         double negAccum = 0;
         double categoryAbsTotal = 0;
@@ -189,10 +220,14 @@ internal sealed class ColumnChartRenderer : CartesianChartRenderer<ColumnChart>
 
         foreach (var entry in categoryItems)
         {
-            double rawVal = double.IsFinite(entry.Item.Value) ? entry.Item.Value : 0;
+            if (!double.IsFinite(entry.Item.Value))
+            {
+                continue;
+            }
+
             double val = chart.SeriesLayoutMode == ColumnSeriesLayoutMode.Stacked100 && categoryAbsTotal > 0
-                ? (rawVal / categoryAbsTotal) * 100.0
-                : rawVal;
+                ? (entry.Item.Value / categoryAbsTotal) * 100.0
+                : entry.Item.Value;
             double start = val >= 0 ? posAccum : negAccum;
             double end = start + val;
             if (val >= 0)
@@ -208,13 +243,147 @@ internal sealed class ColumnChartRenderer : CartesianChartRenderer<ColumnChart>
             double y2 = MapY(Math.Clamp(end, state.Scale.Minimum, state.Scale.Maximum), state);
             double top = Math.Min(y1, y2);
             double bottom = Math.Max(y1, y2);
-            if (point.Y >= top && point.Y <= bottom)
+            if (bottom > top && point.Y >= top && point.Y <= bottom)
             {
                 return entry.ItemIndex;
             }
         }
 
-        return categoryItems[0].ItemIndex;
+        return -1;
+    }
+
+    protected override Point? ResolveCrosshairPoint(
+        ColumnChart chart,
+        ChartRenderState state,
+        IReadOnlyList<double> animatedValues,
+        int hoveredItemIndex)
+    {
+        if (hoveredItemIndex < 0 || hoveredItemIndex >= state.Items.Count)
+        {
+            return null;
+        }
+
+        if (state.Items[hoveredItemIndex] is not ChartDataPipeline.SeriesDataPoint seriesPoint)
+        {
+            return base.ResolveCrosshairPoint(chart, state, animatedValues, hoveredItemIndex);
+        }
+
+        int categoryIndex = seriesPoint.PointIndex;
+        if (categoryIndex < state.Layout.ViewportStartIndex ||
+            categoryIndex >= state.Layout.ViewportStartIndex + state.Layout.ViewportCount)
+        {
+            return null;
+        }
+
+        if (!double.IsFinite(seriesPoint.Value))
+        {
+            return null;
+        }
+
+        if (chart.SeriesLayoutMode == ColumnSeriesLayoutMode.Grouped)
+        {
+            double val = hoveredItemIndex < animatedValues.Count && double.IsFinite(animatedValues[hoveredItemIndex])
+                ? animatedValues[hoveredItemIndex]
+                : seriesPoint.Value;
+            if (!double.IsFinite(val))
+            {
+                return null;
+            }
+
+            List<int> visibleSeries = GetVisibleSeriesOrder(state.Items);
+            int ordinal = visibleSeries.IndexOf(seriesPoint.SeriesIndex);
+            if (ordinal < 0)
+            {
+                return null;
+            }
+
+            (double subWidth, double gap, double groupOffset) =
+                ComputeGroupedGeometry(chart, state.Layout, visibleSeries.Count);
+            double slotLeft = state.Layout.Plot.Left +
+                              ((categoryIndex - state.Layout.ViewportStartIndex) * state.Layout.SlotWidth);
+            double x = slotLeft + groupOffset + (ordinal * (subWidth + gap)) + (subWidth / 2.0);
+            double y = MapY(Math.Clamp(val, state.Scale.Minimum, state.Scale.Maximum), state);
+            return new Point(x, y);
+        }
+
+        bool is100 = chart.SeriesLayoutMode == ColumnSeriesLayoutMode.Stacked100;
+        double absTotal = 0;
+        if (is100)
+        {
+            for (int index = 0; index < state.Items.Count; index++)
+            {
+                if (state.Items[index] is ChartDataPipeline.SeriesDataPoint s &&
+                    s.PointIndex == categoryIndex &&
+                    double.IsFinite(s.Value))
+                {
+                    absTotal += Math.Abs(s.Value);
+                }
+            }
+        }
+
+        double posAccum = 0;
+        double negAccum = 0;
+        for (int index = 0; index <= hoveredItemIndex; index++)
+        {
+            if (state.Items[index] is not ChartDataPipeline.SeriesDataPoint s ||
+                s.PointIndex != categoryIndex ||
+                !double.IsFinite(s.Value))
+            {
+                continue;
+            }
+
+            double rawVal = index < animatedValues.Count && double.IsFinite(animatedValues[index])
+                ? animatedValues[index]
+                : s.Value;
+            double scaled = is100 && absTotal > 0
+                ? (rawVal / absTotal) * 100.0
+                : rawVal;
+            double baseVal = scaled >= 0 ? posAccum : negAccum;
+            double topVal = baseVal + scaled;
+            if (scaled >= 0)
+            {
+                posAccum = topVal;
+            }
+            else
+            {
+                negAccum = topVal;
+            }
+
+            if (index == hoveredItemIndex)
+            {
+                double x = GetItemCenterX(state.Layout, categoryIndex);
+                double y = MapY(Math.Clamp(topVal, state.Scale.Minimum, state.Scale.Maximum), state);
+                return new Point(x, y);
+            }
+        }
+
+        return null;
+    }
+
+    private static (double Min, double Max) ResolveStacked100Bounds(IReadOnlyList<IChartDataPoint> items)
+    {
+        bool hasPositive = false;
+        bool hasNegative = false;
+        foreach (IChartDataPoint item in items)
+        {
+            if (!double.IsFinite(item.Value))
+            {
+                continue;
+            }
+
+            if (item.Value > 0)
+            {
+                hasPositive = true;
+            }
+            else if (item.Value < 0)
+            {
+                hasNegative = true;
+            }
+        }
+
+        double min = hasNegative ? -100.0 : 0.0;
+        double max = hasPositive || !hasNegative ? 100.0 : 0.0;
+        return (min, max);
     }
 
     protected override void DrawChartBackground(

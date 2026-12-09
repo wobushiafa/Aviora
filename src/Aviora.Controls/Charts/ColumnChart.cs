@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Media;
+using Aviora.Core.Charts;
 
 namespace Aviora.Controls;
 
@@ -100,6 +101,13 @@ public class ColumnChart : CartesianChart
 
     internal int RenderStateBuildCount => _renderer.StateBuildCount;
 
+    internal ChartAxisScale GetCurrentScale() => _renderer.GetScale(this, ChartItems);
+
+    internal Point? GetCrosshairSnapPoint(int hoveredItemIndex) =>
+        _renderer.GetCrosshairSnapPoint(this, ChartItems, AnimatedValues, hoveredItemIndex);
+
+    internal int HitTestPoint(Point point) => _renderer.HitTest(this, ChartItems, point);
+
     protected override List<IChartDataPoint> BuildChartItems() =>
         Series?.Any() == true ? ChartDataPipeline.BuildColumnSeriesItems(Series) : base.BuildChartItems();
 
@@ -111,8 +119,13 @@ public class ColumnChart : CartesianChart
         }
 
         yield return Series;
-        foreach (ColumnChartSeries series in Series)
+        foreach (ColumnChartSeries? series in Series)
         {
+            if (series == null)
+            {
+                continue;
+            }
+
             yield return series.ItemsSource ?? (object?)series.Values;
         }
     }
@@ -124,10 +137,36 @@ public class ColumnChart : CartesianChart
             yield break;
         }
 
-        foreach (ColumnChartSeries series in Series)
+        foreach (ColumnChartSeries? series in Series)
         {
-            yield return series;
+            if (series != null)
+            {
+                yield return series;
+            }
         }
+    }
+
+    protected override bool IsItemCollection(object? collection)
+    {
+        if (base.IsItemCollection(collection))
+        {
+            return true;
+        }
+
+        if (Series == null || ReferenceEquals(collection, Series))
+        {
+            return false;
+        }
+
+        foreach (ColumnChartSeries? series in Series)
+        {
+            if (series != null && ReferenceEquals(collection, series.ItemsSource))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     internal override IReadOnlyList<ChartDataPipeline.ChartSeriesMeta> GetSeriesMetadata()
@@ -139,8 +178,14 @@ public class ColumnChart : CartesianChart
 
         var result = new List<ChartDataPipeline.ChartSeriesMeta>();
         int index = 0;
-        foreach (ColumnChartSeries series in Series)
+        foreach (ColumnChartSeries? series in Series)
         {
+            if (series == null)
+            {
+                index++;
+                continue;
+            }
+
             result.Add(new ChartDataPipeline.ChartSeriesMeta(
                 index,
                 string.IsNullOrWhiteSpace(series.Title) ? $"Series {index + 1}" : series.Title!,

@@ -42,4 +42,13 @@ public class AngleGaugeTests
 
         Assert.NotNull(bitmap);
     }
+
+    [Fact]
+    public void Gauge_rejects_non_finite_or_non_positive_tick_label_font_size()
+    {
+        var gauge = new AngleGauge();
+        Assert.Throws<ArgumentException>(() => gauge.TickLabelFontSize = double.NaN);
+        Assert.Throws<ArgumentException>(() => gauge.TickLabelFontSize = 0);
+        Assert.Throws<ArgumentException>(() => gauge.TickLabelFontSize = double.PositiveInfinity);
+    }
 }

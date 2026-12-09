@@ -22,6 +22,7 @@ internal sealed class ChartAnimationController
 
     public bool SetTargets(IEnumerable<double> targets, bool animate)
     {
+        int previousCount = _count;
         int newCount = 0;
         if (targets is ICollection<double> collection)
         {
@@ -47,7 +48,20 @@ internal sealed class ChartAnimationController
 
         _count = newCount;
         Array.Copy(_currentValues, _startValues, _count);
-        IsAnimating = animate && _count > 0;
+        bool hasChanges = previousCount != _count;
+        if (!hasChanges)
+        {
+            for (int index = 0; index < _count; index++)
+            {
+                if (!_currentValues[index].Equals(_targetValues[index]))
+                {
+                    hasChanges = true;
+                    break;
+                }
+            }
+        }
+
+        IsAnimating = animate && _count > 0 && hasChanges;
         if (!IsAnimating)
         {
             Complete();

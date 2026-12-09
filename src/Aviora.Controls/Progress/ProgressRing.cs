@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.VisualTree;
 
@@ -21,7 +22,10 @@ public class ProgressRing : RangeBase
 
     /// <summary>Defines the <see cref="StrokeThickness"/> property.</summary>
     public static readonly StyledProperty<double> StrokeThicknessProperty =
-        AvaloniaProperty.Register<ProgressRing, double>(nameof(StrokeThickness), 4, validate: value => value > 0);
+        AvaloniaProperty.Register<ProgressRing, double>(
+            nameof(StrokeThickness),
+            4,
+            validate: value => double.IsFinite(value) && value > 0);
 
     /// <summary>Defines the <see cref="StartAngle"/> property.</summary>
     public static readonly StyledProperty<double> StartAngleProperty =
@@ -42,6 +46,8 @@ public class ProgressRing : RangeBase
             validate: value => value > TimeSpan.Zero);
 
     private bool _animationFrameRequested;
+    private int _animationGeneration;
+    private TopLevel? _topLevel;
     private Pen? _cachedTrackPen;
     private IBrush? _cachedTrackPenBrush;
     private double _cachedTrackPenThickness;
@@ -64,6 +70,9 @@ public class ProgressRing : RangeBase
             AnimationDurationProperty);
         IsIndeterminateProperty.Changed.AddClassHandler<ProgressRing>((progress, _) => progress.OnAnimationStateChanged());
         IsVisibleProperty.Changed.AddClassHandler<ProgressRing>((progress, _) => progress.RequestAnimationFrame());
+        OpacityProperty.Changed.AddClassHandler<ProgressRing>((progress, _) => progress.RequestAnimationFrame());
+        BoundsProperty.Changed.AddClassHandler<ProgressRing>((progress, _) => progress.RequestAnimationFrame());
+        IndicatorBrushProperty.Changed.AddClassHandler<ProgressRing>((progress, _) => progress.RequestAnimationFrame());
         AnimationDurationProperty.Changed.AddClassHandler<ProgressRing>((progress, _) => progress.RequestAnimationFrame());
     }
 
@@ -158,7 +167,7 @@ public class ProgressRing : RangeBase
 
         double range = Maximum - Minimum;
         double progress = range <= 0 ? 0 : Math.Clamp((Value - Minimum) / range, 0, 1);
-        if (progress >= 1)
+        if (progress >= 0.9999)
         {
             context.DrawEllipse(null, GetIndicatorPen(IndicatorBrush, thickness, PenLineCap.Flat), center, radius, radius);
         }
@@ -172,12 +181,17 @@ public class ProgressRing : RangeBase
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
+        _topLevel = TopLevel.GetTopLevel(this);
+        EffectiveViewportChanged += OnEffectiveViewportChanged;
         RequestAnimationFrame();
     }
 
     /// <inheritdoc />
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
+        EffectiveViewportChanged -= OnEffectiveViewportChanged;
+        _topLevel = null;
+        _animationGeneration++;
         _animationFrameRequested = false;
         base.OnDetachedFromVisualTree(e);
     }
@@ -230,22 +244,49 @@ public class ProgressRing : RangeBase
         RequestAnimationFrame();
     }
 
+    private void OnEffectiveViewportChanged(object? sender, EffectiveViewportChangedEventArgs e)
+    {
+        if (CanAnimate())
+        {
+            RequestAnimationFrame();
+        }
+        else
+        {
+            _animationGeneration++;
+            _animationFrameRequested = false;
+        }
+    }
+
+    private bool CanAnimate() =>
+        IsIndeterminate &&
+        IsEffectivelyVisible &&
+        Opacity > 0 &&
+        IndicatorBrush is not null &&
+        Bounds.Width > 0 &&
+        Bounds.Height > 0;
+
     private void RequestAnimationFrame()
     {
-        TopLevel? topLevel = TopLevel.GetTopLevel(this);
-        if (!IsIndeterminate || !IsEffectivelyVisible || _animationFrameRequested || topLevel is null)
+        TopLevel? topLevel = _topLevel ?? TopLevel.GetTopLevel(this);
+        if (!CanAnimate() || _animationFrameRequested || topLevel is null)
         {
             return;
         }
 
+        int generation = _animationGeneration;
         _animationFrameRequested = true;
-        topLevel.RequestAnimationFrame(OnAnimationFrame);
+        topLevel.RequestAnimationFrame(timestamp => OnAnimationFrame(timestamp, generation));
     }
 
-    private void OnAnimationFrame(TimeSpan _)
+    private void OnAnimationFrame(TimeSpan _, int generation)
     {
+        if (generation != _animationGeneration)
+        {
+            return;
+        }
+
         _animationFrameRequested = false;
-        if (!IsIndeterminate || !IsEffectivelyVisible)
+        if (!CanAnimate())
         {
             return;
         }

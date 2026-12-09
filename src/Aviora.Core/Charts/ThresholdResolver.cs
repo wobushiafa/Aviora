@@ -20,9 +20,9 @@ public static class ThresholdResolver
         }
 
         ThresholdRule? match = null;
-        foreach (ThresholdRule candidate in thresholds)
+        foreach (ThresholdRule? candidate in thresholds)
         {
-            if (!IsFinite(candidate.Value))
+            if (candidate is null || !IsFinite(candidate.Value))
             {
                 continue;
             }

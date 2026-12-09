@@ -53,6 +53,10 @@ public sealed class LoadingService : ILoadingHostService
             if (_hosts.TryGetValue(hostId, out HostState? state) && ReferenceEquals(state.Host, host))
             {
                 state.Host = null;
+                if (state.Operations.Count == 0)
+                {
+                    _hosts.Remove(hostId);
+                }
             }
         }
     }
@@ -71,6 +75,10 @@ public sealed class LoadingService : ILoadingHostService
             if (removed)
             {
                 operation.MarkClosed();
+                if (state.Host is null && state.Operations.Count == 0)
+                {
+                    _hosts.Remove(operation.Request.HostId);
+                }
             }
         }
 

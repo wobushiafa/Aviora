@@ -10,6 +10,36 @@ internal static class ChartDataPipeline
     internal sealed class SeriesDataPoint : IChartDataPoint
     {
         private readonly IChartDataPoint _inner;
+        private readonly LineChartSeries? _lineSeries;
+        private readonly ColumnChartSeries? _columnSeries;
+        private readonly IBrush? _lineBrush;
+        private readonly IBrush? _areaFillBrush;
+        private readonly IBrush? _pointBrush;
+        private readonly IBrush? _selectedBrush;
+
+        public SeriesDataPoint(
+            IChartDataPoint inner,
+            int seriesIndex,
+            int pointIndex,
+            LineChartSeries series)
+        {
+            _inner = inner;
+            SeriesIndex = seriesIndex;
+            PointIndex = pointIndex;
+            _lineSeries = series;
+        }
+
+        public SeriesDataPoint(
+            IChartDataPoint inner,
+            int seriesIndex,
+            int pointIndex,
+            ColumnChartSeries series)
+        {
+            _inner = inner;
+            SeriesIndex = seriesIndex;
+            PointIndex = pointIndex;
+            _columnSeries = series;
+        }
 
         public SeriesDataPoint(
             IChartDataPoint inner,
@@ -23,19 +53,25 @@ internal static class ChartDataPipeline
             _inner = inner;
             SeriesIndex = seriesIndex;
             PointIndex = pointIndex;
-            LineBrush = lineBrush;
-            AreaFillBrush = areaFillBrush;
-            PointBrush = pointBrush;
-            SelectedBrush = selectedBrush;
+            _lineBrush = lineBrush;
+            _areaFillBrush = areaFillBrush;
+            _pointBrush = pointBrush;
+            _selectedBrush = selectedBrush;
         }
 
         public int SeriesIndex { get; }
         public int PointIndex { get; }
         public IChartDataPoint Source => _inner;
-        public IBrush? LineBrush { get; }
-        public IBrush? AreaFillBrush { get; }
-        public IBrush? PointBrush { get; }
-        public IBrush? SelectedBrush { get; }
+        public LineChartSeries? LineSeries => _lineSeries;
+        public ColumnChartSeries? ColumnSeries => _columnSeries;
+        public IBrush? LineBrush => _lineSeries != null
+            ? _lineSeries.LineBrush
+            : _columnSeries != null
+                ? _columnSeries.Brush
+                : _lineBrush;
+        public IBrush? AreaFillBrush => _lineSeries != null ? _lineSeries.AreaFillBrush : _areaFillBrush;
+        public IBrush? PointBrush => _lineSeries != null ? _lineSeries.PointBrush : _pointBrush;
+        public IBrush? SelectedBrush => _columnSeries != null ? _columnSeries.SelectedBrush : _selectedBrush;
         public object? Key => _inner.Key;
         public string? Label => _inner.Label;
         public double Value => _inner.Value;
@@ -84,8 +120,14 @@ internal static class ChartDataPipeline
     {
         var result = new List<IChartDataPoint>();
         int seriesIndex = 0;
-        foreach (LineChartSeries definition in series)
+        foreach (LineChartSeries? definition in series)
         {
+            if (definition == null)
+            {
+                seriesIndex++;
+                continue;
+            }
+
             if (definition.IsVisible)
             {
                 int pointIndex = 0;
@@ -95,9 +137,7 @@ internal static class ChartDataPipeline
                         item,
                         seriesIndex,
                         pointIndex,
-                        definition.LineBrush,
-                        definition.AreaFillBrush,
-                        definition.PointBrush));
+                        definition));
                     pointIndex++;
                 }
             }
@@ -112,8 +152,14 @@ internal static class ChartDataPipeline
     {
         var result = new List<IChartDataPoint>();
         int seriesIndex = 0;
-        foreach (ColumnChartSeries definition in series)
+        foreach (ColumnChartSeries? definition in series)
         {
+            if (definition == null)
+            {
+                seriesIndex++;
+                continue;
+            }
+
             if (definition.IsVisible)
             {
                 int pointIndex = 0;
@@ -123,10 +169,7 @@ internal static class ChartDataPipeline
                         item,
                         seriesIndex,
                         pointIndex,
-                        definition.Brush,
-                        null,
-                        null,
-                        definition.SelectedBrush));
+                        definition));
                     pointIndex++;
                 }
             }

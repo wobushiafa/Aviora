@@ -96,13 +96,14 @@ public class HeroTransitionControl : ContentControl
         if (_presenter is not null)
         {
             _presenter.Content = Content;
-            _presenter.Opacity = 1;
+            _presenter.SetCurrentValue(Visual.OpacityProperty, 1.0);
             _presenter.RenderTransform = null;
         }
 
         if (_outgoingImage is not null)
         {
             _outgoingImage.IsVisible = false;
+            _outgoingImage.SetCurrentValue(Visual.OpacityProperty, 0.0);
             _outgoingImage.Source = null;
         }
     }
@@ -155,7 +156,7 @@ public class HeroTransitionControl : ContentControl
         {
             _outgoingBitmap?.Dispose();
             _outgoingBitmap = null;
-            _presenter.Opacity = 1;
+            _presenter.SetCurrentValue(Visual.OpacityProperty, 1.0);
             _presenter.RenderTransform = null;
             return;
         }
@@ -173,13 +174,15 @@ public class HeroTransitionControl : ContentControl
 
         if (outgoingVisual is not null && presenterVisual is not null)
         {
+            _outgoingImage.SetCurrentValue(Visual.OpacityProperty, 1.0);
+            _presenter.SetCurrentValue(Visual.OpacityProperty, 1.0);
             StartCompositionTransition(outgoingVisual, presenterVisual, outgoingSize, newContent is null);
             return;
         }
 
-        _outgoingImage.Opacity = 1;
+        _outgoingImage.SetCurrentValue(Visual.OpacityProperty, 1.0);
         _outgoingImage.RenderTransform = null;
-        _presenter.Opacity = newContent is null ? 1 : 0;
+        _presenter.SetCurrentValue(Visual.OpacityProperty, newContent is null ? 1.0 : 0.0);
         ApplyTransforms(0);
         RequestNextFrame();
     }
@@ -322,8 +325,8 @@ public class HeroTransitionControl : ContentControl
         Easing easing = TransitionEasing ?? new CubicEaseOut();
         double t = Math.Clamp(easing.Ease(rawT), 0.0, 1.0);
 
-        _outgoingImage.Opacity = 1.0 - t;
-        _presenter.Opacity = _presenter.Content is null ? 1.0 : t;
+        _outgoingImage.SetCurrentValue(Visual.OpacityProperty, 1.0 - t);
+        _presenter.SetCurrentValue(Visual.OpacityProperty, _presenter.Content is null ? 1.0 : t);
         ApplyTransforms(t);
 
         if (rawT >= 1.0)
@@ -418,7 +421,7 @@ public class HeroTransitionControl : ContentControl
                 presenterVisual.Translation = new Vector3D(0, 0, 0);
             }
 
-            _presenter.Opacity = 1;
+            _presenter.SetCurrentValue(Visual.OpacityProperty, 1.0);
             _presenter.RenderTransform = null;
         }
 
@@ -436,7 +439,7 @@ public class HeroTransitionControl : ContentControl
             }
 
             _outgoingImage.IsVisible = false;
-            _outgoingImage.Opacity = 0;
+            _outgoingImage.SetCurrentValue(Visual.OpacityProperty, 0.0);
             _outgoingImage.RenderTransform = null;
             _outgoingImage.Source = null;
         }
@@ -447,24 +450,19 @@ public class HeroTransitionControl : ContentControl
 
     private RenderTargetBitmap? CaptureOutgoingSnapshot(Control presenter)
     {
-        Hero? hiddenHero = null;
-        double savedOpacity = 1.0;
+        List<(Hero Hero, double SavedOpacity)>? hiddenHeroes = null;
 
         HeroHost? host = this.FindAncestorOfType<HeroHost>();
         if (host is { IsAnimationEnabled: true })
         {
-            List<Hero> visibleHeroes =
-            [
-                .. presenter.GetVisualDescendants()
-                    .OfType<Hero>()
-                    .Where(h => h.IsHeroEnabled && h.IsEffectivelyVisible && h.Tag is not null),
-            ];
-
-            if (visibleHeroes.Count == 1)
+            foreach (Hero hero in presenter.GetVisualDescendants().OfType<Hero>())
             {
-                hiddenHero = visibleHeroes[0];
-                savedOpacity = hiddenHero.Opacity;
-                hiddenHero.Opacity = 0;
+                if (hero.IsHeroEnabled && hero.IsEffectivelyVisible && hero.Tag is not null)
+                {
+                    hiddenHeroes ??= [];
+                    hiddenHeroes.Add((hero, hero.Opacity));
+                    hero.SetCurrentValue(Visual.OpacityProperty, 0.0);
+                }
             }
         }
 
@@ -474,9 +472,12 @@ public class HeroTransitionControl : ContentControl
         }
         finally
         {
-            if (hiddenHero is not null)
+            if (hiddenHeroes is not null)
             {
-                hiddenHero.Opacity = savedOpacity;
+                foreach ((Hero hero, double savedOpacity) in hiddenHeroes)
+                {
+                    hero.SetCurrentValue(Visual.OpacityProperty, savedOpacity);
+                }
             }
         }
     }

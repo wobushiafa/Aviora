@@ -276,6 +276,97 @@ public class ColumnChartTests
     }
 
     [Fact]
+    public void Text_layout_caps_cache_size_and_evicts_least_recently_used_entries()
+    {
+        var layout = new ChartTextLayout();
+
+        FormattedText cold = layout.Format("cold", 10, Brushes.Gray);
+        FormattedText hot = layout.Format("hot", 10, Brushes.Gray);
+
+        // Keep "hot" recently used while filling capacity.
+        Assert.Same(hot, layout.Format("hot", 10, Brushes.Gray));
+        for (int i = 0; i < ChartTextLayout.MaxCacheEntries - 1; i++)
+        {
+            layout.Format($"tick-{i}", 10, Brushes.Gray);
+        }
+
+        Assert.Equal(ChartTextLayout.MaxCacheEntries, layout.CacheCount);
+        Assert.Same(hot, layout.Format("hot", 10, Brushes.Gray));
+        Assert.NotSame(cold, layout.Format("cold", 10, Brushes.Gray));
+        Assert.Equal(ChartTextLayout.MaxCacheEntries, layout.CacheCount);
+    }
+
+    [AvaloniaFact]
+    public void Update_scheduler_uses_monotonic_throttle_and_supports_reset()
+    {
+        int applyCount = 0;
+        List<IChartDataPoint>? lastItems = null;
+        var scheduler = new ChartUpdateScheduler(items =>
+        {
+            applyCount++;
+            lastItems = items;
+        });
+
+        try
+        {
+            List<IChartDataPoint> first = [new ChartDataPoint { Value = 10 }];
+            List<IChartDataPoint> second = [new ChartDataPoint { Value = 20 }];
+            List<IChartDataPoint> third = [new ChartDataPoint { Value = 30 }];
+
+            scheduler.Schedule(first, TimeSpan.FromSeconds(10));
+            Assert.Equal(1, applyCount);
+            Assert.Same(first, lastItems);
+
+            scheduler.Schedule(second, TimeSpan.FromSeconds(10));
+            Assert.Equal(1, applyCount);
+
+            scheduler.ResetThrottle();
+            scheduler.Schedule(third, TimeSpan.FromSeconds(10));
+            Assert.Equal(2, applyCount);
+            Assert.Same(third, lastItems);
+        }
+        finally
+        {
+            scheduler.Stop();
+        }
+    }
+
+    [Fact]
+    public void SeriesDataPoint_reads_live_series_brushes()
+    {
+        var columnSeries = new ColumnChartSeries
+        {
+            Values = [10, 20],
+            Brush = Brushes.Red,
+            SelectedBrush = Brushes.Green,
+        };
+        List<IChartDataPoint> columnItems = ChartDataPipeline.BuildColumnSeriesItems([columnSeries]);
+        var columnPoint = Assert.IsType<ChartDataPipeline.SeriesDataPoint>(columnItems[0]);
+
+        Assert.Same(Brushes.Red, columnPoint.LineBrush);
+        Assert.Same(Brushes.Green, columnPoint.SelectedBrush);
+
+        columnSeries.Brush = Brushes.Blue;
+        columnSeries.SelectedBrush = Brushes.Yellow;
+
+        Assert.Same(Brushes.Blue, columnPoint.LineBrush);
+        Assert.Same(Brushes.Yellow, columnPoint.SelectedBrush);
+
+        var lineSeries = new LineChartSeries
+        {
+            Values = [10, 20],
+            LineBrush = Brushes.Red,
+            PointBrush = Brushes.Orange,
+        };
+        List<IChartDataPoint> lineItems = ChartDataPipeline.BuildSeriesItems([lineSeries]);
+        var linePoint = Assert.IsType<ChartDataPipeline.SeriesDataPoint>(lineItems[0]);
+
+        Assert.Same(Brushes.Orange, linePoint.PointBrush);
+        lineSeries.PointBrush = Brushes.Purple;
+        Assert.Same(Brushes.Purple, linePoint.PointBrush);
+    }
+
+    [Fact]
     public void Chart_value_formatter_preserves_default_axis_and_tooltip_formatting()
     {
         Assert.Equal("-", ChartValueFormatter.Format(double.NaN));

@@ -22,13 +22,20 @@ public sealed class DrawerService : IDrawerHostService
         }
 
         var operation = new DrawerOperation(this, request, cancellationToken);
-        try
+        if (request.ContentFactory is null)
         {
-            operation.Content = request.ContentFactory?.Invoke(operation) ?? request.Content;
+            operation.SetResolvedContent(request.Content);
         }
-        catch (Exception exception)
+        else if (Dispatcher.UIThread.CheckAccess())
         {
-            return Task.FromException<DrawerResult>(exception);
+            try
+            {
+                operation.SetResolvedContent(request.ContentFactory(operation));
+            }
+            catch (Exception exception)
+            {
+                return Task.FromException<DrawerResult>(exception);
+            }
         }
 
         lock (_syncRoot)
@@ -81,7 +88,7 @@ public sealed class DrawerService : IDrawerHostService
     /// <inheritdoc />
     public void Detach(IDrawerHost host, string hostId)
     {
-        DrawerOperation? active = null;
+        List<DrawerOperation>? detached = null;
         lock (_syncRoot)
         {
             if (!_hosts.TryGetValue(hostId, out var state) || !ReferenceEquals(state.Host, host))
@@ -90,11 +97,28 @@ public sealed class DrawerService : IDrawerHostService
             }
 
             state.Host = null;
-            active = state.Active;
+            detached = [];
+            if (state.Active is not null)
+            {
+                detached.Add(state.Active);
+            }
+
+            while (state.Queue.Count > 0)
+            {
+                detached.Add(state.Queue.Dequeue());
+            }
+
             state.Active = null;
+            if (state.Active is null && state.Queue.Count == 0)
+            {
+                _hosts.Remove(hostId);
+            }
         }
 
-        active?.Complete(new DrawerResult(null, DrawerCloseReason.HostDetached));
+        foreach (DrawerOperation operation in detached)
+        {
+            operation.Complete(new DrawerResult(null, DrawerCloseReason.HostDetached));
+        }
     }
 
     /// <inheritdoc />
@@ -134,6 +158,10 @@ public sealed class DrawerService : IDrawerHostService
             else
             {
                 removed = RemoveFromQueue(state.Queue, operation);
+                if (removed && state.Host is null && state.Active is null && state.Queue.Count == 0)
+                {
+                    _hosts.Remove(operation.Request.HostId);
+                }
             }
         }
 
@@ -143,13 +171,7 @@ public sealed class DrawerService : IDrawerHostService
         }
         else if (host is not null)
         {
-            Dispatcher.UIThread.Post(() =>
-            {
-                if (!host.TryClose(DrawerCloseReason.Canceled))
-                {
-                    Complete(host, operation.Request.HostId, null, DrawerCloseReason.Canceled);
-                }
-            });
+            Dispatcher.UIThread.Post(() => CancelActive(operation, host));
         }
     }
 
@@ -181,7 +203,41 @@ public sealed class DrawerService : IDrawerHostService
             host = state.Host;
         }
 
+        if (!operation.IsContentResolved)
+        {
+            try
+            {
+                operation.EnsureContentResolved();
+            }
+            catch (Exception exception)
+            {
+                FailActiveOperation(operation, host, exception);
+                return;
+            }
+        }
+
         host.Present(operation.Request, operation.Content);
+    }
+
+    private void FailActiveOperation(DrawerOperation operation, IDrawerHost host, Exception exception)
+    {
+        bool cleared = false;
+        lock (_syncRoot)
+        {
+            if (_hosts.TryGetValue(operation.Request.HostId, out var state) &&
+                ReferenceEquals(state.Host, host) &&
+                ReferenceEquals(state.Active, operation))
+            {
+                state.Active = null;
+                cleared = true;
+            }
+        }
+
+        operation.Fail(exception);
+        if (cleared)
+        {
+            ScheduleNext(operation.Request.HostId);
+        }
     }
 
     private bool Close(DrawerOperation operation, DrawerCloseReason reason, object? result)
@@ -202,6 +258,10 @@ public sealed class DrawerService : IDrawerHostService
             else
             {
                 removed = RemoveFromQueue(state.Queue, operation);
+                if (removed && state.Host is null && state.Active is null && state.Queue.Count == 0)
+                {
+                    _hosts.Remove(operation.Request.HostId);
+                }
             }
         }
 
@@ -233,6 +293,45 @@ public sealed class DrawerService : IDrawerHostService
         }
 
         host.TryClose(reason, result);
+    }
+
+    private void CancelActive(DrawerOperation operation, IDrawerHost host)
+    {
+        lock (_syncRoot)
+        {
+            if (!_hosts.TryGetValue(operation.Request.HostId, out var state) ||
+                !ReferenceEquals(state.Active, operation) ||
+                !ReferenceEquals(state.Host, host))
+            {
+                return;
+            }
+        }
+
+        if (!host.TryClose(DrawerCloseReason.Canceled))
+        {
+            CompleteIfActive(operation, host, DrawerCloseReason.Canceled);
+        }
+    }
+
+    private void CompleteIfActive(DrawerOperation operation, IDrawerHost host, DrawerCloseReason reason)
+    {
+        bool completed = false;
+        lock (_syncRoot)
+        {
+            if (_hosts.TryGetValue(operation.Request.HostId, out var state) &&
+                ReferenceEquals(state.Host, host) &&
+                ReferenceEquals(state.Active, operation))
+            {
+                state.Active = null;
+                completed = true;
+            }
+        }
+
+        if (completed)
+        {
+            operation.Complete(new DrawerResult(null, reason));
+            ScheduleNext(operation.Request.HostId);
+        }
     }
 
     private HostState GetOrCreateState(string hostId)
@@ -278,8 +377,10 @@ public sealed class DrawerService : IDrawerHostService
     private sealed class DrawerOperation : IDrawerSession
     {
         private readonly DrawerService _owner;
+        private readonly object _registrationLock = new();
         private CancellationTokenRegistration _registration;
         private int _isCompleted;
+        private bool _isContentResolved;
 
         public DrawerOperation(DrawerService owner, DrawerRequest request, CancellationToken cancellationToken)
         {
@@ -292,7 +393,9 @@ public sealed class DrawerService : IDrawerHostService
 
         public CancellationToken CancellationToken { get; }
 
-        public object? Content { get; set; }
+        public object? Content { get; private set; }
+
+        public bool IsContentResolved => _isContentResolved;
 
         public TaskCompletionSource<DrawerResult> Completion { get; } =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -300,6 +403,23 @@ public sealed class DrawerService : IDrawerHostService
         public bool IsCompleted => Volatile.Read(ref _isCompleted) != 0;
 
         public bool IsClosed => IsCompleted;
+
+        public void SetResolvedContent(object? content)
+        {
+            Content = content;
+            _isContentResolved = true;
+        }
+
+        public void EnsureContentResolved()
+        {
+            if (_isContentResolved)
+            {
+                return;
+            }
+
+            Content = Request.ContentFactory?.Invoke(this) ?? Request.Content;
+            _isContentResolved = true;
+        }
 
         public bool Close(object? result = null) =>
             _owner.Close(this, DrawerCloseReason.Programmatic, result);
@@ -309,9 +429,29 @@ public sealed class DrawerService : IDrawerHostService
 
         public void RegisterCancellation(DrawerService owner)
         {
-            if (CancellationToken.CanBeCanceled)
+            if (!CancellationToken.CanBeCanceled || IsCompleted)
             {
-                _registration = CancellationToken.Register(() => owner.Cancel(this));
+                return;
+            }
+
+            CancellationTokenRegistration registration = CancellationToken.Register(() => owner.Cancel(this));
+            bool shouldDispose;
+            lock (_registrationLock)
+            {
+                if (IsCompleted)
+                {
+                    shouldDispose = true;
+                }
+                else
+                {
+                    _registration = registration;
+                    shouldDispose = false;
+                }
+            }
+
+            if (shouldDispose)
+            {
+                registration.Dispose();
             }
         }
 
@@ -322,8 +462,31 @@ public sealed class DrawerService : IDrawerHostService
                 return;
             }
 
-            _registration.Dispose();
+            DisposeRegistration();
             Completion.TrySetResult(result);
+        }
+
+        public void Fail(Exception exception)
+        {
+            if (Interlocked.Exchange(ref _isCompleted, 1) != 0)
+            {
+                return;
+            }
+
+            DisposeRegistration();
+            Completion.TrySetException(exception);
+        }
+
+        private void DisposeRegistration()
+        {
+            CancellationTokenRegistration registration;
+            lock (_registrationLock)
+            {
+                registration = _registration;
+                _registration = default;
+            }
+
+            registration.Dispose();
         }
     }
 }

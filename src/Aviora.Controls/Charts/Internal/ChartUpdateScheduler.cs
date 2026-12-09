@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Avalonia.Threading;
 
 namespace Aviora.Controls;
@@ -5,21 +6,23 @@ namespace Aviora.Controls;
 internal sealed class ChartUpdateScheduler
 {
     private readonly Action<List<IChartDataPoint>> _apply;
+    private readonly Func<bool>? _canApplyDeferred;
     private DispatcherTimer? _timer;
     private Func<List<IChartDataPoint>>? _pendingBuilder;
     private List<IChartDataPoint>? _pendingItems;
-    private DateTime _lastAppliedTime = DateTime.MinValue;
+    private long _lastAppliedTimestamp;
+    private bool _hasApplied;
 
-    public ChartUpdateScheduler(Action<List<IChartDataPoint>> apply)
+    public ChartUpdateScheduler(Action<List<IChartDataPoint>> apply, Func<bool>? canApplyDeferred = null)
     {
         _apply = apply;
+        _canApplyDeferred = canApplyDeferred;
     }
 
     public void Schedule(List<IChartDataPoint> items, TimeSpan interval)
     {
         interval = interval > TimeSpan.Zero ? interval : TimeSpan.Zero;
-        TimeSpan elapsed = DateTime.UtcNow - _lastAppliedTime;
-        if (elapsed >= interval || items.Count == 0)
+        if (items.Count == 0 || HasElapsed(interval, out TimeSpan remaining))
         {
             Apply(items);
             return;
@@ -27,14 +30,13 @@ internal sealed class ChartUpdateScheduler
 
         _pendingBuilder = null;
         _pendingItems = items;
-        StartOrResetTimer(interval - elapsed);
+        StartOrResetTimer(remaining);
     }
 
     public void Schedule(Func<List<IChartDataPoint>> builder, TimeSpan interval)
     {
         interval = interval > TimeSpan.Zero ? interval : TimeSpan.Zero;
-        TimeSpan elapsed = DateTime.UtcNow - _lastAppliedTime;
-        if (elapsed >= interval)
+        if (HasElapsed(interval, out TimeSpan remaining))
         {
             Apply(builder());
             return;
@@ -42,7 +44,7 @@ internal sealed class ChartUpdateScheduler
 
         _pendingItems = null;
         _pendingBuilder = builder;
-        StartOrResetTimer(interval - elapsed);
+        StartOrResetTimer(remaining);
     }
 
     public void Flush()
@@ -71,6 +73,31 @@ internal sealed class ChartUpdateScheduler
         _pendingItems = null;
     }
 
+    public void ResetThrottle()
+    {
+        Stop();
+        _hasApplied = false;
+    }
+
+    private bool HasElapsed(TimeSpan interval, out TimeSpan remaining)
+    {
+        if (!_hasApplied || interval <= TimeSpan.Zero)
+        {
+            remaining = TimeSpan.Zero;
+            return true;
+        }
+
+        TimeSpan elapsed = Stopwatch.GetElapsedTime(_lastAppliedTimestamp);
+        if (elapsed >= interval)
+        {
+            remaining = TimeSpan.Zero;
+            return true;
+        }
+
+        remaining = interval - elapsed;
+        return false;
+    }
+
     private void StartOrResetTimer(TimeSpan remaining)
     {
         if (_timer == null)
@@ -86,13 +113,31 @@ internal sealed class ChartUpdateScheduler
         _timer.Start();
     }
 
-    private void OnTimerTick(object? sender, EventArgs e) => Flush();
+    private void OnTimerTick(object? sender, EventArgs e)
+    {
+        if (_canApplyDeferred != null && !_canApplyDeferred())
+        {
+            Stop();
+            return;
+        }
+
+        Flush();
+    }
 
     private void Apply(List<IChartDataPoint> items)
     {
         _pendingBuilder = null;
         _pendingItems = null;
-        _lastAppliedTime = DateTime.UtcNow;
+        if (items.Count > 0)
+        {
+            _lastAppliedTimestamp = Stopwatch.GetTimestamp();
+            _hasApplied = true;
+        }
+        else
+        {
+            _hasApplied = false;
+        }
+
         _apply(items);
     }
 }

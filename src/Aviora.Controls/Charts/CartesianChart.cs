@@ -256,6 +256,8 @@ public abstract class CartesianChart : Control
     private List<IChartDataPoint> _items = [];
     private TimeSpan? _animationStartTime;
     private bool _animationFrameRequested;
+    private bool _isAttached;
+    private bool _hasDetached;
     private bool _isSynchronizingSelection;
     private Point _pointerPosition;
     private bool _isPointerInPlot;
@@ -273,7 +275,7 @@ public abstract class CartesianChart : Control
             OnObservedCollectionChanged,
             OnObservedItemChanged,
             OnObservedSeriesPropertyChanged);
-        _updateScheduler = new ChartUpdateScheduler(ApplyTargetItems);
+        _updateScheduler = new ChartUpdateScheduler(ApplyTargetItems, () => _isAttached);
         _toolTip = new ChartToolTipPresenter(this);
         VisualChildren.Add(_toolTip.Visual);
         LogicalChildren.Add(_toolTip.Visual);
@@ -433,7 +435,12 @@ public abstract class CartesianChart : Control
 
     protected IReadOnlyList<double> AnimatedValues => _animation.Values;
 
+    internal IReadOnlyList<double> CurrentAnimatedValues => AnimatedValues;
+
     internal bool IsAnimationRunning => _animation.IsAnimating;
+
+    internal (int Collections, int Items, int AvaloniaObjects) GetObservedCounts() =>
+        (_dataObserver.ObservedCollectionCount, _dataObserver.ObservedItemCount, _dataObserver.ObservedAvaloniaObjectCount);
 
     internal Border ToolTipPresenter => _toolTip.Visual;
 
@@ -471,6 +478,9 @@ public abstract class CartesianChart : Control
     protected virtual IEnumerable<object?> GetAdditionalObservedCollections() => [];
 
     protected virtual IEnumerable<AvaloniaObject?> GetAdditionalObservedObjects() => [];
+
+    protected virtual bool IsItemCollection(object? collection) =>
+        ReferenceEquals(collection, ItemsSource) || ReferenceEquals(collection, DataSource);
 
     internal virtual IReadOnlyList<ChartDataPipeline.ChartSeriesMeta> GetSeriesMetadata() => [];
 
@@ -636,13 +646,18 @@ public abstract class CartesianChart : Control
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
+        _isAttached = true;
+        _hasDetached = false;
         SubscribeToCollections();
+        _updateScheduler.ResetThrottle();
         HandleNewData();
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnDetachedFromVisualTree(e);
+        _isAttached = false;
+        _hasDetached = true;
         _animation.Stop();
         _animationStartTime = null;
         _animationFrameRequested = false;
@@ -966,6 +981,11 @@ public abstract class CartesianChart : Control
 
     protected void SubscribeToCollections()
     {
+        if (_hasDetached && !_isAttached)
+        {
+            return;
+        }
+
         object?[] sources =
         [
             ItemsSource ?? (object?)DataSource ?? Values,
@@ -978,26 +998,52 @@ public abstract class CartesianChart : Control
         _dataObserver.ObserveAvaloniaObjects(GetAdditionalObservedObjects());
     }
 
-    private void OnObservedCollectionChanged(object? sender, bool isIncremental)
+    private void OnObservedCollectionChanged(object? sender, ChartDataObserver.CollectionChangeInfo change)
     {
-        bool affectsOnlyRendering = ReferenceEquals(sender, XAxisLabelsSource) ||
-                                    ReferenceEquals(sender, YAxisLabelsSource) ||
-                                    ReferenceEquals(sender, Thresholds);
         if (!Dispatcher.UIThread.CheckAccess())
         {
-            Dispatcher.UIThread.Post(() => OnObservedCollectionChanged(sender, isIncremental));
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!_isAttached)
+                {
+                    return;
+                }
+
+                ProcessObservedCollectionChanged(sender, change);
+            });
             return;
         }
 
+        if (_hasDetached && !_isAttached)
+        {
+            return;
+        }
+
+        ProcessObservedCollectionChanged(sender, change);
+    }
+
+    private void ProcessObservedCollectionChanged(object? sender, ChartDataObserver.CollectionChangeInfo change)
+    {
+        if (!_dataObserver.IsObservingCollection(sender))
+        {
+            return;
+        }
+
+        bool affectsOnlyRendering = ReferenceEquals(sender, XAxisLabelsSource) ||
+                                    ReferenceEquals(sender, YAxisLabelsSource) ||
+                                    ReferenceEquals(sender, Thresholds);
         if (affectsOnlyRendering)
         {
             InvalidateChart(ChartInvalidationFlags.LayoutAndScale | ChartInvalidationFlags.SeriesGeometry);
             return;
         }
 
-        bool primaryItemsOnly = isIncremental &&
-                                (ReferenceEquals(sender, ItemsSource) || ReferenceEquals(sender, DataSource));
-        if (!primaryItemsOnly)
+        bool isItemCollection = IsItemCollection(sender);
+        if (change.IsIncremental && isItemCollection)
+        {
+            _dataObserver.ApplyIncrementalItems(change.OldItems, change.NewItems);
+        }
+        else
         {
             SubscribeToCollections();
         }
@@ -1009,7 +1055,20 @@ public abstract class CartesianChart : Control
     {
         if (!Dispatcher.UIThread.CheckAccess())
         {
-            Dispatcher.UIThread.Post(HandleNewData);
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!_isAttached)
+                {
+                    return;
+                }
+
+                HandleNewData();
+            });
+            return;
+        }
+
+        if (_hasDetached && !_isAttached)
+        {
             return;
         }
 
@@ -1020,7 +1079,30 @@ public abstract class CartesianChart : Control
     {
         if (!Dispatcher.UIThread.CheckAccess())
         {
-            Dispatcher.UIThread.Post(() => OnObservedSeriesPropertyChanged(series, property));
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!_isAttached)
+                {
+                    return;
+                }
+
+                ProcessObservedSeriesPropertyChanged(series, property);
+            });
+            return;
+        }
+
+        if (_hasDetached && !_isAttached)
+        {
+            return;
+        }
+
+        ProcessObservedSeriesPropertyChanged(series, property);
+    }
+
+    private void ProcessObservedSeriesPropertyChanged(AvaloniaObject series, AvaloniaProperty property)
+    {
+        if (!_dataObserver.IsObservingAvaloniaObject(series))
+        {
             return;
         }
 
@@ -1038,7 +1120,20 @@ public abstract class CartesianChart : Control
     {
         if (!Dispatcher.UIThread.CheckAccess())
         {
-            Dispatcher.UIThread.Post(HandleNewData);
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!_isAttached)
+                {
+                    return;
+                }
+
+                HandleNewData();
+            });
+            return;
+        }
+
+        if (_hasDetached && !_isAttached)
+        {
             return;
         }
 
@@ -1074,7 +1169,11 @@ public abstract class CartesianChart : Control
     private void ApplyTargetItems(List<IChartDataPoint> items)
     {
         _items = items;
-        _dataObserver.ObserveItems(items);
+        if (!_hasDetached || _isAttached)
+        {
+            _dataObserver.ObserveItems(items);
+        }
+
         InvalidateChartState(ChartInvalidationFlags.LayoutAndScale | ChartInvalidationFlags.SeriesGeometry);
         _animationStartTime = null;
 
@@ -1094,9 +1193,16 @@ public abstract class CartesianChart : Control
 
     private void StartAnimationTimer()
     {
-        TopLevel? topLevel = TopLevel.GetTopLevel(this);
-        if (!_animation.IsAnimating || _animationFrameRequested || topLevel == null)
+        if (!_animation.IsAnimating || _animationFrameRequested)
         {
+            return;
+        }
+
+        TopLevel? topLevel = TopLevel.GetTopLevel(this);
+        if (topLevel == null)
+        {
+            _animation.Complete();
+            _animationStartTime = null;
             return;
         }
 
@@ -1107,7 +1213,7 @@ public abstract class CartesianChart : Control
     private void OnAnimationFrame(TimeSpan elapsed)
     {
         _animationFrameRequested = false;
-        if (!_animation.IsAnimating)
+        if (!_isAttached || !_animation.IsAnimating)
         {
             return;
         }

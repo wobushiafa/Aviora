@@ -113,4 +113,17 @@ public class LineChartTests
 
         Assert.Same(series, chart.Series);
     }
+
+    [Fact]
+    public void Point_properties_are_classified_as_series_geometry_invalidations()
+    {
+        var chart = new LineChart();
+
+        Assert.Equal(ChartInvalidationFlags.SeriesGeometry, chart.ClassifyPropertyInvalidation(LineChart.ShowPointsProperty));
+        Assert.Equal(ChartInvalidationFlags.SeriesGeometry, chart.ClassifyPropertyInvalidation(LineChart.PointBrushProperty));
+        Assert.Equal(ChartInvalidationFlags.SeriesGeometry, chart.ClassifyPropertyInvalidation(LineChart.PointRadiusProperty));
+        Assert.Equal(ChartInvalidationFlags.SeriesGeometry, chart.ClassifyPropertyInvalidation(LineChart.PointShapeProperty));
+        Assert.Equal(ChartInvalidationFlags.SeriesGeometry, chart.ClassifyPropertyInvalidation(LineChart.PointStrokeBrushProperty));
+        Assert.Equal(ChartInvalidationFlags.SeriesGeometry, chart.ClassifyPropertyInvalidation(LineChart.PointStrokeThicknessProperty));
+    }
 }

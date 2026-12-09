@@ -39,9 +39,15 @@ public class Thermometer : Control
             nameof(TickLabelBrush),
             AvioraControlPalette.TextMuted);
     public static readonly StyledProperty<double> TickLabelFontSizeProperty =
-        AvaloniaProperty.Register<Thermometer, double>(nameof(TickLabelFontSize), 10.0);
+        AvaloniaProperty.Register<Thermometer, double>(
+            nameof(TickLabelFontSize),
+            10.0,
+            validate: value => double.IsFinite(value) && value > 0);
     public static readonly StyledProperty<double> TickLabelSpacingProperty =
-        AvaloniaProperty.Register<Thermometer, double>(nameof(TickLabelSpacing), 4.0);
+        AvaloniaProperty.Register<Thermometer, double>(
+            nameof(TickLabelSpacing),
+            4.0,
+            validate: value => double.IsFinite(value) && value >= 0);
     public static readonly StyledProperty<FontFamily> TickLabelFontFamilyProperty =
         AvaloniaProperty.Register<Thermometer, FontFamily>(nameof(TickLabelFontFamily), FontFamily.Default);
     public static readonly StyledProperty<FontWeight> TickLabelFontWeightProperty =
@@ -70,7 +76,6 @@ public class Thermometer : Control
     static Thermometer()
     {
         AffectsRender<Thermometer>(
-            BoundsProperty,
             MinimumProperty,
             MaximumProperty,
             ValueProperty,
@@ -137,7 +142,8 @@ public class Thermometer : Control
             change.Property == TickLabelBrushProperty ||
             change.Property == TickLabelFontSizeProperty ||
             change.Property == TickLabelFontFamilyProperty ||
-            change.Property == TickLabelFontWeightProperty)
+            change.Property == TickLabelFontWeightProperty ||
+            change.Property == FlowDirectionProperty)
         {
             _tickLabelCache.Clear();
             _tickLabelCacheWidth = 0;
@@ -150,7 +156,7 @@ public class Thermometer : Control
         const double defaultWidth = 48;
         const double defaultHeight = 180;
         double desiredWidth = defaultWidth;
-        if (ShowTicks && ShowTickLabels)
+        if (ShowTickLabels)
         {
             desiredWidth += Math.Max(0, TickLabelSpacing) + MeasureTickLabelWidth();
         }
@@ -182,19 +188,20 @@ public class Thermometer : Control
         double bulbRadius = Math.Clamp(8 * scale, 5, 14);
         double tickGap = Math.Max(3, 3 * scale);
         double tickLength = ShowTicks ? Math.Clamp(7 * scale, 4, 12) : 0;
-        double labelWidth = ShowTicks && ShowTickLabels ? MeasureTickLabelWidth() : 0;
+        double labelWidth = ShowTickLabels ? MeasureTickLabelWidth() : 0;
         double labelSpacing = labelWidth > 0 ? Math.Max(0, TickLabelSpacing) : 0;
         double leftExtent = bulbRadius;
         double rightExtent = Math.Max(
             bulbRadius,
-            (tubeThickness / 2) + tickGap + tickLength + labelSpacing + labelWidth);
+            (tubeThickness / 2) + (ShowTicks || labelWidth > 0 ? tickGap : 0) + tickLength + labelSpacing + labelWidth);
         double centerX = Math.Clamp(
             (width + leftExtent - rightExtent) / 2,
             leftExtent,
             Math.Max(leftExtent, width - rightExtent));
         double bottomMargin = Math.Max(2, 4 * scale);
         double bulbCenterY = height - bottomMargin - bulbRadius;
-        double tubeTop = Math.Max(tubeThickness / 2, 6 * scale);
+        double labelTopPadding = ShowTickLabels ? Math.Ceiling(TickLabelFontSize * 0.75) : 0;
+        double tubeTop = Math.Max(Math.Max(tubeThickness / 2, 6 * scale), labelTopPadding);
         double tubeBottom = bulbCenterY - bulbRadius;
         double usableHeight = tubeBottom - tubeTop;
         if (usableHeight <= 0)
@@ -209,8 +216,14 @@ public class Thermometer : Control
         DrawTicks(context, centerX, tubeTop, tubeBottom, tubeThickness, tickGap, tickLength);
 
         double progress = NormalizeValue(Value, Minimum, Maximum);
-        double fillTop = tubeBottom - (progress * usableHeight);
         double liquidRadius = Math.Max(2, bulbRadius - Math.Max(1, tubeThickness * 0.2));
+        double columnRadius = liquidThickness / 2;
+        double shoulderOffset = Math.Sqrt(
+            Math.Max(0, (liquidRadius * liquidRadius) - (columnRadius * columnRadius)));
+        double shoulderY = bulbCenterY - shoulderOffset;
+        double fillTop = progress <= 0
+            ? shoulderY
+            : tubeBottom - (progress * usableHeight);
         Geometry liquidGeometry = CreateLiquidGeometry(
             centerX,
             bulbCenterY,
@@ -340,20 +353,24 @@ public class Thermometer : Control
         double tickLength)
     {
         int count = Math.Clamp(TickCount, 0, 100);
-        if (!ShowTicks || count == 0)
+        if ((!ShowTicks && !ShowTickLabels) || count == 0)
         {
             return;
         }
 
-        var tickPen = new Pen(TickBrush, Math.Max(1, tubeThickness * 0.16));
+        Pen? tickPen = ShowTicks ? new Pen(TickBrush, Math.Max(1, tubeThickness * 0.16)) : null;
         double startX = centerX + (tubeThickness / 2) + tickGap;
         double labelX = startX + tickLength + Math.Max(0, TickLabelSpacing);
         for (int index = 0; index <= count; index++)
         {
             double progress = index / (double)count;
             double y = tubeBottom - (progress * (tubeBottom - tubeTop));
-            double length = index == 0 || index == count ? tickLength : tickLength * 0.72;
-            context.DrawLine(tickPen, new Point(startX, y), new Point(startX + length, y));
+            if (tickPen is not null)
+            {
+                double length = index == 0 || index == count ? tickLength : tickLength * 0.72;
+                context.DrawLine(tickPen, new Point(startX, y), new Point(startX + length, y));
+            }
+
             if (!ShowTickLabels || !ShouldDrawTickLabel(index, count, TickLabelInterval))
             {
                 continue;
@@ -412,14 +429,17 @@ public class Thermometer : Control
         _tickLabelCacheValid = true;
     }
 
-    private FormattedText CreateTickLabelText(string text) =>
-        new(
+    private FormattedText CreateTickLabelText(string text)
+    {
+        double fontSize = double.IsFinite(TickLabelFontSize) && TickLabelFontSize > 0 ? TickLabelFontSize : 10.0;
+        return new FormattedText(
             text,
             CultureInfo.CurrentCulture,
-            FlowDirection.LeftToRight,
+            FlowDirection,
             new Typeface(TickLabelFontFamily, FontStyle.Normal, TickLabelFontWeight),
-            Math.Max(1, TickLabelFontSize),
+            fontSize,
             TickLabelBrush);
+    }
 
 }
 

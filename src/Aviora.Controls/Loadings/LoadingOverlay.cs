@@ -100,6 +100,8 @@ public class LoadingOverlay : ContentControl, ILoadingHost
 
     private ILoadingHostService? _attachedService;
     private string? _attachedHostId;
+    private IDisposable? _showTimer;
+    private IDisposable? _closeTimer;
     private bool _hasPresentations;
     private long _openedTimestamp;
     private int _transitionVersion;
@@ -185,44 +187,69 @@ public class LoadingOverlay : ContentControl, ILoadingHost
     {
         ArgumentNullException.ThrowIfNull(presentations);
 
-        int version = ++_transitionVersion;
         _hasPresentations = presentations.Count > 0;
         if (_hasPresentations)
         {
+            CancelCloseTimer();
             SetCurrentValue(LoadingContentProperty, presentations[^1].Request.Content);
             if (IsOpen)
             {
+                CancelShowTimer();
+                _transitionVersion++;
                 return;
             }
 
             if (ShowDelay == TimeSpan.Zero)
             {
+                CancelShowTimer();
+                int version = ++_transitionVersion;
                 Open(version);
             }
-            else
+            else if (_showTimer is null)
             {
-                DispatcherTimer.RunOnce(() => Open(version), ShowDelay, DispatcherPriority.Normal);
+                int version = ++_transitionVersion;
+                _showTimer = DispatcherTimer.RunOnce(() =>
+                {
+                    if (version == _transitionVersion)
+                    {
+                        _showTimer = null;
+                    }
+
+                    Open(version);
+                }, ShowDelay, DispatcherPriority.Normal);
             }
 
             return;
         }
 
+        CancelShowTimer();
+        int closeVersion = ++_transitionVersion;
         if (!IsOpen)
         {
+            CancelCloseTimer();
             SetCurrentValue(LoadingContentProperty, null);
             return;
         }
 
+        CancelCloseTimer();
         TimeSpan elapsed = Stopwatch.GetElapsedTime(_openedTimestamp);
         TimeSpan minimumDurationRemaining = MinimumShowDuration - elapsed;
         TimeSpan remaining = CloseDelay > minimumDurationRemaining ? CloseDelay : minimumDurationRemaining;
         if (remaining <= TimeSpan.Zero)
         {
-            Close(version);
+            Close(closeVersion);
         }
         else
         {
-            DispatcherTimer.RunOnce(() => Close(version), remaining, DispatcherPriority.Normal);
+            _closeTimer = DispatcherTimer.RunOnce(() =>
+            {
+                if (closeVersion == _transitionVersion)
+                {
+                    _closeTimer = null;
+                }
+
+                Close(closeVersion);
+            }, remaining, DispatcherPriority.Normal);
         }
     }
 
@@ -236,18 +263,34 @@ public class LoadingOverlay : ContentControl, ILoadingHost
     /// <inheritdoc />
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
-        if (_attachedService is not null && _attachedHostId is not null)
-        {
-            _attachedService.Detach(this, _attachedHostId);
-        }
-
+        CancelShowTimer();
+        CancelCloseTimer();
+        ILoadingHostService? attachedService = _attachedService;
+        string? attachedHostId = _attachedHostId;
         _attachedService = null;
         _attachedHostId = null;
+        if (attachedService is not null && attachedHostId is not null)
+        {
+            attachedService.Detach(this, attachedHostId);
+        }
+
         _hasPresentations = false;
         _transitionVersion++;
         SetCurrentValue(IsOpenProperty, false);
         SetCurrentValue(LoadingContentProperty, null);
         base.OnDetachedFromVisualTree(e);
+    }
+
+    private void CancelShowTimer()
+    {
+        _showTimer?.Dispose();
+        _showTimer = null;
+    }
+
+    private void CancelCloseTimer()
+    {
+        _closeTimer?.Dispose();
+        _closeTimer = null;
     }
 
     private void UpdateServiceRegistration()
@@ -266,12 +309,28 @@ public class LoadingOverlay : ContentControl, ILoadingHost
 
         if (_attachedService is not null && _attachedHostId is not null)
         {
-            _attachedService.Detach(this, _attachedHostId);
+            ILoadingHostService previousService = _attachedService;
+            string previousHostId = _attachedHostId;
+            _attachedService = null;
+            _attachedHostId = null;
+            previousService.Detach(this, previousHostId);
         }
 
-        _attachedService = service;
-        _attachedHostId = service is null ? null : hostId;
-        service?.Attach(this, hostId);
+        if (service is not null)
+        {
+            _attachedService = service;
+            _attachedHostId = hostId;
+            try
+            {
+                service.Attach(this, hostId);
+            }
+            catch
+            {
+                _attachedService = null;
+                _attachedHostId = null;
+                throw;
+            }
+        }
     }
 
     private void Open(int version)
@@ -299,7 +358,12 @@ public class LoadingOverlay : ContentControl, ILoadingHost
     {
         if (args.GetNewValue<bool>())
         {
+            CancelShowTimer();
             _openedTimestamp = Stopwatch.GetTimestamp();
+        }
+        else
+        {
+            CancelCloseTimer();
         }
     }
 }

@@ -220,29 +220,38 @@ public static class ChartDownsampler
                 }
             }
 
-            if (minIndex < 0 && nonFiniteIndex >= 0)
+            int a = minIndex;
+            int b = maxIndex;
+            int c = nonFiniteIndex;
+
+            if (a > b)
             {
-                AppendUnique(selected, nonFiniteIndex);
-                continue;
+                (a, b) = (b, a);
             }
 
-            if (minIndex >= 0 && maxIndex >= 0)
+            if (b > c)
             {
-                if (minIndex <= maxIndex)
-                {
-                    AppendUnique(selected, minIndex);
-                    AppendUnique(selected, maxIndex);
-                }
-                else
-                {
-                    AppendUnique(selected, maxIndex);
-                    AppendUnique(selected, minIndex);
-                }
+                (b, c) = (c, b);
             }
 
-            if (nonFiniteIndex >= 0)
+            if (a > b)
             {
-                AppendUnique(selected, nonFiniteIndex);
+                (a, b) = (b, a);
+            }
+
+            if (a >= 0)
+            {
+                AppendUnique(selected, a);
+            }
+
+            if (b >= 0)
+            {
+                AppendUnique(selected, b);
+            }
+
+            if (c >= 0)
+            {
+                AppendUnique(selected, c);
             }
         }
 

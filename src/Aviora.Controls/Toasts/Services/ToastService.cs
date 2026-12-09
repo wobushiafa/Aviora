@@ -18,7 +18,15 @@ public sealed class ToastService : IToastHostService
         ValidateDuration(request.Duration);
 
         var operation = new ToastOperation(this, request, cancellationToken);
-        operation.Content = request.ContentFactory?.Invoke(operation) ?? request.Content;
+        if (request.ContentFactory is null)
+        {
+            operation.SetResolvedContent(request.Content);
+        }
+        else if (Dispatcher.UIThread.CheckAccess())
+        {
+            operation.SetResolvedContent(request.ContentFactory(operation));
+        }
+
         lock (_syncRoot)
         {
             GetOrCreateState(request.HostId).Operations.Add(operation);
@@ -87,6 +95,7 @@ public sealed class ToastService : IToastHostService
             state.Host = null;
             operations = state.Operations.ToArray();
             state.Operations.Clear();
+            _hosts.Remove(hostId);
         }
 
         foreach (ToastOperation operation in operations)
@@ -158,7 +167,42 @@ public sealed class ToastService : IToastHostService
             host = state.Host;
         }
 
-        host?.Present(new ToastPresentation(operation.Id, operation.Request, operation.Content, operation));
+        if (host is null)
+        {
+            return;
+        }
+
+        if (!operation.IsContentResolved)
+        {
+            try
+            {
+                operation.EnsureContentResolved();
+            }
+            catch (Exception exception)
+            {
+                FailOperation(operation, exception);
+                return;
+            }
+        }
+
+        host.Present(new ToastPresentation(operation.Id, operation.Request, operation.Content, operation));
+    }
+
+    private void FailOperation(ToastOperation operation, Exception exception)
+    {
+        lock (_syncRoot)
+        {
+            if (_hosts.TryGetValue(operation.Request.HostId, out HostState? state))
+            {
+                state.Operations.Remove(operation);
+                if (state.Host is null && state.Operations.Count == 0)
+                {
+                    _hosts.Remove(operation.Request.HostId);
+                }
+            }
+        }
+
+        operation.Fail(exception);
     }
 
     private bool Dismiss(ToastOperation operation, ToastDismissReason reason)
@@ -178,6 +222,11 @@ public sealed class ToastService : IToastHostService
             if (host is null)
             {
                 state.Operations.Remove(operation);
+                if (state.Operations.Count == 0)
+                {
+                    _hosts.Remove(operation.Request.HostId);
+                }
+
                 completeImmediately = true;
             }
         }
@@ -221,8 +270,10 @@ public sealed class ToastService : IToastHostService
     private sealed class ToastOperation : IToastSession
     {
         private readonly ToastService _owner;
+        private readonly object _registrationLock = new();
         private CancellationTokenRegistration _registration;
         private int _isDismissed;
+        private bool _isContentResolved;
 
         public ToastOperation(ToastService owner, ToastRequest request, CancellationToken cancellationToken)
         {
@@ -237,7 +288,9 @@ public sealed class ToastService : IToastHostService
 
         public CancellationToken CancellationToken { get; }
 
-        public object? Content { get; set; }
+        public object? Content { get; private set; }
+
+        public bool IsContentResolved => _isContentResolved;
 
         public bool IsDismissed => Volatile.Read(ref _isDismissed) != 0;
 
@@ -246,13 +299,51 @@ public sealed class ToastService : IToastHostService
         private TaskCompletionSource<ToastDismissReason> CompletionSource { get; } =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+        public void SetResolvedContent(object? content)
+        {
+            Content = content;
+            _isContentResolved = true;
+        }
+
+        public void EnsureContentResolved()
+        {
+            if (_isContentResolved)
+            {
+                return;
+            }
+
+            Content = Request.ContentFactory?.Invoke(this) ?? Request.Content;
+            _isContentResolved = true;
+        }
+
         public bool Dismiss() => _owner.Dismiss(this, ToastDismissReason.Programmatic);
 
         public void RegisterCancellation()
         {
-            if (CancellationToken.CanBeCanceled)
+            if (!CancellationToken.CanBeCanceled || IsDismissed)
             {
-                _registration = CancellationToken.Register(() => _owner.Dismiss(this, ToastDismissReason.Canceled));
+                return;
+            }
+
+            CancellationTokenRegistration registration =
+                CancellationToken.Register(() => _owner.Dismiss(this, ToastDismissReason.Canceled));
+            bool shouldDispose;
+            lock (_registrationLock)
+            {
+                if (IsDismissed)
+                {
+                    shouldDispose = true;
+                }
+                else
+                {
+                    _registration = registration;
+                    shouldDispose = false;
+                }
+            }
+
+            if (shouldDispose)
+            {
+                registration.Dispose();
             }
         }
 
@@ -263,8 +354,31 @@ public sealed class ToastService : IToastHostService
                 return;
             }
 
-            _registration.Dispose();
+            DisposeRegistration();
             CompletionSource.TrySetResult(reason);
+        }
+
+        public void Fail(Exception exception)
+        {
+            if (Interlocked.Exchange(ref _isDismissed, 1) != 0)
+            {
+                return;
+            }
+
+            DisposeRegistration();
+            CompletionSource.TrySetException(exception);
+        }
+
+        private void DisposeRegistration()
+        {
+            CancellationTokenRegistration registration;
+            lock (_registrationLock)
+            {
+                registration = _registration;
+                _registration = default;
+            }
+
+            registration.Dispose();
         }
     }
 }

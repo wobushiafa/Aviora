@@ -165,6 +165,8 @@ public class Dialog : ContentControl, IDialogHost
     private ContentControl? _presenter;
     private Panel? _layerHost;
     private ScaleTransform? _scaleTransform;
+    private IDisposable? _openedTimer;
+    private IDisposable? _closeTimer;
     private IInputElement? _previousFocus;
     private DialogRequest? _activeRequest;
     private HostOptions? _hostOptions;
@@ -175,14 +177,15 @@ public class Dialog : ContentControl, IDialogHost
     private bool _isVisualOpen;
     private bool _isOpenTransitionPending;
     private int _transitionVersion;
+    private int _clearedNestedCount;
 
     static Dialog()
     {
         IsOpenProperty.Changed.AddClassHandler<Dialog>((dialog, args) => dialog.OnIsOpenChanged(args));
         ServiceProperty.Changed.AddClassHandler<Dialog>((dialog, _) => dialog.UpdateServiceRegistration());
         HostIdProperty.Changed.AddClassHandler<Dialog>((dialog, _) => dialog.UpdateServiceRegistration());
-        IsAnimationEnabledProperty.Changed.AddClassHandler<Dialog>((dialog, _) => dialog.ConfigureTransitions());
-        AnimationDurationProperty.Changed.AddClassHandler<Dialog>((dialog, _) => dialog.ConfigureTransitions());
+        IsAnimationEnabledProperty.Changed.AddClassHandler<Dialog>((dialog, _) => dialog.OnAnimationConfigurationChanged());
+        AnimationDurationProperty.Changed.AddClassHandler<Dialog>((dialog, _) => dialog.OnAnimationConfigurationChanged());
         AnimationEasingProperty.Changed.AddClassHandler<Dialog>((dialog, _) => dialog.ConfigureTransitions());
         IsOverlayVisibleProperty.Changed.AddClassHandler<Dialog>((dialog, _) => dialog.ApplyVisualState(dialog._isVisualOpen));
         IsLightDismissEnabledProperty.Changed.AddClassHandler<Dialog>((dialog, _) => dialog.ApplyVisualState(dialog._isVisualOpen));
@@ -322,8 +325,15 @@ public class Dialog : ContentControl, IDialogHost
         }
 
         _internalChange = true;
-        SetCurrentValue(IsOpenProperty, false);
-        _internalChange = false;
+        try
+        {
+            SetCurrentValue(IsOpenProperty, false);
+        }
+        finally
+        {
+            _internalChange = false;
+        }
+
         BeginClose(reason, result);
         return true;
     }
@@ -375,13 +385,23 @@ public class Dialog : ContentControl, IDialogHost
     /// <inheritdoc />
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
-        if (_attachedService is not null && _attachedHostId is not null)
-        {
-            _attachedService.Detach(this, _attachedHostId);
-        }
+        _transitionVersion++;
+        CancelPendingTimers();
+        _isOpenTransitionPending = false;
+        _previousFocus = null;
+        _activeRequest = null;
+        _hostOptions = null;
+        _clearedNestedCount = 0;
 
+        IDialogHostService? attachedService = _attachedService;
+        string? attachedHostId = _attachedHostId;
         _attachedService = null;
         _attachedHostId = null;
+        if (attachedService is not null && attachedHostId is not null)
+        {
+            attachedService.Detach(this, attachedHostId);
+        }
+
         ClearNestedDialogs();
         base.OnDetachedFromVisualTree(e);
     }
@@ -390,7 +410,7 @@ public class Dialog : ContentControl, IDialogHost
     protected override void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
-        if (!e.Handled && e.Key == Key.Escape && IsOpen && IsEscapeKeyEnabled)
+        if (!e.Handled && e.Key == Key.Escape && IsOpen && IsEscapeKeyEnabled && _nestedDialogs.Count == 0)
         {
             e.Handled = TryClose(DialogCloseReason.EscapeKey);
         }
@@ -398,6 +418,12 @@ public class Dialog : ContentControl, IDialogHost
 
     internal void Present(DialogRequest request, object? content)
     {
+        if (IsOpen && _nestedDialogs.Count == 0 && ReferenceEquals(_activeRequest, request))
+        {
+            FocusDialogContent();
+            return;
+        }
+
         if (request.PresentationMode == DialogPresentationMode.Stack && IsOpen && _layerHost is not null)
         {
             if (_nestedDialogs.Count > 0 && ReferenceEquals(_nestedDialogs[^1]._activeRequest, request))
@@ -410,9 +436,10 @@ public class Dialog : ContentControl, IDialogHost
             return;
         }
 
-        if (!IsOpen)
+        if (_hostOptions is null)
         {
             _hostOptions = new HostOptions(
+                DialogContent,
                 DialogWidth,
                 DialogHeight,
                 Title,
@@ -423,6 +450,11 @@ public class Dialog : ContentControl, IDialogHost
                 IsAnimationEnabled,
                 AnimationDuration);
         }
+        else
+        {
+            ApplyHostOptions(_hostOptions, includeContent: false);
+        }
+
         _activeRequest = request;
         DialogContent = content;
         Title = request.Title;
@@ -471,10 +503,24 @@ public class Dialog : ContentControl, IDialogHost
 
     private void PresentNested(DialogRequest request, object? content)
     {
+        HostOptions? baseline = _hostOptions;
         var nested = new Dialog
         {
             HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
             VerticalAlignment = Avalonia.Layout.VerticalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalContentAlignment,
+            VerticalContentAlignment = VerticalContentAlignment,
+            DialogWidth = baseline?.Width ?? DialogWidth,
+            DialogHeight = baseline?.Height ?? DialogHeight,
+            MinDialogWidth = MinDialogWidth,
+            MaxDialogWidth = MaxDialogWidth,
+            MinDialogHeight = MinDialogHeight,
+            MaxDialogHeight = MaxDialogHeight,
+            IsLightDismissEnabled = baseline?.IsLightDismissEnabled ?? IsLightDismissEnabled,
+            IsEscapeKeyEnabled = baseline?.IsEscapeKeyEnabled ?? IsEscapeKeyEnabled,
+            IsOverlayVisible = baseline?.IsOverlayVisible ?? IsOverlayVisible,
+            InitialFocus = InitialFocus,
+            RestoreFocusTarget = RestoreFocusTarget,
             OverlayBrush = OverlayBrush,
             SurfaceBackground = SurfaceBackground,
             SurfaceBorderBrush = SurfaceBorderBrush,
@@ -484,10 +530,15 @@ public class Dialog : ContentControl, IDialogHost
             DialogContentTemplate = DialogContentTemplate,
             SurfaceCornerRadius = SurfaceCornerRadius,
             SurfaceBoxShadow = SurfaceBoxShadow,
-            IsAnimationEnabled = IsAnimationEnabled,
-            AnimationDuration = AnimationDuration,
+            IsAnimationEnabled = baseline?.IsAnimationEnabled ?? IsAnimationEnabled,
+            AnimationDuration = baseline?.AnimationDuration ?? AnimationDuration,
             AnimationEasing = AnimationEasing,
         };
+        if (Theme is not null)
+        {
+            nested.Theme = Theme;
+        }
+
         nested.Closed += OnNestedDialogClosed;
         _nestedDialogs.Add(nested);
         _layerHost!.Children.Add(nested);
@@ -515,6 +566,7 @@ public class Dialog : ContentControl, IDialogHost
         foreach (Dialog nested in _nestedDialogs)
         {
             nested.Closed -= OnNestedDialogClosed;
+            nested.CancelPendingTimers();
         }
 
         _nestedDialogs.Clear();
@@ -553,8 +605,15 @@ public class Dialog : ContentControl, IDialogHost
             if (closing.Cancel)
             {
                 _internalChange = true;
-                SetCurrentValue(IsOpenProperty, true);
-                _internalChange = false;
+                try
+                {
+                    SetCurrentValue(IsOpenProperty, true);
+                }
+                finally
+                {
+                    _internalChange = false;
+                }
+
                 return;
             }
 
@@ -565,6 +624,20 @@ public class Dialog : ContentControl, IDialogHost
     private void BeginOpen()
     {
         _transitionVersion++;
+        CancelPendingTimers();
+        if (_clearedNestedCount > 0)
+        {
+            int clearedNestedCount = _clearedNestedCount;
+            _clearedNestedCount = 0;
+            if (_attachedService is not null && _attachedHostId is not null)
+            {
+                for (int i = 0; i < clearedNestedCount; i++)
+                {
+                    _attachedService.Complete(this, _attachedHostId, null, DialogCloseReason.Programmatic);
+                }
+            }
+        }
+
         var version = _transitionVersion;
         TimeSpan openDuration = GetEffectiveAnimationDuration();
 
@@ -617,6 +690,9 @@ public class Dialog : ContentControl, IDialogHost
 
     private void ScheduleOpened(int version, TimeSpan duration)
     {
+        _openedTimer?.Dispose();
+        _openedTimer = null;
+
         if (duration <= TimeSpan.Zero)
         {
             if (version == _transitionVersion && IsOpen)
@@ -627,11 +703,15 @@ public class Dialog : ContentControl, IDialogHost
             return;
         }
 
-        DispatcherTimer.RunOnce(() =>
+        _openedTimer = DispatcherTimer.RunOnce(() =>
         {
-            if (version == _transitionVersion && IsOpen)
+            if (version == _transitionVersion)
             {
-                Opened?.Invoke(this, EventArgs.Empty);
+                _openedTimer = null;
+                if (IsOpen)
+                {
+                    Opened?.Invoke(this, EventArgs.Empty);
+                }
             }
         }, duration, DispatcherPriority.Render);
     }
@@ -642,6 +722,13 @@ public class Dialog : ContentControl, IDialogHost
     private void BeginClose(DialogCloseReason reason, object? result)
     {
         _transitionVersion++;
+        CancelPendingTimers();
+        if (_nestedDialogs.Count > 0)
+        {
+            _clearedNestedCount += _nestedDialogs.Count;
+            ClearNestedDialogs();
+        }
+
         var version = _transitionVersion;
         bool wasOpenTransitionPending = _isOpenTransitionPending;
         _isOpenTransitionPending = false;
@@ -657,10 +744,15 @@ public class Dialog : ContentControl, IDialogHost
             return;
         }
 
-        DispatcherTimer.RunOnce(
-            () => FinishClose(version, reason, result),
-            duration,
-            DispatcherPriority.Render);
+        _closeTimer = DispatcherTimer.RunOnce(() =>
+        {
+            if (version == _transitionVersion)
+            {
+                _closeTimer = null;
+            }
+
+            FinishClose(version, reason, result);
+        }, duration, DispatcherPriority.Render);
     }
 
     private void FinishClose(int version, DialogCloseReason reason, object? result)
@@ -670,25 +762,46 @@ public class Dialog : ContentControl, IDialogHost
             return;
         }
 
+        bool hadActiveRequest = _activeRequest is not null;
+        int clearedNestedCount = _clearedNestedCount;
+        _activeRequest = null;
+        _clearedNestedCount = 0;
         _isPresented = false;
         ApplyVisualState(false);
         Closed?.Invoke(this, new DialogClosedEventArgs(reason, result));
-        RestoreHostOptions();
-        if (_attachedService is not null && _attachedHostId is not null)
+        if (!IsOpen)
         {
+            RestoreHostOptions();
+        }
+
+        if (hadActiveRequest && _attachedService is not null && _attachedHostId is not null)
+        {
+            for (int i = 0; i < clearedNestedCount; i++)
+            {
+                _attachedService.Complete(this, _attachedHostId, null, reason);
+            }
+
             _attachedService.Complete(this, _attachedHostId, result, reason);
         }
 
-        _activeRequest = null;
-        RestoreFocus();
+        if (!IsOpen)
+        {
+            RestoreFocus();
+        }
 
         _previousFocus = null;
     }
 
     private void FocusDialogContent()
     {
+        int version = _transitionVersion;
         Dispatcher.UIThread.Post(() =>
         {
+            if (version != _transitionVersion || !IsOpen)
+            {
+                return;
+            }
+
             var focusTarget = IsFocusableDialogContent(InitialFocus)
                 ? InitialFocus
                 : _presenter?
@@ -717,11 +830,14 @@ public class Dialog : ContentControl, IDialogHost
     }
 
     private static bool IsFocusable(IInputElement? target) =>
-        target is Control { Focusable: true, IsEffectivelyEnabled: true, IsVisible: true };
+        target is Control { Focusable: true, IsEffectivelyEnabled: true, IsEffectivelyVisible: true };
 
     private void OnOverlayPointerReleased(object? sender, PointerReleasedEventArgs e)
     {
-        if (IsOpen && IsLightDismissEnabled)
+        if (IsOpen &&
+            IsLightDismissEnabled &&
+            e.InitialPressMouseButton == MouseButton.Left &&
+            _nestedDialogs.Count == 0)
         {
             e.Handled = TryClose(DialogCloseReason.LightDismiss);
         }
@@ -749,6 +865,26 @@ public class Dialog : ContentControl, IDialogHost
             _scaleTransform.ScaleX = scale;
             _scaleTransform.ScaleY = scale;
         }
+    }
+
+    private void OnAnimationConfigurationChanged()
+    {
+        if (_isOpenTransitionPending && IsOpen && GetEffectiveAnimationDuration() <= TimeSpan.Zero)
+        {
+            _transitionVersion++;
+            CancelPendingTimers();
+            _isOpenTransitionPending = false;
+            _isPresented = true;
+            _isVisualOpen = true;
+            ClearTransitions();
+            ApplyVisualState(true);
+            ConfigureTransitions();
+            FocusDialogContent();
+            Opened?.Invoke(this, EventArgs.Empty);
+            return;
+        }
+
+        ConfigureTransitions();
     }
 
     private void ConfigureTransitions()
@@ -812,6 +948,14 @@ public class Dialog : ContentControl, IDialogHost
         }
     }
 
+    private void CancelPendingTimers()
+    {
+        _openedTimer?.Dispose();
+        _openedTimer = null;
+        _closeTimer?.Dispose();
+        _closeTimer = null;
+    }
+
     private void UpdateServiceRegistration()
     {
         if (VisualRoot is null)
@@ -819,22 +963,36 @@ public class Dialog : ContentControl, IDialogHost
             return;
         }
 
-        var next = Service;
-        if (ReferenceEquals(next, _attachedService) && string.Equals(HostId, _attachedHostId, StringComparison.Ordinal))
+        IDialogHostService? next = Service;
+        string hostId = HostId;
+        if (ReferenceEquals(next, _attachedService) && string.Equals(hostId, _attachedHostId, StringComparison.Ordinal))
         {
             return;
         }
 
         if (_attachedService is not null && _attachedHostId is not null)
         {
-            _attachedService.Detach(this, _attachedHostId);
+            IDialogHostService previousService = _attachedService;
+            string previousHostId = _attachedHostId;
+            _attachedService = null;
+            _attachedHostId = null;
+            previousService.Detach(this, previousHostId);
         }
 
-        _attachedService = next;
-        _attachedHostId = next is null ? null : HostId;
-        if (_attachedService is not null && _attachedHostId is not null)
+        if (next is not null)
         {
-            _attachedService.Attach(this, _attachedHostId);
+            _attachedService = next;
+            _attachedHostId = hostId;
+            try
+            {
+                next.Attach(this, hostId);
+            }
+            catch
+            {
+                _attachedService = null;
+                _attachedHostId = null;
+                throw;
+            }
         }
     }
 
@@ -843,6 +1001,17 @@ public class Dialog : ContentControl, IDialogHost
         if (_hostOptions is not { } options)
         {
             return;
+        }
+
+        _hostOptions = null;
+        ApplyHostOptions(options, includeContent: true);
+    }
+
+    private void ApplyHostOptions(HostOptions options, bool includeContent)
+    {
+        if (includeContent)
+        {
+            DialogContent = options.DialogContent;
         }
 
         DialogWidth = options.Width;
@@ -854,7 +1023,6 @@ public class Dialog : ContentControl, IDialogHost
         IsOverlayVisible = options.IsOverlayVisible;
         IsAnimationEnabled = options.IsAnimationEnabled;
         AnimationDuration = options.AnimationDuration;
-        _hostOptions = null;
     }
 
     private sealed class CloseDialogCommand(Dialog owner) : ICommand
@@ -869,6 +1037,7 @@ public class Dialog : ContentControl, IDialogHost
     }
 
     private sealed record HostOptions(
+        object? DialogContent,
         double Width,
         double Height,
         string? Title,

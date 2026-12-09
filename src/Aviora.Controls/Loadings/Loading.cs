@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.VisualTree;
 
@@ -24,7 +25,10 @@ public class Loading : ContentControl
 
     /// <summary>Defines the <see cref="StrokeThickness"/> property.</summary>
     public static readonly StyledProperty<double> StrokeThicknessProperty =
-        AvaloniaProperty.Register<Loading, double>(nameof(StrokeThickness), 3, validate: value => value > 0);
+        AvaloniaProperty.Register<Loading, double>(
+            nameof(StrokeThickness),
+            3,
+            validate: value => double.IsFinite(value) && value > 0);
 
     /// <summary>Defines the <see cref="AnimationDuration"/> property.</summary>
     public static readonly StyledProperty<TimeSpan> AnimationDurationProperty =
@@ -38,6 +42,8 @@ public class Loading : ContentControl
         AvaloniaProperty.Register<Loading, bool>(nameof(IsActive), true);
 
     private bool _animationFrameRequested;
+    private int _animationGeneration;
+    private TopLevel? _topLevel;
     private Pen? _cachedTrackPen;
     private IBrush? _cachedTrackPenBrush;
     private double _cachedTrackPenThickness;
@@ -58,6 +64,9 @@ public class Loading : ContentControl
             ContentProperty);
         IsActiveProperty.Changed.AddClassHandler<Loading>((loading, _) => loading.OnAnimationStateChanged());
         IsVisibleProperty.Changed.AddClassHandler<Loading>((loading, _) => loading.RequestAnimationFrame());
+        OpacityProperty.Changed.AddClassHandler<Loading>((loading, _) => loading.RequestAnimationFrame());
+        BoundsProperty.Changed.AddClassHandler<Loading>((loading, _) => loading.RequestAnimationFrame());
+        IndicatorBrushProperty.Changed.AddClassHandler<Loading>((loading, _) => loading.RequestAnimationFrame());
         AnimationDurationProperty.Changed.AddClassHandler<Loading>((loading, _) => loading.RequestAnimationFrame());
         ContentProperty.Changed.AddClassHandler<Loading>((loading, _) => loading.OnAnimationStateChanged());
     }
@@ -123,12 +132,12 @@ public class Loading : ContentControl
     {
         base.Render(context);
 
-        if (!IsActive || Content is not null || IndicatorBrush is null)
+        if (!IsActive || Content is not null || IndicatorBrush is null || Bounds.Width <= 0 || Bounds.Height <= 0)
         {
             return;
         }
 
-        if (IsActive && Content is null && !_animationFrameRequested)
+        if (!_animationFrameRequested)
         {
             RequestAnimationFrame();
         }
@@ -164,12 +173,17 @@ public class Loading : ContentControl
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
+        _topLevel = TopLevel.GetTopLevel(this);
+        EffectiveViewportChanged += OnEffectiveViewportChanged;
         RequestAnimationFrame();
     }
 
     /// <inheritdoc />
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
+        EffectiveViewportChanged -= OnEffectiveViewportChanged;
+        _topLevel = null;
+        _animationGeneration++;
         _animationFrameRequested = false;
         base.OnDetachedFromVisualTree(e);
     }
@@ -282,7 +296,8 @@ public class Loading : ContentControl
     private void DrawWave(DrawingContext context, double progress)
     {
         double size = Math.Min(Bounds.Width, Bounds.Height);
-        double radius = Math.Max(1, Math.Min(size / 12, StrokeThickness));
+        double maxRadius = size / 12.8;
+        double radius = Math.Max(0.5, Math.Min(maxRadius, StrokeThickness));
         double spacing = radius * 2.6;
         Point center = GetCenter();
 
@@ -384,22 +399,50 @@ public class Loading : ContentControl
         RequestAnimationFrame();
     }
 
+    private void OnEffectiveViewportChanged(object? sender, EffectiveViewportChangedEventArgs e)
+    {
+        if (CanAnimate())
+        {
+            RequestAnimationFrame();
+        }
+        else
+        {
+            _animationGeneration++;
+            _animationFrameRequested = false;
+        }
+    }
+
+    private bool CanAnimate() =>
+        IsActive &&
+        IsEffectivelyVisible &&
+        Content is null &&
+        Opacity > 0 &&
+        IndicatorBrush is not null &&
+        Bounds.Width > 0 &&
+        Bounds.Height > 0;
+
     private void RequestAnimationFrame()
     {
-        TopLevel? topLevel = TopLevel.GetTopLevel(this);
-        if (!IsActive || !IsEffectivelyVisible || Content is not null || _animationFrameRequested || topLevel is null)
+        TopLevel? topLevel = _topLevel ?? TopLevel.GetTopLevel(this);
+        if (!CanAnimate() || _animationFrameRequested || topLevel is null)
         {
             return;
         }
 
+        int generation = _animationGeneration;
         _animationFrameRequested = true;
-        topLevel.RequestAnimationFrame(OnAnimationFrame);
+        topLevel.RequestAnimationFrame(timestamp => OnAnimationFrame(timestamp, generation));
     }
 
-    private void OnAnimationFrame(TimeSpan _)
+    private void OnAnimationFrame(TimeSpan _, int generation)
     {
+        if (generation != _animationGeneration)
+        {
+            return;
+        }
+
         _animationFrameRequested = false;
-        if (!IsActive || !IsEffectivelyVisible || Content is not null)
+        if (!CanAnimate())
         {
             return;
         }

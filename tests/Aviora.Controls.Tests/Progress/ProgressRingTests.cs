@@ -73,6 +73,26 @@ public class ProgressRingTests
         Assert.True(CountVisiblePixels(progress) > 50);
     }
 
+    [AvaloniaFact]
+    public void Near_full_progress_still_renders_complete_ring_and_rejects_infinite_stroke()
+    {
+        var progress = new ProgressRing
+        {
+            Width = 48,
+            Height = 48,
+            Minimum = 0,
+            Maximum = 100,
+            Value = 99.995,
+            IndicatorBrush = Brushes.Magenta,
+            TrackBrush = null,
+        };
+        progress.Measure(new Size(48, 48));
+        progress.Arrange(new Rect(0, 0, 48, 48));
+
+        Assert.True(CountVisiblePixels(progress) > 100);
+        Assert.Throws<ArgumentException>(() => progress.StrokeThickness = double.PositiveInfinity);
+    }
+
     private static int CountVisiblePixels(Control control)
     {
         const int size = 48;

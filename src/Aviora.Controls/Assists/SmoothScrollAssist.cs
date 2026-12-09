@@ -502,7 +502,8 @@ public static class SmoothScrollAssist
             }
 
             _boundScroller = null;
-            if (previous.GetValue(ControllerProperty) is { } controller)
+            if (previous.GetValue(ControllerProperty) is { } controller &&
+                ReferenceEquals(controller.DelegatingHost, host))
             {
                 controller.SetDelegatingHost(null);
                 CleanupControllerIfUnused(previous, controller);
@@ -515,6 +516,7 @@ public static class SmoothScrollAssist
         private bool _attached;
         private bool _animating;
         private bool _frameRequested;
+        private int _frameGeneration;
         private bool _applying;
         private double _targetX;
         private double _targetY;
@@ -658,6 +660,11 @@ public static class SmoothScrollAssist
                 return;
             }
 
+            if (HasWheelConsumingInnerControl(e.Source as Visual))
+            {
+                return;
+            }
+
             if (options.RespectNestedScrollViewers && HasScrollableInnerAncestor(e.Source as Visual, rawDx, rawDy))
             {
                 return;
@@ -775,6 +782,24 @@ public static class SmoothScrollAssist
             };
         }
 
+        private bool HasWheelConsumingInnerControl(Visual? source)
+        {
+            for (Visual? current = source; current is not null && !ReferenceEquals(current, scroller); current = current.GetVisualParent())
+            {
+                if (current is Slider or NumericUpDown or ComboBox or Calendar or DatePicker or TimePicker)
+                {
+                    return true;
+                }
+
+                if (current is CartesianChart { IsZoomEnabled: true })
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         private bool HasScrollableInnerAncestor(Visual? source, double dx, double dy)
         {
             var candidate = source?.FindAncestorOfType<ScrollViewer>(includeSelf: true);
@@ -802,10 +827,15 @@ public static class SmoothScrollAssist
             }
 
             var scheduler = GetActiveScheduler() ?? DefaultSchedule;
+            int generation = _frameGeneration;
             _frameRequested = true;
-            if (!scheduler(OnFrame))
+            if (!scheduler(now => OnFrame(now, generation)))
             {
-                _frameRequested = false;
+                if (generation == _frameGeneration)
+                {
+                    _frameRequested = false;
+                }
+
                 FinishAtTarget();
             }
         }
@@ -821,8 +851,13 @@ public static class SmoothScrollAssist
             return true;
         }
 
-        private void OnFrame(TimeSpan now)
+        private void OnFrame(TimeSpan now, int generation)
         {
+            if (generation != _frameGeneration)
+            {
+                return;
+            }
+
             _frameRequested = false;
             if (!_animating)
             {
@@ -955,6 +990,8 @@ public static class SmoothScrollAssist
 
         private void Cancel()
         {
+            _frameGeneration++;
+            _frameRequested = false;
             _animating = false;
             _lastFrameTime = null;
             _wheelTimestamp = null;
@@ -992,6 +1029,18 @@ public static class SmoothScrollAssist
 
         private static bool CanScrollInDelta(ScrollViewer candidate, double dx, double dy)
         {
+            var candidateController = candidate.GetValue(ControllerProperty);
+            var candidateOptions = ResolveOptions(candidate, candidateController?.DelegatingHost);
+            if (candidateOptions.AutoHorizontalWhenVerticalDisabled &&
+                Math.Abs(dx) <= double.Epsilon &&
+                Math.Abs(dy) > double.Epsilon &&
+                !CanScrollAxis(candidate.VerticalScrollBarVisibility, MaxOffsetY(candidate)) &&
+                CanScrollAxis(candidate.HorizontalScrollBarVisibility, MaxOffsetX(candidate)))
+            {
+                dx = dy;
+                dy = 0.0;
+            }
+
             if (Math.Abs(dy) > double.Epsilon &&
                 CanScrollAxis(candidate.VerticalScrollBarVisibility, MaxOffsetY(candidate)))
             {

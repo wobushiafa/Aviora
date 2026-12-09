@@ -101,12 +101,16 @@ public class AngleGauge : GaugeBase
 
     private void DrawEndpointLabel(DrawingContext context, double value, double x, double y, bool alignRight)
     {
+        string labelText = TickLabelFormatter is not null
+            ? FormatTickLabel(value)
+            : $"{FormatTickLabel(value)}°";
+        double fontSize = double.IsFinite(TickLabelFontSize) && TickLabelFontSize > 0 ? TickLabelFontSize : 11.0;
         var text = new FormattedText(
-            $"{FormatTickLabel(value)}°",
+            labelText,
             CultureInfo.CurrentCulture,
-            FlowDirection.LeftToRight,
-            new Typeface(FontFamily.Default, FontStyle.Normal, FontWeight.Medium),
-            Math.Max(1, TickLabelFontSize),
+            FlowDirection,
+            new Typeface(TickLabelFontFamily, FontStyle.Normal, TickLabelFontWeight),
+            fontSize,
             TickLabelBrush);
         context.DrawText(text, new Point(alignRight ? x - text.Width : x, y));
     }
