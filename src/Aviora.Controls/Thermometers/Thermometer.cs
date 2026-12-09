@@ -4,6 +4,7 @@ using Avalonia;
 using Avalonia.Collections;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Data;
 using Avalonia.Layout;
 using Avalonia.Media;
 
@@ -159,6 +160,8 @@ public class Thermometer : RangeBase
 
     static Thermometer()
     {
+        ValueProperty.OverrideMetadata<Thermometer>(
+            new StyledPropertyMetadata<double>(defaultBindingMode: BindingMode.OneWay));
         AffectsRender<Thermometer>(
             MinimumProperty,
             MaximumProperty,

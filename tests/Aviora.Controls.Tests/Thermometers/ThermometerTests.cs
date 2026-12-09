@@ -1,11 +1,16 @@
+using System.ComponentModel;
 using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Animation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Data;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
+using Avalonia.Threading;
 
 namespace Aviora.Controls.Tests;
 
@@ -354,5 +359,83 @@ public class ThermometerTests
         }
 
         return Colors.Transparent;
+    }
+
+    [AvaloniaFact]
+    public async Task Value_binding_defaults_to_OneWay_so_multiple_DoubleTransitions_do_not_overflow_or_mutate_source()
+    {
+        // Ensure RangeBase coercion is preserved after metadata override.
+        var clamped = new Thermometer { Minimum = 0, Maximum = 100, Value = 250 };
+        Assert.Equal(100, clamped.Value);
+        Assert.Equal(
+            BindingMode.OneWay,
+            RangeBase.ValueProperty.GetMetadata(typeof(Thermometer)).DefaultBindingMode);
+
+        var vm = new TransitionValueSource { Value = 20 };
+        var immediate = new Thermometer { Width = 76, Height = 190 };
+        var fast = new Thermometer
+        {
+            Width = 76,
+            Height = 190,
+            Transitions = [new DoubleTransition { Property = RangeBase.ValueProperty, Duration = TimeSpan.FromMilliseconds(120) }],
+        };
+        var slow = new Thermometer
+        {
+            Width = 76,
+            Height = 190,
+            Transitions = [new DoubleTransition { Property = RangeBase.ValueProperty, Duration = TimeSpan.FromMilliseconds(300) }],
+        };
+        immediate.Bind(RangeBase.ValueProperty, new Binding(nameof(TransitionValueSource.Value)));
+        fast.Bind(RangeBase.ValueProperty, new Binding(nameof(TransitionValueSource.Value)));
+        slow.Bind(RangeBase.ValueProperty, new Binding(nameof(TransitionValueSource.Value)));
+
+        var window = new Window
+        {
+            Width = 300,
+            Height = 260,
+            Content = new StackPanel
+            {
+                DataContext = vm,
+                Orientation = Avalonia.Layout.Orientation.Horizontal,
+                Children = { immediate, fast, slow },
+            },
+        };
+
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            vm.Value = 85;
+            for (int i = 0; i < 6; i++)
+            {
+                await Task.Delay(25);
+                Dispatcher.UIThread.RunJobs();
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                Assert.Equal(85, vm.Value);
+            }
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    private sealed class TransitionValueSource : INotifyPropertyChanged
+    {
+        private double _value;
+        public double Value
+        {
+            get => _value;
+            set
+            {
+                if (Math.Abs(_value - value) > 1e-9)
+                {
+                    _value = value;
+                    PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Value)));
+                }
+            }
+        }
+        public event PropertyChangedEventHandler? PropertyChanged;
     }
 }

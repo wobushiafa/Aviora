@@ -4,6 +4,7 @@
   <ControlTheme x:Key="{x:Type controls:Drawer}"
                 TargetType="controls:Drawer">
     <Setter Property="SurfaceBackground" Value="{DynamicResource AvioraSurfaceBrush}" />
+    <Setter Property="SurfaceBorderBrush" Value="{DynamicResource AvioraBorderBrush}" />
     <Setter Property="OverlayBrush" Value="{DynamicResource AvioraOverlayBrush}" />
     <Setter Property="HorizontalContentAlignment" Value="Stretch" />
     <Setter Property="VerticalContentAlignment" Value="Stretch" />
@@ -33,17 +34,13 @@
                   AutomationProperties.Name="{TemplateBinding CloseOverlayAutomationName}" />
 
           <Border Name="PART_PaneSurface"
-                  Grid.Column="1"
-                  Grid.RowSpan="2"
                   Margin="{TemplateBinding SurfaceMargin}"
-                  Width="{TemplateBinding DrawerSize}"
-                  MinWidth="{TemplateBinding MinDrawerSize}"
-                  MaxWidth="{TemplateBinding MaxDrawerSize}"
                   Background="{TemplateBinding SurfaceBackground}"
                   BorderBrush="{TemplateBinding SurfaceBorderBrush}"
                   BorderThickness="{TemplateBinding SurfaceBorderThickness}"
                   CornerRadius="{TemplateBinding SurfaceCornerRadius}"
                   BoxShadow="{TemplateBinding SurfaceBoxShadow}"
+                  TextElement.Foreground="{DynamicResource AvioraTextBrush}"
                   IsHitTestVisible="False"
                   IsVisible="False">
             <ContentControl Name="PART_Pane"

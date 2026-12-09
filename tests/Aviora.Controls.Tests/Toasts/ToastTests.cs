@@ -904,6 +904,9 @@ public class ToastTests
             Assert.Same(secondToast, bottomLeftPanel.Children[0]);
             Assert.Same(thirdToast, bottomLeftPanel.Children[1]);
 
+            // Toast does not clip its own BoxShadow to rectangular bounds.
+            Assert.False(secondToast.ClipToBounds);
+
             // Toast.BoxShadow & Toast.DismissAutomationName customization
             var shadow = new BoxShadows(new BoxShadow { Blur = 12, OffsetY = 4 });
             secondToast.BoxShadow = shadow;

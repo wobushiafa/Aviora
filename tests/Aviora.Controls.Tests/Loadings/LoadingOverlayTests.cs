@@ -1,12 +1,16 @@
+using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Animation;
 using Avalonia.Animation.Easings;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Templates;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Aviora.Presentation.Loadings;
@@ -729,5 +733,53 @@ public class LoadingOverlayTests
         }
 
         public void Dispose() => Close();
+    }
+
+    [AvaloniaFact]
+    public async Task LoadingOverlay_reopens_visibly_with_animation_without_stale_compositor_opacity()
+    {
+        var service = new LoadingService();
+        var overlay = new LoadingOverlay
+        {
+            Service = service,
+            IsAnimationEnabled = true,
+            OverlayAnimationDuration = TimeSpan.FromMilliseconds(45),
+            ShowDelay = TimeSpan.Zero,
+            CloseDelay = TimeSpan.Zero,
+            MinimumShowDuration = TimeSpan.Zero,
+            Content = new Border { Background = Brushes.White },
+        };
+        var window = new Window { Width = 400, Height = 300, Content = overlay };
+
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            using (service.Show(new LoadingRequest("First")))
+            {
+                await Task.Delay(120);
+            }
+            await Task.Delay(120);
+
+            using (service.Show(new LoadingRequest("Second")))
+            {
+                await Task.Delay(130);
+                Dispatcher.UIThread.RunJobs();
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                using WriteableBitmap? bmp = window.CaptureRenderedFrame();
+                Assert.NotNull(bmp);
+                using ILockedFramebuffer fb = bmp!.Lock();
+                byte[] row = new byte[fb.RowBytes];
+                Marshal.Copy(fb.Address + (20 * fb.RowBytes), row, 0, row.Length);
+                int idx = 20 * 4;
+                byte channel = row[idx];
+                Assert.True(channel < 210, $"Reopened LoadingOverlay scrim was invisible over white background (channel={channel}).");
+            }
+        }
+        finally
+        {
+            window.Close();
+        }
     }
 }

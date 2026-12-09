@@ -75,6 +75,7 @@ public class Toast : ContentControl
 
     static Toast()
     {
+        ClipToBoundsProperty.OverrideDefaultValue<Toast>(false);
         SeverityProperty.Changed.AddClassHandler<Toast>((toast, _) => toast.UpdatePseudoClasses());
         IsDismissibleProperty.Changed.AddClassHandler<Toast>((toast, _) => toast.UpdatePseudoClasses());
         IsClickDismissEnabledProperty.Changed.AddClassHandler<Toast>((toast, _) => toast.UpdatePseudoClasses());

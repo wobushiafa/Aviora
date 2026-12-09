@@ -4,6 +4,7 @@
   <ControlTheme x:Key="{x:Type controls:Dialog}"
                 TargetType="controls:Dialog">
     <Setter Property="SurfaceBackground" Value="{DynamicResource AvioraSurfaceBrush}" />
+    <Setter Property="SurfaceBorderBrush" Value="{DynamicResource AvioraBorderBrush}" />
     <Setter Property="OverlayBrush" Value="{DynamicResource AvioraOverlayBrush}" />
     <Setter Property="HorizontalContentAlignment" Value="Stretch" />
     <Setter Property="VerticalContentAlignment" Value="Stretch" />
@@ -39,6 +40,7 @@
                   BorderThickness="{TemplateBinding SurfaceBorderThickness}"
                   BoxShadow="{TemplateBinding SurfaceBoxShadow}"
                   CornerRadius="{TemplateBinding SurfaceCornerRadius}"
+                  TextElement.Foreground="{DynamicResource AvioraTextBrush}"
                   AutomationProperties.Name="{TemplateBinding Title}"
                   AutomationProperties.HelpText="{TemplateBinding Description}"
                   IsHitTestVisible="False"

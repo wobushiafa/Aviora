@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Templates;
 using Avalonia.Data;
 using Avalonia.Media;
 using Aviora.Controls;
@@ -36,11 +37,18 @@ public partial class MainWindow : Window
             loadingOverlay.ShowDelay = TimeSpan.FromMilliseconds(100);
             loadingOverlay.CloseDelay = TimeSpan.FromMilliseconds(200);
             loadingOverlay.MinimumShowDuration = TimeSpan.FromMilliseconds(350);
+            loadingOverlay.LoadingContentTemplate = new FuncDataTemplate<string>(
+                (text, _) => new TextBlock
+                {
+                    Text = text,
+                    Foreground = Brushes.White,
+                    FontWeight = FontWeight.Medium,
+                });
         }
 
         if (AppHost.Drawer is { } drawer)
         {
-            drawer.SurfaceBorderThickness = new Thickness(1, 0, 0, 0);
+            drawer.SurfaceBorderThickness = new Thickness(1);
             drawer.SurfacePadding = new Thickness(24);
         }
 

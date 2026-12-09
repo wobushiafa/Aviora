@@ -8,6 +8,7 @@
     <Setter Property="BorderThickness" Value="1" />
     <Setter Property="CornerRadius" Value="6" />
     <Setter Property="Padding" Value="20" />
+    <Setter Property="TextElement.Foreground" Value="{DynamicResource AvioraTextBrush}" />
     <Setter Property="Template">
       <ControlTemplate>
         <Border Background="{TemplateBinding Background}"

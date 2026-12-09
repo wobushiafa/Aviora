@@ -859,11 +859,11 @@ public class HeroHost : ContentControl
 
         Vector3DKeyFrameAnimation translationAnim = compositor.CreateVector3DKeyFrameAnimation();
         translationAnim.Duration = duration;
-        translationAnim.StopBehavior = AnimationStopBehavior.SetToFinalValue;
+        translationAnim.StopBehavior = AnimationStopBehavior.LeaveCurrentValue;
 
         Vector3DKeyFrameAnimation scaleAnim = compositor.CreateVector3DKeyFrameAnimation();
         scaleAnim.Duration = duration;
-        scaleAnim.StopBehavior = AnimationStopBehavior.SetToFinalValue;
+        scaleAnim.StopBehavior = AnimationStopBehavior.LeaveCurrentValue;
 
         for (int i = 0; i <= FlightKeyframeSteps; i++)
         {
@@ -879,8 +879,12 @@ public class HeroHost : ContentControl
         targetVisual.StopAnimation("Translation");
         targetVisual.StopAnimation("Scale");
         targetVisual.CenterPoint = new Vector3D(0, 0, 0);
-        targetVisual.Translation = new Vector3D(from.X - anchorBounds.X, from.Y - anchorBounds.Y, 0);
-        targetVisual.Scale = new Vector3D(from.Width / baseWidth, from.Height / baseHeight, 1);
+        Presentation.OverlayCompositionAnimator.SetTranslationForced(
+            targetVisual,
+            new Vector3D(from.X - anchorBounds.X, from.Y - anchorBounds.Y, 0));
+        Presentation.OverlayCompositionAnimator.SetScaleForced(
+            targetVisual,
+            new Vector3D(from.Width / baseWidth, from.Height / baseHeight, 1));
         targetVisual.StartAnimation("Translation", translationAnim);
         targetVisual.StartAnimation("Scale", scaleAnim);
     }
@@ -911,11 +915,11 @@ public class HeroHost : ContentControl
 
         Vector3DKeyFrameAnimation translationAnim = compositor.CreateVector3DKeyFrameAnimation();
         translationAnim.Duration = duration;
-        translationAnim.StopBehavior = AnimationStopBehavior.SetToFinalValue;
+        translationAnim.StopBehavior = AnimationStopBehavior.LeaveCurrentValue;
 
         Vector3DKeyFrameAnimation scaleAnim = compositor.CreateVector3DKeyFrameAnimation();
         scaleAnim.Duration = duration;
-        scaleAnim.StopBehavior = AnimationStopBehavior.SetToFinalValue;
+        scaleAnim.StopBehavior = AnimationStopBehavior.LeaveCurrentValue;
 
         for (int i = 0; i <= FlightKeyframeSteps; i++)
         {
@@ -929,8 +933,10 @@ public class HeroHost : ContentControl
         }
 
         shuttleVisual.CenterPoint = new Vector3D(0, 0, 0);
-        shuttleVisual.Translation = new Vector3D(from.X, from.Y, 0);
-        shuttleVisual.Scale = new Vector3D(from.Width / baseWidth, from.Height / baseHeight, 1);
+        Presentation.OverlayCompositionAnimator.SetTranslationForced(shuttleVisual, new Vector3D(from.X, from.Y, 0));
+        Presentation.OverlayCompositionAnimator.SetScaleForced(
+            shuttleVisual,
+            new Vector3D(from.Width / baseWidth, from.Height / baseHeight, 1));
         shuttleVisual.StartAnimation("Translation", translationAnim);
         shuttleVisual.StartAnimation("Scale", scaleAnim);
 
@@ -938,20 +944,20 @@ public class HeroHost : ContentControl
         {
             ScalarKeyFrameAnimation destFade = compositor.CreateScalarKeyFrameAnimation();
             destFade.Duration = duration;
-            destFade.StopBehavior = AnimationStopBehavior.SetToFinalValue;
+            destFade.StopBehavior = AnimationStopBehavior.LeaveCurrentValue;
             destFade.InsertKeyFrame(0.0f, 0.0f);
             destFade.InsertKeyFrame(0.55f, 1.0f, easing);
             destFade.InsertKeyFrame(1.0f, 1.0f);
 
             ScalarKeyFrameAnimation sourceFade = compositor.CreateScalarKeyFrameAnimation();
             sourceFade.Duration = duration;
-            sourceFade.StopBehavior = AnimationStopBehavior.SetToFinalValue;
+            sourceFade.StopBehavior = AnimationStopBehavior.LeaveCurrentValue;
             sourceFade.InsertKeyFrame(0.0f, 1.0f);
             sourceFade.InsertKeyFrame(0.55f, 1.0f);
             sourceFade.InsertKeyFrame(1.0f, 0.0f);
 
-            destVisual.Opacity = 0.0f;
-            sourceVisual.Opacity = 1.0f;
+            Presentation.OverlayCompositionAnimator.SetOpacityForced(destVisual, 0.0f);
+            Presentation.OverlayCompositionAnimator.SetOpacityForced(sourceVisual, 1.0f);
             destVisual.StartAnimation("Opacity", destFade);
             sourceVisual.StartAnimation("Opacity", sourceFade);
         }
@@ -1506,8 +1512,12 @@ public class HeroHost : ContentControl
                 DirectAnimatedHero.IsDirectFlightActive = false;
                 if (ShuttleVisual is not null)
                 {
-                    ShuttleVisual.Translation = new Vector3D(0, 0, 0);
-                    ShuttleVisual.Scale = new Vector3D(1, 1, 1);
+                    Presentation.OverlayCompositionAnimator.SetTranslationForced(
+                        ShuttleVisual,
+                        Presentation.OverlayCompositionAnimator.ZeroVector);
+                    Presentation.OverlayCompositionAnimator.SetScaleForced(
+                        ShuttleVisual,
+                        Presentation.OverlayCompositionAnimator.UnitScale);
                 }
             }
         }

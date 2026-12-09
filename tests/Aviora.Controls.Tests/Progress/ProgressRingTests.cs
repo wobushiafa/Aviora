@@ -1,6 +1,8 @@
 using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Data;
 using Avalonia.Headless.XUnit;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
@@ -168,5 +170,13 @@ public class ProgressRingTests
         var buffer = new byte[framebuffer.RowBytes * framebuffer.Size.Height];
         Marshal.Copy(framebuffer.Address, buffer, 0, buffer.Length);
         return buffer[(y * framebuffer.RowBytes) + (x * 4) + 3];
+    }
+
+    [Fact]
+    public void ProgressRing_Value_binding_defaults_to_OneWay_and_preserves_RangeBase_coercion()
+    {
+        var ring = new ProgressRing { Minimum = 0, Maximum = 100, Value = 150 };
+        Assert.Equal(100, ring.Value);
+        Assert.Equal(BindingMode.OneWay, RangeBase.ValueProperty.GetMetadata(typeof(ProgressRing)).DefaultBindingMode);
     }
 }

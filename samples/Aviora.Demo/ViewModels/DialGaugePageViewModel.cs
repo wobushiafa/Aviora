@@ -71,6 +71,9 @@ public partial class DialGaugePageViewModel : DemoPageViewModel
     private double _transitionValue = 22;
 
     [ObservableProperty]
+    private double _zoneValue = 64;
+
+    [ObservableProperty]
     private IBrush _transitionNeedleBrush = BlueNeedleBrush;
 
     public DialGaugePageViewModel()

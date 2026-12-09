@@ -65,6 +65,7 @@ public class Hero : ContentControl
 
     static Hero()
     {
+        ClipToBoundsProperty.OverrideDefaultValue<Hero>(false);
         TagProperty.Changed.AddClassHandler<Hero>((hero, e) => hero.OnTagChanged(e.OldValue, e.NewValue));
         IsHeroEnabledProperty.Changed.AddClassHandler<Hero>((hero, _) => hero.SyncVisibilityState());
         IsVisibleProperty.Changed.AddClassHandler<Hero>((hero, _) => hero.SyncVisibilityState());

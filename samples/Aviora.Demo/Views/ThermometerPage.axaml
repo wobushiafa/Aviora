@@ -17,6 +17,13 @@
             <GradientStop Offset="0.55" Color="#22C55E" />
             <GradientStop Offset="1" Color="#EF4444" />
         </LinearGradientBrush>
+        <LinearGradientBrush x:Key="HorizontalTemperatureGradientBrush"
+                             StartPoint="0%,50%"
+                             EndPoint="100%,50%">
+            <GradientStop Offset="0" Color="#0284C7" />
+            <GradientStop Offset="0.55" Color="#22C55E" />
+            <GradientStop Offset="1" Color="#EF4444" />
+        </LinearGradientBrush>
         <RadialGradientBrush x:Key="RadialLiquidBrush"
                              Center="50%,75%"
                              GradientOrigin="50%,75%"
@@ -140,15 +147,15 @@
                                                       HorizontalAlignment="Stretch"
                                                       Orientation="Horizontal"
                                                       TickPlacement="Both"
-                                                      Minimum="{Binding SelectedRange.Minimum}"
-                                                      Maximum="{Binding SelectedRange.Maximum}"
+                                                      Minimum="0"
+                                                      Maximum="100"
                                                       Value="{Binding Value}"
                                                       ShowTicks="True"
                                                       ShowTickLabels="True"
                                                       TickCount="10"
                                                       TickLabelInterval="2"
                                                       LiquidBrushMappingMode="FullRange"
-                                                      LiquidBrush="{StaticResource TemperatureGradientBrush}">
+                                                      LiquidBrush="{StaticResource HorizontalTemperatureGradientBrush}">
                                     <controls:Thermometer.Zones>
                                         <controls:GaugeZone From="0" To="40" Brush="#38BDF8" Thickness="3" />
                                         <controls:GaugeZone From="40" To="75" Brush="#22C55E" Thickness="3" />

@@ -66,11 +66,11 @@ internal static class OverlayCompositionAnimator
         Easing effectiveEasing = easing ?? DefaultEasing;
 
         compositionVisual.StopAnimation(OpacityPropertyName);
-        compositionVisual.Opacity = clampedFrom;
+        SetOpacityForced(compositionVisual, clampedFrom);
 
         ScalarKeyFrameAnimation animation = compositionVisual.Compositor.CreateScalarKeyFrameAnimation();
         animation.Duration = duration;
-        animation.StopBehavior = AnimationStopBehavior.SetToFinalValue;
+        animation.StopBehavior = AnimationStopBehavior.LeaveCurrentValue;
         animation.InsertKeyFrame(0.0f, clampedFrom);
         animation.InsertKeyFrame(1.0f, clampedTo, effectiveEasing);
         compositionVisual.StartAnimation(OpacityPropertyName, animation);
@@ -107,11 +107,11 @@ internal static class OverlayCompositionAnimator
         Easing effectiveEasing = easing ?? DefaultEasing;
 
         compositionVisual.StopAnimation(TranslationPropertyName);
-        compositionVisual.Translation = from;
+        SetTranslationForced(compositionVisual, from);
 
         Vector3DKeyFrameAnimation animation = compositionVisual.Compositor.CreateVector3DKeyFrameAnimation();
         animation.Duration = duration;
-        animation.StopBehavior = AnimationStopBehavior.SetToFinalValue;
+        animation.StopBehavior = AnimationStopBehavior.LeaveCurrentValue;
         animation.InsertKeyFrame(0.0f, from);
         animation.InsertKeyFrame(1.0f, to, effectiveEasing);
         compositionVisual.StartAnimation(TranslationPropertyName, animation);
@@ -148,11 +148,11 @@ internal static class OverlayCompositionAnimator
         Easing effectiveEasing = easing ?? DefaultEasing;
 
         compositionVisual.StopAnimation(OffsetPropertyName);
-        compositionVisual.Offset = from;
+        SetOffsetForced(compositionVisual, from);
 
         Vector3DKeyFrameAnimation animation = compositionVisual.Compositor.CreateVector3DKeyFrameAnimation();
         animation.Duration = duration;
-        animation.StopBehavior = AnimationStopBehavior.SetToFinalValue;
+        animation.StopBehavior = AnimationStopBehavior.LeaveCurrentValue;
         animation.InsertKeyFrame(0.0f, from);
         animation.InsertKeyFrame(1.0f, to, effectiveEasing);
         compositionVisual.StartAnimation(OffsetPropertyName, animation);
@@ -192,11 +192,11 @@ internal static class OverlayCompositionAnimator
 
         compositionVisual.StopAnimation(ScalePropertyName);
         compositionVisual.CenterPoint = centerPoint;
-        compositionVisual.Scale = from;
+        SetScaleForced(compositionVisual, from);
 
         Vector3DKeyFrameAnimation animation = compositionVisual.Compositor.CreateVector3DKeyFrameAnimation();
         animation.Duration = duration;
-        animation.StopBehavior = AnimationStopBehavior.SetToFinalValue;
+        animation.StopBehavior = AnimationStopBehavior.LeaveCurrentValue;
         animation.InsertKeyFrame(0.0f, from);
         animation.InsertKeyFrame(1.0f, to, effectiveEasing);
         compositionVisual.StartAnimation(ScalePropertyName, animation);
@@ -216,7 +216,7 @@ internal static class OverlayCompositionAnimator
         compositionVisual!.StopAnimation(OpacityPropertyName);
         if (finalOpacity.HasValue)
         {
-            compositionVisual.Opacity = Math.Clamp(finalOpacity.Value, 0.0f, 1.0f);
+            SetOpacityForced(compositionVisual, finalOpacity.Value);
         }
     }
 
@@ -230,7 +230,7 @@ internal static class OverlayCompositionAnimator
         compositionVisual!.StopAnimation(TranslationPropertyName);
         if (finalTranslation.HasValue)
         {
-            compositionVisual.Translation = finalTranslation.Value;
+            SetTranslationForced(compositionVisual, finalTranslation.Value);
         }
     }
 
@@ -244,7 +244,7 @@ internal static class OverlayCompositionAnimator
         compositionVisual!.StopAnimation(ScalePropertyName);
         if (finalScale.HasValue)
         {
-            compositionVisual.Scale = finalScale.Value;
+            SetScaleForced(compositionVisual, finalScale.Value);
         }
     }
 
@@ -266,18 +266,63 @@ internal static class OverlayCompositionAnimator
 
         if (finalOpacity.HasValue)
         {
-            compositionVisual.Opacity = Math.Clamp(finalOpacity.Value, 0.0f, 1.0f);
+            SetOpacityForced(compositionVisual, finalOpacity.Value);
         }
 
         if (finalTranslation.HasValue)
         {
-            compositionVisual.Translation = finalTranslation.Value;
+            SetTranslationForced(compositionVisual, finalTranslation.Value);
         }
 
         if (finalScale.HasValue)
         {
-            compositionVisual.Scale = finalScale.Value;
+            SetScaleForced(compositionVisual, finalScale.Value);
         }
+    }
+
+    // Avalonia's CompositionVisual property setters short-circuit when the client-side cached
+    // backing field already equals the requested value, even if a compositor-server animation
+    // moved the server-side value elsewhere. Nudging the property before writing the target value
+    // guarantees the dirty bit is set and serialized to the compositor server.
+    public static void SetOpacityForced(CompositionVisual visual, float value)
+    {
+        float clamped = Math.Clamp(value, 0.0f, 1.0f);
+        if (visual.Opacity == clamped)
+        {
+            visual.Opacity = clamped > 0.5f ? clamped - 0.001f : clamped + 0.001f;
+        }
+
+        visual.Opacity = clamped;
+    }
+
+    public static void SetTranslationForced(CompositionVisual visual, Vector3D value)
+    {
+        if (visual.Translation == value)
+        {
+            visual.Translation = new Vector3D(value.X + 0.001, value.Y, value.Z);
+        }
+
+        visual.Translation = value;
+    }
+
+    public static void SetOffsetForced(CompositionVisual visual, Vector3D value)
+    {
+        if (visual.Offset == value)
+        {
+            visual.Offset = new Vector3D(value.X + 0.001, value.Y, value.Z);
+        }
+
+        visual.Offset = value;
+    }
+
+    public static void SetScaleForced(CompositionVisual visual, Vector3D value)
+    {
+        if (visual.Scale == value)
+        {
+            visual.Scale = new Vector3D(value.X + 0.001, value.Y, value.Z);
+        }
+
+        visual.Scale = value;
     }
 
     public static double EvaluateProgress(long startTimestamp, TimeSpan duration, Easing? easing, long nowTimestamp)

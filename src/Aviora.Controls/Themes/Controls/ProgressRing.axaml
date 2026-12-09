@@ -5,6 +5,7 @@
                 TargetType="controls:ProgressRing">
     <Setter Property="IndicatorBrush" Value="{DynamicResource AvioraAccentBrush}" />
     <Setter Property="TrackBrush" Value="{DynamicResource AvioraSubtleBrush}" />
+    <Setter Property="TextElement.Foreground" Value="{DynamicResource AvioraTextBrush}" />
     <Setter Property="HorizontalContentAlignment" Value="Center" />
     <Setter Property="VerticalContentAlignment" Value="Center" />
     <Setter Property="Template">

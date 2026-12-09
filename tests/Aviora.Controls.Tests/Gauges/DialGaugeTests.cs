@@ -2,6 +2,8 @@ using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Animation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Data;
 using Avalonia.Headless.XUnit;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
@@ -287,5 +289,15 @@ public class DialGaugeTests
         {
             window.Close();
         }
+    }
+
+    [Fact]
+    public void GaugeBase_Value_binding_defaults_to_OneWay_and_preserves_RangeBase_coercion()
+    {
+        var gauge = new DialGauge { Minimum = 0, Maximum = 100, Value = 180 };
+        _ = new AngleGauge();
+        Assert.Equal(100, gauge.Value);
+        Assert.Equal(BindingMode.OneWay, RangeBase.ValueProperty.GetMetadata(typeof(DialGauge)).DefaultBindingMode);
+        Assert.Equal(BindingMode.OneWay, RangeBase.ValueProperty.GetMetadata(typeof(AngleGauge)).DefaultBindingMode);
     }
 }

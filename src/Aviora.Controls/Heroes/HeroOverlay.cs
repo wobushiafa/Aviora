@@ -292,8 +292,7 @@ public class HeroOverlay : ContentControl
 
         if (keepPresenterOpaque)
         {
-            presenterVisual.StopAnimation(OverlayCompositionAnimator.OpacityPropertyName);
-            presenterVisual.Opacity = 1.0f;
+            OverlayCompositionAnimator.StopOpacity(_presenter, 1.0f);
             _presenter?.SetCurrentValue(Visual.OpacityProperty, 1.0);
         }
         else

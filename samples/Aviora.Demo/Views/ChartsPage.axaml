@@ -66,24 +66,21 @@
                                                       AnimationItemLimit="200"
                                                       UpdateThrottleInterval="0:0:0.25"
                                                       IsToolTipEnabled="{Binding IsToolTipEnabled}"
-                                                      ColumnBackgroundBrush="#E2E8F0"
+                                                      ColumnBackgroundBrush="{DynamicResource AvioraSubtleBrush}"
                                                       HoverSlotBrush="#100F766E"
                                                       BarWidthRatio="0.55"
                                                       BarCornerRadius="6,6,0,0"
                                                       ShowDataLabels="True"
                                                       DataLabelFontSize="10"
-                                                      XAxisTextBrush="#64748B"
-                                                      YAxisTextBrush="#475569"
                                                       XAxisFontSize="10"
                                                       YAxisFontSize="10"
-                                                      GridLineBrush="#CBD5E1"
                                                       DefaultBrush="#0F766E"
                                                       SelectedIndex="{Binding SelectedColumnIndex}"
                                                       SelectedItem="{Binding SelectedColumnItem}"
                                                       ItemClickCommand="{Binding ChartItemClickedCommand}"
                                                       SelectedBarBrush="#0D9488"
                                                       SelectionOverlayBrush="#35FFFFFF"
-                                                      SelectionStrokeBrush="#0F172A"
+                                                      SelectionStrokeBrush="{DynamicResource AvioraTextBrush}"
                                                       SelectionStrokeThickness="2" />
                             </StackPanel>
                         </controls:AvioraCard>
@@ -106,10 +103,7 @@
                                                       IsAnimationEnabled="False"
                                                       IsToolTipEnabled="{Binding IsToolTipEnabled}"
                                                       UpdateThrottleInterval="0"
-                                                      ColumnBackgroundBrush="#DCFCE7"
-                                                      XAxisTextBrush="#64748B"
-                                                      YAxisTextBrush="#475569"
-                                                      GridLineBrush="#CBD5E1"
+                                                      ColumnBackgroundBrush="#2216A34A"
                                                       DefaultBrush="#15803D" />
                             </StackPanel>
                         </controls:AvioraCard>
@@ -165,19 +159,13 @@
                                                     ItemClickCommand="{Binding ChartItemClickedCommand}"
                                                     IsToolTipEnabled="{Binding IsToolTipEnabled}"
                                                     ToolTipTemplate="{StaticResource TrendToolTipTemplate}"
-                                                    ToolTipBackground="#F9FAFB"
-                                                    ToolTipTextBrush="#111827"
                                                     ToolTipFontSize="12"
                                                     ToolTipPadding="10,8"
                                                     ToolTipCornerRadius="6"
-                                                    ToolTipBorderBrush="#CBD5E1"
                                                     ToolTipBorderThickness="1"
                                                     ToolTipBoxShadow="0 4 12 0 #33000000"
                                                     ToolTipHorizontalOffset="12"
-                                                    ToolTipVerticalOffset="10"
-                                                    XAxisTextBrush="#64748B"
-                                                    YAxisTextBrush="#475569"
-                                                    GridLineBrush="#CBD5E1" />
+                                                    ToolTipVerticalOffset="10" />
                             </StackPanel>
                         </controls:AvioraCard>
 
@@ -238,9 +226,8 @@
                                                       YAxisWidth="52"
                                                       XAxisHeight="28"
                                                       ShowGridLines="{Binding ShowGridLines}"
-                                                      GridLineBrush="#CBD5E1"
                                                       DefaultBrush="#0891B2"
-                                                      ColumnBackgroundBrush="#ECFEFF"
+                                                      ColumnBackgroundBrush="#200891B2"
                                                       IsAnimationEnabled="{Binding IsAnimationEnabled}"
                                                       IsToolTipEnabled="{Binding IsToolTipEnabled}"
                                                       UpdateThrottleInterval="0" />
@@ -271,9 +258,7 @@
                                                             IsToolTipEnabled="False"
                                                             IsAnimationEnabled="False"
                                                             LineBrush="#0F766E"
-                                                            LineThickness="2"
-                                                            GridLineBrush="#64748B"
-                                                            YAxisTextBrush="#0F172A" />
+                                                            LineThickness="2" />
                                     </StackPanel>
                                     <StackPanel Grid.Column="1" Spacing="6">
                                         <TextBlock HorizontalAlignment="Center" FontWeight="SemiBold" Text="16 px" />
@@ -292,9 +277,7 @@
                                                             IsToolTipEnabled="False"
                                                             IsAnimationEnabled="False"
                                                             LineBrush="#2563EB"
-                                                            LineThickness="2"
-                                                            GridLineBrush="#64748B"
-                                                            YAxisTextBrush="#0F172A" />
+                                                            LineThickness="2" />
                                     </StackPanel>
                                     <StackPanel Grid.Column="2" Spacing="6">
                                         <TextBlock HorizontalAlignment="Center" FontWeight="SemiBold" Text="24 px" />
@@ -313,9 +296,7 @@
                                                             IsToolTipEnabled="False"
                                                             IsAnimationEnabled="False"
                                                             LineBrush="#B45309"
-                                                            LineThickness="2"
-                                                            GridLineBrush="#64748B"
-                                                            YAxisTextBrush="#0F172A" />
+                                                            LineThickness="2" />
                                     </StackPanel>
                                 </Grid>
                             </StackPanel>
@@ -331,7 +312,6 @@
                                                           AutoRange="True"
                                                           ShowEmptyText="True"
                                                           EmptyText="Waiting for telemetry"
-                                                          EmptyTextBrush="#64748B"
                                                           EmptyTextFontSize="14"
                                                           ShowGridLines="False" />
                                 </StackPanel>
@@ -520,6 +500,7 @@
                                                             Minimum="0"
                                                             Maximum="45"
                                                             AutoRange="False"
+                                                            TickCount="4"
                                                             LabelFormatter="{Binding PercentAxisFormatter}" />
                                     </controls:CartesianChart.YAxes>
                                     <controls:CartesianChart.Series>

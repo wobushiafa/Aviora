@@ -7,6 +7,7 @@ using Avalonia.Controls.Metadata;
 using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
+using Avalonia.Data;
 using Avalonia.Layout;
 using Avalonia.LogicalTree;
 using Avalonia.Media;
@@ -117,6 +118,8 @@ public abstract class GaugeBase : RangeBase
 
     static GaugeBase()
     {
+        ValueProperty.OverrideMetadata<GaugeBase>(
+            new StyledPropertyMetadata<double>(defaultBindingMode: BindingMode.OneWay));
         AffectsRender<GaugeBase>(
             MinimumProperty,
             MaximumProperty,

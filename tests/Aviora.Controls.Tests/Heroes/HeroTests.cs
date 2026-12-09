@@ -1,14 +1,17 @@
 using System.Reflection;
+using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Animation.Easings;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Platform;
 using Avalonia.Rendering.Composition;
 using Avalonia.Threading;
 
@@ -913,5 +916,78 @@ public class HeroTests
         Canvas canvas = new();
         canvas.Children.Add(child);
         return canvas;
+    }
+
+    [AvaloniaFact]
+    public async Task HeroOverlay_reopen_after_direct_exit_flight_renders_full_size_without_stale_compositor_transform()
+    {
+        var sourceHero = new Hero
+        {
+            Tag = "reopen-direct",
+            Width = 120,
+            Height = 80,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(16),
+            Content = new Border { Background = Brushes.OrangeRed },
+        };
+        var overlayHero = new Hero
+        {
+            Tag = "reopen-direct",
+            Content = new Border { Background = Brushes.Teal },
+        };
+        var overlay = new HeroOverlay
+        {
+            IsAnimationEnabled = true,
+            TransitionDuration = TimeSpan.FromMilliseconds(50),
+            Content = new Panel { Margin = new Thickness(32), Children = { overlayHero } },
+        };
+        var host = new HeroHost
+        {
+            Duration = TimeSpan.FromMilliseconds(50),
+            IsAnimationEnabled = true,
+            Content = new Panel
+            {
+                Children =
+                {
+                    new Border { Background = Brushes.White, Child = sourceHero },
+                    overlay,
+                },
+            },
+        };
+        var window = new Window { Width = 500, Height = 360, Content = host };
+
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+
+            overlay.IsOpen = true;
+            await Task.Delay(140);
+            overlay.IsOpen = false;
+            await Task.Delay(140);
+            Dispatcher.UIThread.RunJobs();
+
+            overlay.IsOpen = true;
+            await Task.Delay(150);
+            Dispatcher.UIThread.RunJobs();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+
+            using WriteableBitmap? bmp = window.CaptureRenderedFrame();
+            Assert.NotNull(bmp);
+            using ILockedFramebuffer fb = bmp!.Lock();
+            byte[] row = new byte[fb.RowBytes];
+            Marshal.Copy(fb.Address + (280 * fb.RowBytes), row, 0, row.Length);
+            int idx = 400 * 4;
+            Color px = fb.Format == PixelFormats.Rgba8888
+                ? Color.FromArgb(row[idx + 3], row[idx], row[idx + 1], row[idx + 2])
+                : Color.FromArgb(row[idx + 3], row[idx + 2], row[idx + 1], row[idx]);
+            Assert.True(px.G > 100 && px.B > 100 && px.R < 50, $"HeroOverlay 2nd open after direct exit was stuck shrunken/translated: {px}");
+        }
+        finally
+        {
+            window.Close();
+        }
     }
 }

@@ -48,6 +48,7 @@ public class BackdropBlur : ContentControl
 
     static BackdropBlur()
     {
+        ClipToBoundsProperty.OverrideDefaultValue<BackdropBlur>(false);
         AffectsRender<BackdropBlur>(
             BlurRadiusProperty,
             RenderScaleProperty,

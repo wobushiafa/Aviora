@@ -4,6 +4,7 @@ using Avalonia.Controls.Metadata;
 using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
+using Avalonia.Data;
 using Avalonia.Layout;
 using Avalonia.LogicalTree;
 using Avalonia.Media;
@@ -112,6 +113,8 @@ public class ProgressRing : RangeBase
 
     static ProgressRing()
     {
+        ValueProperty.OverrideMetadata<ProgressRing>(
+            new StyledPropertyMetadata<double>(defaultBindingMode: BindingMode.OneWay));
         AffectsRender<ProgressRing>(
             ValueProperty,
             MinimumProperty,

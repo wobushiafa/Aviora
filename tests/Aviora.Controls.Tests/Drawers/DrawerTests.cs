@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Animation;
 using Avalonia.Animation.Easings;
@@ -9,6 +10,8 @@ using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform;
 using Avalonia.Rendering.Composition;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -1376,6 +1379,92 @@ public class DrawerTests
 
         public void Complete(IDrawerHost host, string hostId, object? result, DrawerCloseReason reason)
         {
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Animated_drawer_reopen_after_Right_close_and_Top_Push_does_not_retain_stale_compositor_translation()
+    {
+        var service = new DrawerService();
+        var drawer = new Drawer
+        {
+            Service = service,
+            IsAnimationEnabled = true,
+            PaneAnimationDuration = TimeSpan.FromMilliseconds(45),
+            OverlayAnimationDuration = TimeSpan.FromMilliseconds(45),
+            Content = new Border { Background = Brushes.DarkSlateGray },
+        };
+        var window = new Window { Width = 600, Height = 400, Content = drawer };
+
+        static Color SampleRenderedPixel(Window w, int x, int y)
+        {
+            Dispatcher.UIThread.RunJobs();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            using WriteableBitmap? bmp = w.CaptureRenderedFrame();
+            Assert.NotNull(bmp);
+            using ILockedFramebuffer fb = bmp!.Lock();
+            byte[] row = new byte[fb.RowBytes];
+            Marshal.Copy(fb.Address + (y * fb.RowBytes), row, 0, row.Length);
+            int idx = x * 4;
+            return fb.Format == PixelFormats.Rgba8888
+                ? Color.FromArgb(row[idx + 3], row[idx], row[idx + 1], row[idx + 2])
+                : Color.FromArgb(row[idx + 3], row[idx + 2], row[idx + 1], row[idx]);
+        }
+
+        try
+        {
+            window.Show();
+            await FlushDispatcherAsync();
+
+            // 1. Open Right and close (compositor animates Translation to +200).
+            Task<DrawerResult> right = service.ShowAsync(new DrawerRequest(new Border { Background = Brushes.White })
+            {
+                Placement = DrawerPlacement.Right,
+                DisplayMode = DrawerDisplayMode.Overlay,
+                Size = 200,
+                IsAnimationEnabled = true,
+            });
+            await Task.Delay(120);
+            Assert.True(drawer.TryClose());
+            await right;
+            await Task.Delay(120);
+
+            // 2. Open Top Overlay — left portion (60, 60) must be white (NOT shifted +200 right).
+            Task<DrawerResult> topOverlay = service.ShowAsync(new DrawerRequest(new Border { Background = Brushes.White })
+            {
+                Placement = DrawerPlacement.Top,
+                DisplayMode = DrawerDisplayMode.Overlay,
+                Size = 180,
+                IsAnimationEnabled = true,
+            });
+            await Task.Delay(140);
+            Color topLeftPx = SampleRenderedPixel(window, 60, 60);
+            Assert.True(
+                topLeftPx.R > 240 && topLeftPx.G > 240 && topLeftPx.B > 240,
+                $"Top drawer after Right close was shifted off-origin; pixel(60,60)={topLeftPx}");
+            Assert.True(drawer.TryClose());
+            await topOverlay;
+            await Task.Delay(120);
+
+            // 3. Open Top Push — pane (300, 60) must be white (NOT shifted -180 off the top).
+            Task<DrawerResult> topPush = service.ShowAsync(new DrawerRequest(new Border { Background = Brushes.White })
+            {
+                Placement = DrawerPlacement.Top,
+                DisplayMode = DrawerDisplayMode.Push,
+                Size = 180,
+                IsAnimationEnabled = true,
+            });
+            await Task.Delay(140);
+            Color pushPx = SampleRenderedPixel(window, 300, 60);
+            Assert.True(
+                pushPx.R > 240 && pushPx.G > 240 && pushPx.B > 240,
+                $"Top Push drawer after Top close was shifted off-screen; pixel(300,60)={pushPx}");
+            Assert.True(drawer.TryClose());
+            await topPush;
+        }
+        finally
+        {
+            window.Close();
         }
     }
 }

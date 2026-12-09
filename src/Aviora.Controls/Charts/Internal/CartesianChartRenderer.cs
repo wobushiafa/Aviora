@@ -547,8 +547,9 @@ internal abstract class CartesianChartRenderer<TChart>
                 if (!string.IsNullOrWhiteSpace(axis.Title))
                 {
                     FormattedText titleFt = FormatText(chart, axis.Title!, chart.YAxisFontSize, labelBrush);
-                    // Vertical rotated title uses the text's line height as horizontal width.
-                    titleThickness = Math.Ceiling(titleFt.Height + AxisTitleGap);
+                    // Vertical rotated title uses the text's line height as horizontal width,
+                    // plus gap from tick labels and a small outer breathing margin.
+                    titleThickness = Math.Ceiling(titleFt.Height + AxisTitleGap + 4);
                 }
 
                 reservedWidth = labelAreaWidth + titleThickness;
@@ -1460,8 +1461,8 @@ internal abstract class CartesianChartRenderer<TChart>
                 FormattedText titleText = FormatText(chart, yAxis.Axis!.Title!, chart.YAxisFontSize, labelBrush);
                 double centerY = state.Layout.Plot.Center.Y;
                 double titleCenterX = isRight
-                    ? axisX + yAxis.LabelAreaWidth + (titleText.Height / 2)
-                    : Math.Max(titleText.Height / 2, axisX - yAxis.LabelAreaWidth - (titleText.Height / 2));
+                    ? axisX + yAxis.LabelAreaWidth + AxisTitleGap + (titleText.Height / 2)
+                    : Math.Max(titleText.Height / 2, axisX - yAxis.LabelAreaWidth - AxisTitleGap - (titleText.Height / 2));
                 double angle = isRight ? Math.PI / 2.0 : -Math.PI / 2.0;
                 Matrix titleTransform = Matrix.CreateTranslation(-titleText.Width / 2, -titleText.Height / 2) *
                                         Matrix.CreateRotation(angle) *

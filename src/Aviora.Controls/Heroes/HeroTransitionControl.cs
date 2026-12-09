@@ -234,7 +234,7 @@ public class HeroTransitionControl : ContentControl
         }
         else
         {
-            presenterVisual.Opacity = 1.0f;
+            OverlayCompositionAnimator.SetOpacityForced(presenterVisual, 1.0f);
         }
 
         switch (TransitionMode)

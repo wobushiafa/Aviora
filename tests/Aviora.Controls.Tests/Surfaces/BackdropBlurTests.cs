@@ -556,4 +556,56 @@ public class BackdropBlurTests
     }
 
     private static byte Channel(byte[] pixels, int x, int y, int channel, int size = Size) => pixels[(y * size + x) * 4 + channel];
+
+    [AvaloniaFact]
+    public void BackdropBlur_does_not_clip_BoxShadow_to_rectangular_bounds_when_CornerRadius_is_large()
+    {
+        var blur = new BackdropBlur
+        {
+            Width = 100,
+            Height = 100,
+            BlurRadius = 0,
+            Background = Brushes.White,
+            CornerRadius = new CornerRadius(48),
+            BoxShadow = BoxShadows.Parse("0 0 16 4 #CC000000"),
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Center,
+            VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center,
+        };
+        Assert.False(blur.ClipToBounds);
+
+        var window = new Window
+        {
+            Width = Size,
+            Height = Size,
+            Content = new Grid
+            {
+                Background = Brushes.White,
+                Children = { blur },
+            },
+        };
+
+        try
+        {
+            window.Show();
+            byte[] pixels = Capture(window);
+
+            // Blur bounds sit at [30..130, 30..130] inside 160x160 window.
+            // Just outside the left edge at vertical midpoint (x=24, y=80), the BoxShadow MUST bleed out
+            // (darker than pure white 255) instead of being clipped sharply at x=30.
+            byte outsideEdge = Channel(pixels, 24, 80, 0);
+            Assert.True(outsideEdge < 230, $"BoxShadow was clipped at BackdropBlur bounds! pixel={outsideEdge}");
+
+            // At the outer corner of the bounding box (x=31, y=31, well outside the 48px rounded corner),
+            // there must be no sharp rectangular shadow cutoff between x=29 and x=31.
+            byte justOutsideCorner = Channel(pixels, 29, 31, 0);
+            byte justInsideCorner = Channel(pixels, 31, 31, 0);
+            Assert.True(
+                Math.Abs(justInsideCorner - justOutsideCorner) < 16,
+                $"Rectangular shadow clip discontinuity detected at bounding corner: outside={justOutsideCorner}, inside={justInsideCorner}");
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
 }

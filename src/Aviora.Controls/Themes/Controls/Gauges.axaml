@@ -19,6 +19,7 @@
     <Setter Property="TickLabelBrush" Value="{DynamicResource AvioraTextMutedBrush}" />
     <Setter Property="NeedleBrush" Value="{DynamicResource AvioraAccentStrongBrush}" />
     <Setter Property="PivotBrush" Value="{DynamicResource AvioraAccentStrongBrush}" />
+    <Setter Property="TextElement.Foreground" Value="{DynamicResource AvioraTextBrush}" />
     <Setter Property="HorizontalContentAlignment" Value="Center" />
     <Setter Property="VerticalContentAlignment" Value="Center" />
     <Setter Property="Template">
@@ -38,6 +39,7 @@
     <Setter Property="TickLabelBrush" Value="{DynamicResource AvioraTextMutedBrush}" />
     <Setter Property="NeedleBrush" Value="{DynamicResource AvioraDangerBrush}" />
     <Setter Property="PivotBrush" Value="{DynamicResource AvioraAccentStrongBrush}" />
+    <Setter Property="TextElement.Foreground" Value="{DynamicResource AvioraTextBrush}" />
     <Setter Property="HorizontalContentAlignment" Value="Center" />
     <Setter Property="VerticalContentAlignment" Value="Center" />
     <Setter Property="Template">

@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Animation;
 using Avalonia.Animation.Easings;
@@ -10,6 +11,8 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform;
 using Avalonia.Rendering.Composition;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -1602,6 +1605,65 @@ public class DialogTests
 
         public void Complete(IDialogHost host, string hostId, object? result, DialogCloseReason reason)
         {
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Animated_dialog_reopen_resets_compositor_scale_and_opacity_cleanly()
+    {
+        var service = new DialogService();
+        var dialog = new Dialog
+        {
+            Service = service,
+            IsAnimationEnabled = true,
+            AnimationDuration = TimeSpan.FromMilliseconds(45),
+            Content = new Border { Background = Brushes.DarkSlateBlue },
+        };
+        var window = new Window { Width = 600, Height = 400, Content = dialog };
+
+        try
+        {
+            window.Show();
+            await FlushDispatcherAsync();
+
+            Task<DialogResult> first = service.ShowAsync(new DialogRequest(new Border
+            {
+                Width = 240,
+                Height = 140,
+                Background = Brushes.White,
+            }) { IsAnimationEnabled = true });
+            await Task.Delay(130);
+            Assert.True(dialog.TryClose());
+            await first;
+            await Task.Delay(130);
+
+            Task<DialogResult> second = service.ShowAsync(new DialogRequest(new Border
+            {
+                Width = 240,
+                Height = 140,
+                Background = Brushes.White,
+            }) { IsAnimationEnabled = true });
+            await Task.Delay(140);
+
+            Dispatcher.UIThread.RunJobs();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            using WriteableBitmap? bmp = window.CaptureRenderedFrame();
+            Assert.NotNull(bmp);
+            using ILockedFramebuffer fb = bmp!.Lock();
+            byte[] row = new byte[fb.RowBytes];
+            Marshal.Copy(fb.Address + (200 * fb.RowBytes), row, 0, row.Length);
+            int idx = 300 * 4;
+            Color centerPx = fb.Format == PixelFormats.Rgba8888
+                ? Color.FromArgb(row[idx + 3], row[idx], row[idx + 1], row[idx + 2])
+                : Color.FromArgb(row[idx + 3], row[idx + 2], row[idx + 1], row[idx]);
+            Assert.True(centerPx.R > 240 && centerPx.G > 240 && centerPx.B > 240, $"Reopened Dialog was not visible: {centerPx}");
+
+            Assert.True(dialog.TryClose());
+            await second;
+        }
+        finally
+        {
+            window.Close();
         }
     }
 }

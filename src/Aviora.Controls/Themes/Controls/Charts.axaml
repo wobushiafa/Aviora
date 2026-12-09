@@ -14,6 +14,7 @@
     <Setter Property="ToolTipTextBrush" Value="{DynamicResource AvioraTextBrush}" />
     <Setter Property="ToolTipBorderBrush" Value="{DynamicResource AvioraBorderBrush}" />
     <Setter Property="ToolTipBorderThickness" Value="1" />
+    <Setter Property="BoxZoomBorderBrush" Value="{DynamicResource AvioraAccentBrush}" />
   </ControlTheme>
 
   <ControlTheme x:Key="{x:Type controls:ColumnChart}"
@@ -31,6 +32,7 @@
     <Setter Property="ToolTipTextBrush" Value="{DynamicResource AvioraTextBrush}" />
     <Setter Property="ToolTipBorderBrush" Value="{DynamicResource AvioraBorderBrush}" />
     <Setter Property="ToolTipBorderThickness" Value="1" />
+    <Setter Property="BoxZoomBorderBrush" Value="{DynamicResource AvioraAccentBrush}" />
   </ControlTheme>
 
   <ControlTheme x:Key="{x:Type controls:LineChart}"
@@ -49,5 +51,6 @@
     <Setter Property="ToolTipTextBrush" Value="{DynamicResource AvioraTextBrush}" />
     <Setter Property="ToolTipBorderBrush" Value="{DynamicResource AvioraBorderBrush}" />
     <Setter Property="ToolTipBorderThickness" Value="1" />
+    <Setter Property="BoxZoomBorderBrush" Value="{DynamicResource AvioraAccentBrush}" />
   </ControlTheme>
 </ResourceDictionary>
