@@ -3,8 +3,10 @@ using Avalonia;
 using Avalonia.Animation.Easings;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Layout;
+using Avalonia.Media;
 using Avalonia.Threading;
 using Aviora.Presentation.Toasts;
 
@@ -359,6 +361,208 @@ public class ToastTests
         {
             Duration = TimeSpan.Zero,
         }, TestContext.Current.CancellationToken));
+    }
+
+    [AvaloniaFact]
+    public async Task Animated_toast_starts_offset_without_premature_transitions_until_first_frame_commits()
+    {
+        var service = new ToastService();
+        var host = new ToastHost
+        {
+            Service = service,
+            IsAnimationEnabled = true,
+            DefaultDuration = Timeout.InfiniteTimeSpan,
+            EntryAnimationDuration = TimeSpan.FromMilliseconds(160),
+            SlideDistance = 16,
+            Placement = ToastPlacement.TopRight,
+        };
+        var window = new Window { Width = 600, Height = 400, Content = host };
+
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            Dispatcher.UIThread.RunJobs();
+
+            double? opacityOnOpen = null;
+            double? offsetXOnOpen = null;
+            Avalonia.Animation.Transitions? controlTransitionsOnOpen = null;
+            Avalonia.Animation.Transitions? transformTransitionsOnOpen = null;
+            bool observedDuringFirstFrame = false;
+            double? opacityDuringFirstFrame = null;
+            double? offsetXDuringFirstFrame = null;
+            Avalonia.Animation.Transitions? controlTransitionsDuringFirstFrame = null;
+            Avalonia.Animation.Transitions? transformTransitionsDuringFirstFrame = null;
+
+            host.ToastOpened += (_, args) =>
+            {
+                var openedGroup = Assert.IsType<TransformGroup>(args.Toast.RenderTransform);
+                var openedTransform = Assert.IsType<TranslateTransform>(openedGroup.Children[1]);
+                opacityOnOpen = args.Toast.Opacity;
+                offsetXOnOpen = openedTransform.X;
+                controlTransitionsOnOpen = args.Toast.Transitions;
+                transformTransitionsOnOpen = openedTransform.Transitions;
+
+                window.RequestAnimationFrame(_ =>
+                {
+                    observedDuringFirstFrame = true;
+                    opacityDuringFirstFrame = args.Toast.Opacity;
+                    offsetXDuringFirstFrame = openedTransform.X;
+                    controlTransitionsDuringFirstFrame = args.Toast.Transitions;
+                    transformTransitionsDuringFirstFrame = openedTransform.Transitions;
+                });
+            };
+
+            service.Show(Persistent("animated"));
+            await FlushDispatcherAsync();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            Dispatcher.UIThread.RunJobs();
+
+            Toast toast = Assert.Single(host.ActiveToasts);
+            var group = Assert.IsType<TransformGroup>(toast.RenderTransform);
+            var entryTransform = Assert.IsType<TranslateTransform>(group.Children[1]);
+
+            Assert.Equal(0, opacityOnOpen);
+            Assert.Equal(16, offsetXOnOpen);
+            Assert.Null(controlTransitionsOnOpen);
+            Assert.Null(transformTransitionsOnOpen);
+            Assert.True(observedDuringFirstFrame);
+            Assert.Equal(0, opacityDuringFirstFrame);
+            Assert.Equal(16, offsetXDuringFirstFrame);
+            Assert.Null(controlTransitionsDuringFirstFrame);
+            Assert.Null(transformTransitionsDuringFirstFrame);
+
+            Assert.NotNull(toast.Transitions);
+            Assert.NotNull(entryTransform.Transitions);
+
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            Dispatcher.UIThread.RunJobs();
+            await Task.Delay(50);
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.InRange(entryTransform.X, 0.1, 15.9);
+
+            await Task.Delay(200);
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            await FlushDispatcherAsync();
+
+            Assert.Equal(1, toast.Opacity);
+            Assert.Equal(0, entryTransform.X);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Dismissing_toast_while_entry_is_pending_completes_immediately()
+    {
+        var service = new ToastService();
+        var host = new ToastHost
+        {
+            Service = service,
+            IsAnimationEnabled = true,
+            DefaultDuration = Timeout.InfiniteTimeSpan,
+            EntryAnimationDuration = TimeSpan.FromMilliseconds(160),
+            ExitAnimationDuration = TimeSpan.FromMilliseconds(160),
+        };
+        var window = new Window { Width = 600, Height = 400, Content = host };
+
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            IToastSession session = service.Show(Persistent("ephemeral"));
+            Assert.True(session.Dismiss());
+
+            Assert.Equal(ToastDismissReason.Programmatic, await session.Completion);
+            Assert.Empty(host.ActiveToasts);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Reflow_snaps_without_transition_then_animates_after_first_frame_commits()
+    {
+        var service = new ToastService();
+        var host = new ToastHost
+        {
+            Service = service,
+            IsAnimationEnabled = true,
+            DefaultDuration = Timeout.InfiniteTimeSpan,
+            EntryAnimationDuration = TimeSpan.FromMilliseconds(40),
+            ReflowAnimationDuration = TimeSpan.FromMilliseconds(160),
+            Placement = ToastPlacement.TopRight,
+        };
+        var window = new Window { Width = 600, Height = 400, Content = host };
+
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            service.Show(Persistent("first"));
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            await Task.Delay(80);
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            await FlushDispatcherAsync();
+
+            Toast first = Assert.Single(host.ActiveToasts);
+            var firstGroup = Assert.IsType<TransformGroup>(first.RenderTransform);
+            var reflowTransform = Assert.IsType<TranslateTransform>(firstGroup.Children[0]);
+
+            double? reflowYOnInsert = null;
+            Avalonia.Animation.Transitions? reflowTransitionsOnInsert = null;
+            bool observedDuringFirstFrame = false;
+            double? reflowYDuringFirstFrame = null;
+            Avalonia.Animation.Transitions? reflowTransitionsDuringFirstFrame = null;
+
+            host.ToastOpened += (_, args) =>
+            {
+                if (!Equals(args.Request.Content, "second"))
+                {
+                    return;
+                }
+
+                reflowYOnInsert = reflowTransform.Y;
+                reflowTransitionsOnInsert = reflowTransform.Transitions;
+                window.RequestAnimationFrame(_ =>
+                {
+                    observedDuringFirstFrame = true;
+                    reflowYDuringFirstFrame = reflowTransform.Y;
+                    reflowTransitionsDuringFirstFrame = reflowTransform.Transitions;
+                });
+            };
+
+            service.Show(Persistent("second"));
+            await FlushDispatcherAsync();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.NotNull(reflowYOnInsert);
+            Assert.True(reflowYOnInsert < 0);
+            Assert.Null(reflowTransitionsOnInsert);
+            Assert.True(observedDuringFirstFrame);
+            Assert.True(reflowYDuringFirstFrame < 0);
+            Assert.Null(reflowTransitionsDuringFirstFrame);
+            Assert.NotNull(reflowTransform.Transitions);
+
+            await Task.Delay(220);
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            await FlushDispatcherAsync();
+
+            Assert.Equal(0, reflowTransform.Y);
+        }
+        finally
+        {
+            window.Close();
+        }
     }
 
     private static ToastHost CreateHost(IToastHostService service) => new()

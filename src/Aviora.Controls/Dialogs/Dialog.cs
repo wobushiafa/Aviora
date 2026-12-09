@@ -11,6 +11,7 @@ using Avalonia.Media;
 using Avalonia.Media.Immutable;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Aviora.Controls.Internal;
 using Aviora.Presentation.Dialogs;
 
 namespace Aviora.Controls;
@@ -171,6 +172,8 @@ public class Dialog : ContentControl, IDialogHost
     private string? _attachedHostId;
     private bool _internalChange;
     private bool _isPresented;
+    private bool _isVisualOpen;
+    private bool _isOpenTransitionPending;
     private int _transitionVersion;
 
     static Dialog()
@@ -181,8 +184,8 @@ public class Dialog : ContentControl, IDialogHost
         IsAnimationEnabledProperty.Changed.AddClassHandler<Dialog>((dialog, _) => dialog.ConfigureTransitions());
         AnimationDurationProperty.Changed.AddClassHandler<Dialog>((dialog, _) => dialog.ConfigureTransitions());
         AnimationEasingProperty.Changed.AddClassHandler<Dialog>((dialog, _) => dialog.ConfigureTransitions());
-        IsOverlayVisibleProperty.Changed.AddClassHandler<Dialog>((dialog, _) => dialog.ApplyVisualState(dialog.IsOpen));
-        IsLightDismissEnabledProperty.Changed.AddClassHandler<Dialog>((dialog, _) => dialog.ApplyVisualState(dialog.IsOpen));
+        IsOverlayVisibleProperty.Changed.AddClassHandler<Dialog>((dialog, _) => dialog.ApplyVisualState(dialog._isVisualOpen));
+        IsLightDismissEnabledProperty.Changed.AddClassHandler<Dialog>((dialog, _) => dialog.ApplyVisualState(dialog._isVisualOpen));
     }
 
     /// <summary>Gets or sets the content displayed in the dialog.</summary>
@@ -350,8 +353,16 @@ public class Dialog : ContentControl, IDialogHost
             _surface.RenderTransformOrigin = RelativePoint.Center;
         }
 
-        ConfigureTransitions();
-        ApplyVisualState(IsOpen);
+        if (_isOpenTransitionPending)
+        {
+            ClearTransitions();
+            ApplyVisualState(false);
+        }
+        else
+        {
+            ApplyVisualState(_isVisualOpen);
+            ConfigureTransitions();
+        }
     }
 
     /// <inheritdoc />
@@ -528,6 +539,11 @@ public class Dialog : ContentControl, IDialogHost
         {
             _previousFocus = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement();
             Opening?.Invoke(this, new DialogOpeningEventArgs(_activeRequest));
+            if (!IsOpen)
+            {
+                return;
+            }
+
             BeginOpen();
         }
         else
@@ -550,35 +566,89 @@ public class Dialog : ContentControl, IDialogHost
     {
         _transitionVersion++;
         var version = _transitionVersion;
-        ClearTransitions();
-        _isPresented = true;
-        ApplyVisualState(false);
-        ConfigureTransitions();
-        DispatcherTimer.RunOnce(() =>
-        {
-            if (!IsOpen || version != _transitionVersion)
-            {
-                return;
-            }
+        TimeSpan openDuration = GetEffectiveAnimationDuration();
 
+        if (openDuration <= TimeSpan.Zero)
+        {
+            _isOpenTransitionPending = false;
+            _isPresented = true;
+            _isVisualOpen = true;
+            ClearTransitions();
+            ApplyVisualState(true);
+            ConfigureTransitions();
+            FocusDialogContent();
+            Opened?.Invoke(this, EventArgs.Empty);
+            return;
+        }
+
+        if (_isPresented && _surface is not null && _overlay is not null && !_isOpenTransitionPending)
+        {
+            ConfigureTransitions();
+            _isVisualOpen = true;
             ApplyVisualState(true);
             FocusDialogContent();
-            DispatcherTimer.RunOnce(() =>
-            {
-                if (version == _transitionVersion && IsOpen)
-                {
-                    Opened?.Invoke(this, EventArgs.Empty);
-                }
-            }, IsAnimationEnabled ? AnimationDuration : TimeSpan.Zero, DispatcherPriority.Render);
-        }, TimeSpan.Zero, DispatcherPriority.Render);
+            ScheduleOpened(version, openDuration);
+            return;
+        }
+
+        _isOpenTransitionPending = true;
+        ClearTransitions();
+        _isPresented = true;
+        _isVisualOpen = false;
+        ApplyVisualState(false);
+
+        PresentationFrameScheduler.ScheduleAfterFirstFrame(this, () => StartOpenTransition(version));
     }
+
+    private void StartOpenTransition(int version)
+    {
+        if (!IsOpen || version != _transitionVersion)
+        {
+            return;
+        }
+
+        _isOpenTransitionPending = false;
+        ConfigureTransitions();
+        _isVisualOpen = true;
+        ApplyVisualState(true);
+        FocusDialogContent();
+        ScheduleOpened(version, GetEffectiveAnimationDuration());
+    }
+
+    private void ScheduleOpened(int version, TimeSpan duration)
+    {
+        if (duration <= TimeSpan.Zero)
+        {
+            if (version == _transitionVersion && IsOpen)
+            {
+                Opened?.Invoke(this, EventArgs.Empty);
+            }
+
+            return;
+        }
+
+        DispatcherTimer.RunOnce(() =>
+        {
+            if (version == _transitionVersion && IsOpen)
+            {
+                Opened?.Invoke(this, EventArgs.Empty);
+            }
+        }, duration, DispatcherPriority.Render);
+    }
+
+    private TimeSpan GetEffectiveAnimationDuration() =>
+        IsAnimationEnabled ? AnimationDuration : TimeSpan.Zero;
 
     private void BeginClose(DialogCloseReason reason, object? result)
     {
         _transitionVersion++;
         var version = _transitionVersion;
+        bool wasOpenTransitionPending = _isOpenTransitionPending;
+        _isOpenTransitionPending = false;
+        _isVisualOpen = false;
+        ConfigureTransitions();
         ApplyVisualState(false);
-        var duration = _isPresented && _surface is not null && IsAnimationEnabled
+        var duration = !wasOpenTransitionPending && _isPresented && _surface is not null && IsAnimationEnabled
             ? AnimationDuration
             : TimeSpan.Zero;
         if (duration <= TimeSpan.Zero)
@@ -683,7 +753,7 @@ public class Dialog : ContentControl, IDialogHost
 
     private void ConfigureTransitions()
     {
-        if (_overlay is null || _surface is null || _scaleTransform is null)
+        if (_isOpenTransitionPending || _overlay is null || _surface is null || _scaleTransform is null)
         {
             return;
         }

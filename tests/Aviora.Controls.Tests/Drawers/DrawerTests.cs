@@ -634,6 +634,206 @@ public class DrawerTests
         }
     }
 
+    [AvaloniaFact]
+    public async Task First_open_preserves_initial_offset_until_first_frame_commits_and_animates_to_open()
+    {
+        var drawer = new Drawer
+        {
+            DrawerSize = 400,
+            Placement = DrawerPlacement.Right,
+            DrawerContent = "pane",
+            PaneAnimationDuration = TimeSpan.FromMilliseconds(160),
+            OverlayAnimationDuration = TimeSpan.FromMilliseconds(120),
+        };
+        var openedCount = 0;
+        drawer.Opened += (_, _) => openedCount++;
+        var window = new Window { Width = 800, Height = 500, Content = drawer };
+
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            Dispatcher.UIThread.RunJobs();
+
+            var pane = drawer.GetVisualDescendants()
+                .OfType<Border>()
+                .Single(control => control.Name == "PART_PaneSurface");
+            var overlay = drawer.GetVisualDescendants()
+                .OfType<Border>()
+                .Single(control => control.Name == "PART_Overlay");
+            var transform = Assert.IsType<TranslateTransform>(pane.RenderTransform);
+
+            Assert.False(pane.IsVisible);
+            Assert.False(overlay.IsVisible);
+
+            drawer.IsOpen = true;
+            // Simulate synchronous work on the UI thread immediately after opening.
+            Thread.Sleep(40);
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Render);
+
+            // Before Frame 0 commits, the start state must remain intact without premature transitions.
+            Assert.True(pane.IsVisible);
+            Assert.True(overlay.IsVisible);
+            Assert.Equal(400, transform.X);
+            Assert.Equal(0, overlay.Opacity);
+            Assert.Null(transform.Transitions);
+            Assert.Null(overlay.Transitions);
+            Assert.Equal(0, openedCount);
+
+            // Commit Frame 0 (RAF -> Layout/Paint/Commit -> Loaded).
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.NotNull(transform.Transitions);
+            Assert.NotNull(overlay.Transitions);
+
+            // Advance past the first animation tick and verify mid-flight interpolation occurs.
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            Dispatcher.UIThread.RunJobs();
+            await Task.Delay(50);
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.InRange(transform.X, 1, 399);
+
+            // Wait for the transition duration to finish.
+            await Task.Delay(200);
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            await FlushDispatcherAsync();
+
+            Assert.Equal(0, transform.X);
+            Assert.Equal(1, overlay.Opacity);
+            Assert.Equal(1, openedCount);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task First_open_with_auto_size_measures_pane_offset_before_starting_transition()
+    {
+        var drawer = new Drawer
+        {
+            Placement = DrawerPlacement.Right,
+            DrawerContent = new Border { Width = 320, Height = 200 },
+            PaneAnimationDuration = TimeSpan.FromMilliseconds(160),
+            OverlayAnimationDuration = TimeSpan.FromMilliseconds(120),
+        };
+        var window = new Window { Width = 800, Height = 500, Content = drawer };
+
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            Dispatcher.UIThread.RunJobs();
+
+            var pane = drawer.GetVisualDescendants()
+                .OfType<Border>()
+                .Single(control => control.Name == "PART_PaneSurface");
+            var transform = Assert.IsType<TranslateTransform>(pane.RenderTransform);
+
+            Assert.Equal(0, pane.Bounds.Width);
+            Assert.Equal(0, transform.X);
+
+            drawer.IsOpen = true;
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Render);
+
+            // Layout measures the auto-sized pane and snaps the offscreen offset before Frame 0 commits.
+            Assert.Equal(320, pane.Bounds.Width);
+            Assert.Equal(320, transform.X);
+            Assert.Null(transform.Transitions);
+
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            Dispatcher.UIThread.RunJobs();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            Dispatcher.UIThread.RunJobs();
+            await Task.Delay(50);
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.InRange(transform.X, 1, 319);
+
+            await Task.Delay(200);
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            await FlushDispatcherAsync();
+
+            Assert.Equal(0, transform.X);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Closing_while_open_is_pending_cancels_open_and_restores_transitions()
+    {
+        var drawer = new Drawer
+        {
+            DrawerSize = 300,
+            DrawerContent = "pane",
+            PaneAnimationDuration = TimeSpan.FromMilliseconds(120),
+            OverlayAnimationDuration = TimeSpan.FromMilliseconds(120),
+        };
+        var openedCount = 0;
+        var closedCount = 0;
+        drawer.Opened += (_, _) => openedCount++;
+        drawer.Closed += (_, _) => closedCount++;
+        var window = new Window { Width = 800, Height = 500, Content = drawer };
+
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            var pane = drawer.GetVisualDescendants()
+                .OfType<Border>()
+                .Single(control => control.Name == "PART_PaneSurface");
+            var overlay = drawer.GetVisualDescendants()
+                .OfType<Border>()
+                .Single(control => control.Name == "PART_Overlay");
+            var transform = Assert.IsType<TranslateTransform>(pane.RenderTransform);
+
+            drawer.IsOpen = true;
+            Assert.True(drawer.TryClose());
+
+            Assert.Equal(1, closedCount);
+            Assert.Equal(0, openedCount);
+            Assert.False(pane.IsVisible);
+            Assert.False(overlay.IsVisible);
+            Assert.NotNull(transform.Transitions);
+            Assert.NotNull(overlay.Transitions);
+
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            await Task.Delay(160);
+            await FlushDispatcherAsync();
+
+            Assert.Equal(0, openedCount);
+            Assert.False(pane.IsVisible);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [Fact]
+    public void Opening_fires_before_Opened_when_animation_is_disabled()
+    {
+        var events = new List<string>();
+        var drawer = new Drawer { IsAnimationEnabled = false };
+        drawer.Opening += (_, _) => events.Add("Opening");
+        drawer.Opened += (_, _) => events.Add("Opened");
+
+        drawer.IsOpen = true;
+
+        Assert.Equal(["Opening", "Opened"], events);
+    }
+
     private sealed class RecordingDrawerHostService : IDrawerHostService
     {
         public IDrawerHost? AttachedHost { get; private set; }

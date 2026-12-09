@@ -13,6 +13,7 @@ using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Aviora.Controls.Internal;
 using Aviora.Presentation.Toasts;
 
 namespace Aviora.Controls;
@@ -423,13 +424,24 @@ public class ToastHost : ContentControl, IToastHost
         control.RenderTransformOrigin = RelativePoint.Center;
 
         TimeSpan duration = presentation.Request.Duration ?? DefaultDuration;
+        TimeSpan entryDuration = GetEntryAnimationDuration();
         var entry = new ToastEntry(presentation, control, transform, reflowTransform, placement, duration);
         control.DismissRequested += OnToastDismissRequested;
         control.PointerEntered += OnToastPointerEntered;
         control.PointerExited += OnToastPointerExited;
-        ConfigureTransitions(entry, EntryAnimationEasing, GetEntryAnimationDuration());
         ConfigureReflowTransition(entry);
-        ApplyOffset(entry);
+
+        if (entryDuration <= TimeSpan.Zero)
+        {
+            control.Opacity = 1;
+            ConfigureTransitions(entry, EntryAnimationEasing, TimeSpan.Zero);
+        }
+        else
+        {
+            ApplyOffset(entry);
+            entry.IsEntryPending = true;
+        }
+
         Dictionary<ToastEntry, double> previousPositions = CapturePanelPositions(placement);
         _activeEntries.Add(entry);
         AddToPanel(entry);
@@ -437,21 +449,39 @@ public class ToastHost : ContentControl, IToastHost
         ActiveCount = _activeEntries.Count;
         ToastOpened?.Invoke(this, new ToastOpenedEventArgs(presentation.Id, presentation.Request, control));
 
-        DispatcherTimer.RunOnce(() =>
+        if (entryDuration <= TimeSpan.Zero)
         {
-            if (entry.IsClosing || !_activeEntries.Contains(entry))
-            {
-                return;
-            }
+            StartLifetime(entry);
+            return;
+        }
 
-            control.Opacity = 1;
-            transform.X = 0;
-            transform.Y = 0;
+        PresentationFrameScheduler.ScheduleAfterFirstFrame(control, () => StartEntryTransition(entry));
+    }
+
+    private void StartEntryTransition(ToastEntry entry)
+    {
+        if (entry.IsClosing || !_activeEntries.Contains(entry))
+        {
+            return;
+        }
+
+        entry.IsEntryPending = false;
+        TimeSpan entryDuration = GetEntryAnimationDuration();
+        ConfigureTransitions(entry, EntryAnimationEasing, entryDuration);
+        entry.Control.Opacity = 1;
+        entry.Transform.X = 0;
+        entry.Transform.Y = 0;
+        if (entryDuration <= TimeSpan.Zero)
+        {
+            StartLifetime(entry);
+        }
+        else
+        {
             DispatcherTimer.RunOnce(
                 () => StartLifetime(entry),
-                GetEntryAnimationDuration(),
+                entryDuration,
                 DispatcherPriority.Normal);
-        }, TimeSpan.Zero, DispatcherPriority.Render);
+        }
     }
 
     private void RequestDismiss(Guid id, ToastDismissReason reason)
@@ -464,13 +494,15 @@ public class ToastHost : ContentControl, IToastHost
 
     private void BeginDismiss(ToastEntry entry, ToastDismissReason reason)
     {
+        bool wasEntryPending = entry.IsEntryPending;
+        entry.IsEntryPending = false;
         entry.IsClosing = true;
         StopLifetime(entry, preserveRemaining: false);
-        TimeSpan duration = GetExitAnimationDuration();
+        TimeSpan duration = wasEntryPending ? TimeSpan.Zero : GetExitAnimationDuration();
         ConfigureTransitions(entry, ExitAnimationEasing, duration);
         entry.Control.Opacity = 0;
         ApplyOffset(entry);
-        if (duration == TimeSpan.Zero)
+        if (duration <= TimeSpan.Zero)
         {
             FinishDismiss(entry, reason);
         }
@@ -666,19 +698,27 @@ public class ToastHost : ContentControl, IToastHost
 
     private void AnimateReflow(IReadOnlyDictionary<ToastEntry, double> previousPositions)
     {
-        if (previousPositions.Count == 0 || GetReflowAnimationDuration() == TimeSpan.Zero)
+        if (previousPositions.Count == 0 || GetReflowAnimationDuration() <= TimeSpan.Zero)
         {
             return;
         }
 
         UpdateLayout();
-        ToastEntry[] movedEntries = previousPositions
+        (ToastEntry Entry, int Version)[] movedEntries = previousPositions
             .Where(pair => _activeEntries.Contains(pair.Key))
-            .Where(pair => Math.Abs(pair.Value - pair.Key.Control.Bounds.Position.Y) > 0.01)
             .Select(pair =>
             {
-                pair.Key.ReflowTransform.Y = pair.Value - pair.Key.Control.Bounds.Position.Y;
-                return pair.Key;
+                ToastEntry entry = pair.Key;
+                double delta = pair.Value + entry.ReflowTransform.Y - entry.Control.Bounds.Position.Y;
+                return (entry, delta);
+            })
+            .Where(item => Math.Abs(item.delta) > 0.01)
+            .Select(item =>
+            {
+                item.entry.ReflowVersion++;
+                item.entry.ReflowTransform.Transitions = null;
+                item.entry.ReflowTransform.Y = item.delta;
+                return (item.entry, item.entry.ReflowVersion);
             })
             .ToArray();
         if (movedEntries.Length == 0)
@@ -686,19 +726,17 @@ public class ToastHost : ContentControl, IToastHost
             return;
         }
 
-        DispatcherTimer.RunOnce(
-            () =>
+        PresentationFrameScheduler.ScheduleAfterFirstFrame(this, () =>
+        {
+            foreach ((ToastEntry movedEntry, int version) in movedEntries)
             {
-                foreach (ToastEntry movedEntry in movedEntries)
+                if (_activeEntries.Contains(movedEntry) && movedEntry.ReflowVersion == version)
                 {
-                    if (_activeEntries.Contains(movedEntry))
-                    {
-                        movedEntry.ReflowTransform.Y = 0;
-                    }
+                    ConfigureReflowTransition(movedEntry);
+                    movedEntry.ReflowTransform.Y = 0;
                 }
-            },
-            TimeSpan.Zero,
-            DispatcherPriority.Render);
+            }
+        });
     }
 
     private void AddToPanel(ToastEntry entry)
@@ -854,6 +892,10 @@ public class ToastHost : ContentControl, IToastHost
         public long StartedTimestamp { get; set; }
 
         public bool IsClosing { get; set; }
+
+        public bool IsEntryPending { get; set; }
+
+        public int ReflowVersion { get; set; }
     }
 
     private sealed class ToastActionCommand(ICommand inner, object? parameter, Action executed) : ICommand

@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Media;
 using Avalonia.Threading;
@@ -680,6 +681,223 @@ public class DialogTests
             dialog.Closing -= rejectClose;
             Assert.True(dialog.TryClose());
             Assert.Equal(DialogCloseReason.Programmatic, (await result).Reason);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task First_open_preserves_initial_visual_state_until_first_frame_commits_and_animates()
+    {
+        var dialog = new Dialog
+        {
+            DialogContent = "dialog",
+            AnimationDuration = TimeSpan.FromMilliseconds(160),
+        };
+        var openedCount = 0;
+        dialog.Opened += (_, _) => openedCount++;
+        var window = new Window { Width = 600, Height = 400, Content = dialog };
+
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            Dispatcher.UIThread.RunJobs();
+
+            var overlay = dialog.GetVisualDescendants()
+                .OfType<Border>()
+                .Single(control => control.Name == "PART_DialogOverlay");
+            var surface = dialog.GetVisualDescendants()
+                .OfType<Border>()
+                .Single(control => control.Name == "PART_DialogSurface");
+            var scale = Assert.IsType<ScaleTransform>(surface.RenderTransform);
+
+            dialog.IsOpen = true;
+            Thread.Sleep(40);
+            Dispatcher.UIThread.RunJobs(DispatcherPriority.Render);
+
+            Assert.True(overlay.IsVisible);
+            Assert.True(surface.IsVisible);
+            Assert.Equal(0, overlay.Opacity);
+            Assert.Equal(0, surface.Opacity);
+            Assert.Equal(0.96, scale.ScaleX);
+            Assert.Equal(0.96, scale.ScaleY);
+            Assert.Null(surface.Transitions);
+            Assert.Null(scale.Transitions);
+            Assert.Equal(0, openedCount);
+
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.NotNull(overlay.Transitions);
+            Assert.NotNull(surface.Transitions);
+            Assert.NotNull(scale.Transitions);
+
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            Dispatcher.UIThread.RunJobs();
+            await Task.Delay(50);
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.InRange(surface.Opacity, 0.01, 0.99);
+            Assert.InRange(scale.ScaleX, 0.961, 0.999);
+
+            await Task.Delay(200);
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            await FlushDispatcherAsync();
+
+            Assert.Equal(1, overlay.Opacity);
+            Assert.Equal(1, surface.Opacity);
+            Assert.Equal(1, scale.ScaleX);
+            Assert.Equal(1, scale.ScaleY);
+            Assert.Equal(1, openedCount);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Stacked_dialog_starts_from_hidden_visual_state_before_first_frame_commits()
+    {
+        var service = new DialogService();
+        var dialog = new Dialog { Service = service, IsAnimationEnabled = false };
+        var window = new Window { Width = 600, Height = 400, Content = dialog };
+
+        try
+        {
+            window.Show();
+            Task<DialogResult> parent = service.ShowAsync(new DialogRequest("parent"));
+            await FlushDispatcherAsync();
+
+            bool observedOnTemplateApplied = false;
+            double? opacityOnTemplateApplied = null;
+            double? scaleOnTemplateApplied = null;
+            Avalonia.Animation.Transitions? transitionsOnTemplateApplied = null;
+
+            Panel layerHost = dialog.GetVisualDescendants()
+                .OfType<Panel>()
+                .Single(control => control.Name == "PART_DialogLayerHost");
+            layerHost.Children.CollectionChanged += (_, args) =>
+            {
+                if (args.NewItems is null)
+                {
+                    return;
+                }
+
+                foreach (Dialog candidate in args.NewItems.OfType<Dialog>())
+                {
+                    candidate.TemplateApplied += (_, templateArgs) =>
+                    {
+                        var candidateSurface = templateArgs.NameScope.Find<Border>("PART_DialogSurface");
+                        if (candidateSurface is not null && candidateSurface.RenderTransform is ScaleTransform candidateScale)
+                        {
+                            observedOnTemplateApplied = true;
+                            opacityOnTemplateApplied = candidateSurface.Opacity;
+                            scaleOnTemplateApplied = candidateScale.ScaleX;
+                            transitionsOnTemplateApplied = candidateSurface.Transitions;
+                        }
+                    };
+                }
+            };
+
+            Task<DialogResult> child = service.ShowAsync(new DialogRequest("child")
+            {
+                PresentationMode = DialogPresentationMode.Stack,
+                IsAnimationEnabled = true,
+                AnimationDuration = TimeSpan.FromMilliseconds(160),
+            });
+
+            await FlushDispatcherAsync();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            Dispatcher.UIThread.RunJobs();
+
+            Dialog nested = Assert.Single(dialog.GetVisualDescendants().OfType<Dialog>());
+            var surface = nested.GetVisualDescendants()
+                .OfType<Border>()
+                .Single(control => control.Name == "PART_DialogSurface");
+            var scale = Assert.IsType<ScaleTransform>(surface.RenderTransform);
+
+            // When the nested dialog's template is applied during Frame 0, it must remain in its initial hidden state.
+            Assert.True(observedOnTemplateApplied);
+            Assert.Equal(0, opacityOnTemplateApplied);
+            Assert.Equal(0.96, scaleOnTemplateApplied);
+            Assert.Null(transitionsOnTemplateApplied);
+
+            Assert.True(surface.IsVisible);
+            Assert.NotNull(surface.Transitions);
+
+            await Task.Delay(220);
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            await FlushDispatcherAsync();
+
+            Assert.Equal(1, surface.Opacity);
+            Assert.Equal(1, scale.ScaleX);
+
+            Assert.True(service.Close());
+            await Task.Delay(220);
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            await FlushDispatcherAsync();
+            await child;
+
+            Assert.True(service.Close());
+            await FlushDispatcherAsync();
+            await parent;
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Closing_while_open_is_pending_cancels_open_and_restores_transitions()
+    {
+        var dialog = new Dialog
+        {
+            DialogContent = "dialog",
+            AnimationDuration = TimeSpan.FromMilliseconds(120),
+        };
+        var openedCount = 0;
+        var closedCount = 0;
+        dialog.Opened += (_, _) => openedCount++;
+        dialog.Closed += (_, _) => closedCount++;
+        var window = new Window { Width = 600, Height = 400, Content = dialog };
+
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            var overlay = dialog.GetVisualDescendants()
+                .OfType<Border>()
+                .Single(control => control.Name == "PART_DialogOverlay");
+            var surface = dialog.GetVisualDescendants()
+                .OfType<Border>()
+                .Single(control => control.Name == "PART_DialogSurface");
+            var scale = Assert.IsType<ScaleTransform>(surface.RenderTransform);
+
+            dialog.IsOpen = true;
+            Assert.True(dialog.TryClose());
+
+            Assert.Equal(1, closedCount);
+            Assert.Equal(0, openedCount);
+            Assert.False(overlay.IsVisible);
+            Assert.False(surface.IsVisible);
+            Assert.NotNull(overlay.Transitions);
+            Assert.NotNull(surface.Transitions);
+            Assert.NotNull(scale.Transitions);
+
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            await Task.Delay(160);
+            await FlushDispatcherAsync();
+
+            Assert.Equal(0, openedCount);
+            Assert.False(surface.IsVisible);
         }
         finally
         {
