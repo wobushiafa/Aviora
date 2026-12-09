@@ -245,7 +245,7 @@ public class DrawerTests
         await FlushDispatcherAsync();
 
         Assert.Same(drawer, service.AttachedHost);
-        Assert.Equal(DrawerHost.DefaultId, service.AttachedHostId);
+        Assert.Equal(DrawerHostIds.DefaultId, service.AttachedHostId);
 
         window.Close();
 
@@ -1362,7 +1362,7 @@ public class DrawerTests
             CancellationToken cancellationToken = default) =>
             Task.FromResult(new DrawerResult(null, DrawerCloseReason.Programmatic));
 
-        public bool Close(string hostId = DrawerHost.DefaultId, object? result = null) => false;
+        public bool Close(string hostId = DrawerHostIds.DefaultId, object? result = null) => false;
 
         public void Attach(IDrawerHost host, string hostId)
         {

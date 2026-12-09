@@ -282,7 +282,7 @@ internal sealed class CompositeChartRenderer : CartesianChartRenderer<CartesianC
     {
         LineChart? lineChart = chart as LineChart;
         LineInterpolationMode defaultInterp = lineChart?.InterpolationMode ?? LineInterpolationMode.Smooth;
-        double defaultThickness = lineChart?.LineThickness ?? 2.0;
+        double defaultThickness = lineChart?.StrokeThickness ?? 2.0;
         double defaultTension = lineChart?.LineTension ?? 1.0;
         PenLineCap lineCap = lineChart?.LineCap ?? PenLineCap.Round;
         bool defaultShowPoints = lineChart?.ShowPoints ?? true;
@@ -354,8 +354,8 @@ internal sealed class CompositeChartRenderer : CartesianChartRenderer<CartesianC
 
             IBrush lineBrush = seriesDef.LineBrush ?? seriesDef.Brush ?? defaultLineBrush;
             IBrush? areaBrush = seriesDef.AreaFillBrush ?? lineChart?.AreaFillBrush;
-            double thickness = Math.Max(0, seriesDef.LineThickness ?? defaultThickness);
-            IReadOnlyList<double>? dashArray = seriesDef.StrokeDashArray ?? lineChart?.LineDashArray;
+            double thickness = Math.Max(0, seriesDef.StrokeThickness ?? defaultThickness);
+            IReadOnlyList<double>? dashArray = seriesDef.StrokeDashArray ?? lineChart?.StrokeDashArray;
             LineInterpolationMode interp = seriesDef.InterpolationMode ?? defaultInterp;
             bool showPoints = seriesDef.ShowPoints ?? defaultShowPoints;
             double pointRadius = Math.Max(0, seriesDef.PointRadius ?? defaultPointRadius);

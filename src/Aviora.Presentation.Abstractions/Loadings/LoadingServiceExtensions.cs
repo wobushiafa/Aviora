@@ -8,7 +8,7 @@ public static class LoadingServiceExtensions
         this ILoadingService service,
         Func<object?> contentFactory,
         LoadingRequestOptions? options = null,
-        string hostId = LoadingHost.DefaultId,
+        string hostId = LoadingHostIds.DefaultId,
         CancellationToken cancellationToken = default)
     {
         if (service is null)
@@ -35,7 +35,7 @@ public static class LoadingServiceExtensions
         this ILoadingService service,
         LoadingRequestOptions options,
         object? content = null,
-        string hostId = LoadingHost.DefaultId,
+        string hostId = LoadingHostIds.DefaultId,
         CancellationToken cancellationToken = default)
     {
         if (service is null)
@@ -61,7 +61,7 @@ public static class LoadingServiceExtensions
         this ILoadingService service,
         object? content,
         LoadingRequestOptions? options,
-        string hostId = LoadingHost.DefaultId,
+        string hostId = LoadingHostIds.DefaultId,
         CancellationToken cancellationToken = default)
     {
         if (service is null)

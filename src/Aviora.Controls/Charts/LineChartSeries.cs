@@ -18,9 +18,9 @@ public class LineChartSeries : ChartSeries
     public static readonly StyledProperty<IBrush?> PointBrushProperty =
         AvaloniaProperty.Register<LineChartSeries, IBrush?>(nameof(PointBrush));
 
-    /// <summary>Defines the <see cref="LineThickness"/> property.</summary>
-    public static readonly StyledProperty<double?> LineThicknessProperty =
-        AvaloniaProperty.Register<LineChartSeries, double?>(nameof(LineThickness));
+    /// <summary>Defines the <see cref="StrokeThickness"/> property.</summary>
+    public static readonly StyledProperty<double?> StrokeThicknessProperty =
+        AvaloniaProperty.Register<LineChartSeries, double?>(nameof(StrokeThickness));
 
     /// <summary>Defines the <see cref="StrokeDashArray"/> property.</summary>
     public static readonly StyledProperty<IReadOnlyList<double>?> StrokeDashArrayProperty =
@@ -71,11 +71,11 @@ public class LineChartSeries : ChartSeries
         set => SetValue(PointBrushProperty, value);
     }
 
-    /// <summary>Gets or sets an optional line thickness override for this series.</summary>
-    public double? LineThickness
+    /// <summary>Gets or sets an optional line stroke thickness override for this series.</summary>
+    public double? StrokeThickness
     {
-        get => GetValue(LineThicknessProperty);
-        set => SetValue(LineThicknessProperty, value);
+        get => GetValue(StrokeThicknessProperty);
+        set => SetValue(StrokeThicknessProperty, value);
     }
 
     /// <summary>Gets or sets an optional dash pattern override for this series.</summary>

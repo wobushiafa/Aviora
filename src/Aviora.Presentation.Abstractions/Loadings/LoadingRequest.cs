@@ -33,7 +33,7 @@ public sealed class LoadingRequest
     }
 
     /// <summary>Gets the identifier of the target loading overlay host.</summary>
-    public string HostId { get; init; } = LoadingHost.DefaultId;
+    public string HostId { get; init; } = LoadingHostIds.DefaultId;
 
     /// <summary>Gets optional per-request presentation overrides.</summary>
     public LoadingRequestOptions? Options { get; init; }

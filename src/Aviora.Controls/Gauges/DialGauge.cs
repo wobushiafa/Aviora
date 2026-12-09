@@ -62,7 +62,7 @@ public class DialGauge : GaugeBase
 
     static DialGauge()
     {
-        StartAngleProperty.OverrideDefaultValue<DialGauge>(-15.0);
+        StartAngleProperty.OverrideDefaultValue<DialGauge>(165.0);
         SweepAngleProperty.OverrideDefaultValue<DialGauge>(210.0);
         AffectsRender<DialGauge>(
             TickColorModeProperty,
@@ -180,7 +180,7 @@ public class DialGauge : GaugeBase
             using (StreamGeometryContext gc = needle.Open())
             {
                 gc.BeginFigure(new Point(0, -halfBase), true);
-                gc.LineTo(new Point(-needleLength, 0));
+                gc.LineTo(new Point(needleLength, 0));
                 gc.LineTo(new Point(0, halfBase));
                 gc.EndFigure(true);
             }

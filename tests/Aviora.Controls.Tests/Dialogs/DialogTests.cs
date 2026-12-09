@@ -593,7 +593,7 @@ public class DialogTests
         await FlushDispatcherAsync();
 
         Assert.Same(dialog, service.AttachedHost);
-        Assert.Equal(DialogHost.DefaultId, service.AttachedHostId);
+        Assert.Equal(DialogHostIds.DefaultId, service.AttachedHostId);
 
         window.Close();
 
@@ -1588,7 +1588,7 @@ public class DialogTests
             CancellationToken cancellationToken = default) =>
             Task.FromResult(new DialogResult(null, DialogCloseReason.Programmatic));
 
-        public bool Close(string hostId = DialogHost.DefaultId, object? result = null) => false;
+        public bool Close(string hostId = DialogHostIds.DefaultId, object? result = null) => false;
 
         public void Attach(IDialogHost host, string hostId)
         {

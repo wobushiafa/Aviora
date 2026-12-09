@@ -578,8 +578,8 @@ internal sealed class LineChartRenderer : CartesianChartRenderer<LineChart>
 
             IBrush lineBrush = seriesDef?.LineBrush ?? seriesDef?.Brush ?? chart.LineBrush;
             IBrush? areaBrush = seriesDef?.AreaFillBrush ?? chart.AreaFillBrush;
-            double lineThickness = NormalizeNonNegative(seriesDef?.LineThickness ?? chart.LineThickness);
-            IReadOnlyList<double>? dashArray = seriesDef?.StrokeDashArray ?? chart.LineDashArray;
+            double lineThickness = NormalizeNonNegative(seriesDef?.StrokeThickness ?? chart.StrokeThickness);
+            IReadOnlyList<double>? dashArray = seriesDef?.StrokeDashArray ?? chart.StrokeDashArray;
             LineInterpolationMode interpolation = seriesDef?.InterpolationMode ?? chart.InterpolationMode;
             bool showPoints = seriesDef?.ShowPoints ?? chart.ShowPoints;
             double pointRadius = NormalizeNonNegative(seriesDef?.PointRadius ?? chart.PointRadius);

@@ -22,7 +22,7 @@ namespace Aviora.Controls;
 public class AvioraHost : ContentControl
 {
     /// <summary>The default identifier used to match service requests to this composite host.</summary>
-    public const string DefaultHostId = DialogHost.DefaultId;
+    public const string DefaultHostId = DialogHostIds.DefaultId;
 
     internal const string HeroHostPartName = "PART_HeroHost";
     internal const string DrawerPartName = "PART_Drawer";

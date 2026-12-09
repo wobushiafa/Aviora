@@ -269,8 +269,8 @@ internal abstract class CartesianChartRenderer<TChart>
         ChartAxisCalculator.Calculate(
             GetScaleValues(chart, items),
             chart.AutoRange,
-            chart.MinValue,
-            chart.MaxValue,
+            chart.Minimum,
+            chart.Maximum,
             chart.GridLineCount,
             chart.AutoRangePaddingRatio,
             chart.AutoRangeIncludeZero);

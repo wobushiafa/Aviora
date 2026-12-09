@@ -13,7 +13,7 @@ public class LineChartTests
         var chart = new LineChart
         {
             LineBrush = Brushes.Purple,
-            LineThickness = 3,
+            StrokeThickness = 3,
             InterpolationMode = LineInterpolationMode.Linear,
             ShowPoints = false,
             AreaFillBrush = Brushes.Transparent,
@@ -23,7 +23,7 @@ public class LineChartTests
         Assert.Equal(44, chart.YAxisWidth);
         Assert.Equal(26, chart.XAxisHeight);
         Assert.Same(Brushes.Purple, chart.LineBrush);
-        Assert.Equal(3, chart.LineThickness);
+        Assert.Equal(3, chart.StrokeThickness);
         Assert.Equal(LineInterpolationMode.Linear, chart.InterpolationMode);
         Assert.False(chart.ShowPoints);
         Assert.Same(Brushes.Transparent, chart.AreaFillBrush);

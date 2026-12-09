@@ -96,14 +96,14 @@ The initial drawer presentation contract contains:
 - `DrawerRequest` and `DrawerResult` for request/response data.
 - `DrawerPlacement`, `DrawerDisplayMode`, and `DrawerCloseReason` for portable
   presentation semantics.
-- `DrawerHost` for well-known host identifiers.
+- `DrawerHostIds` for well-known host identifiers.
 
 The dialog presentation contract follows the same dependency direction:
 
 - `IDialogService` for ViewModel-facing presentation requests.
 - `IDialogSession` for closing one presentation without knowing its host.
 - `DialogRequest` and `DialogResult` for request/response data.
-- `DialogCloseReason` and `DialogHost` for portable close and routing semantics.
+- `DialogCloseReason` and `DialogHostIds` for portable close and routing semantics.
 
 Loading presentation contracts follow the same dependency direction:
 

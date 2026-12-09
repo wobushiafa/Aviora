@@ -234,6 +234,9 @@ public class DialGaugeTests
         public bool NeedleDrawn { get; private set; }
         public bool PivotDrawn { get; private set; }
 
+        public static Point TestPointOnCircle(double cx, double cy, double r, double angleDegrees) =>
+            PointOnCircle(cx, cy, r, angleDegrees);
+
         protected override void DrawScale(DrawingContext context, double centerX, double centerY, double radius, int tickCount)
         {
             ScaleDrawn = true;
@@ -261,7 +264,7 @@ public class DialGaugeTests
             Minimum = 0,
             Maximum = 100,
             Value = 65,
-            StartAngle = -30,
+            StartAngle = 150,
             SweepAngle = 240,
             ActiveArcBrush = Brushes.Teal,
             Content = new TextBlock { Text = "65%" },
@@ -295,9 +298,29 @@ public class DialGaugeTests
     public void GaugeBase_Value_binding_defaults_to_OneWay_and_preserves_RangeBase_coercion()
     {
         var gauge = new DialGauge { Minimum = 0, Maximum = 100, Value = 180 };
-        _ = new AngleGauge();
+        var angleGauge = new AngleGauge();
         Assert.Equal(100, gauge.Value);
         Assert.Equal(BindingMode.OneWay, RangeBase.ValueProperty.GetMetadata(typeof(DialGauge)).DefaultBindingMode);
         Assert.Equal(BindingMode.OneWay, RangeBase.ValueProperty.GetMetadata(typeof(AngleGauge)).DefaultBindingMode);
+
+        // Unified standard screen-degree coordinate defaults (0° = 3 o'clock, clockwise; matches ProgressRing).
+        Assert.Equal(165.0, gauge.StartAngle);
+        Assert.Equal(210.0, gauge.SweepAngle);
+        Assert.Equal(180.0, angleGauge.StartAngle);
+        Assert.Equal(180.0, angleGauge.SweepAngle);
+
+        // Verify PointOnCircle matches standard screen coordinates at cardinal angles.
+        Point right = HookTrackingDialGauge.TestPointOnCircle(100, 100, 50, 0);
+        Point bottom = HookTrackingDialGauge.TestPointOnCircle(100, 100, 50, 90);
+        Point left = HookTrackingDialGauge.TestPointOnCircle(100, 100, 50, 180);
+        Point top = HookTrackingDialGauge.TestPointOnCircle(100, 100, 50, -90);
+        Assert.InRange(right.X, 149.9, 150.1);
+        Assert.InRange(right.Y, 99.9, 100.1);
+        Assert.InRange(bottom.X, 99.9, 100.1);
+        Assert.InRange(bottom.Y, 149.9, 150.1);
+        Assert.InRange(left.X, 49.9, 50.1);
+        Assert.InRange(left.Y, 99.9, 100.1);
+        Assert.InRange(top.X, 99.9, 100.1);
+        Assert.InRange(top.Y, 49.9, 50.1);
     }
 }

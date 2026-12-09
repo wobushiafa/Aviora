@@ -25,7 +25,7 @@ namespace Aviora.Controls;
 public class LoadingOverlay : ContentControl, ILoadingHost
 {
     /// <summary>The default identifier used to match service requests to a host.</summary>
-    public const string DefaultHostId = LoadingHost.DefaultId;
+    public const string DefaultHostId = LoadingHostIds.DefaultId;
     internal const string OverlayPartName = "PART_Overlay";
     internal const string ContentPresenterPartName = "PART_ContentPresenter";
 

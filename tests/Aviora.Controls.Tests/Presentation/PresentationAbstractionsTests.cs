@@ -24,7 +24,7 @@ public class PresentationAbstractionsTests
     {
         var request = new DrawerRequest("content");
 
-        Assert.Equal(DrawerHost.DefaultId, request.HostId);
+        Assert.Equal(DrawerHostIds.DefaultId, request.HostId);
     }
 
     [Fact]
@@ -32,7 +32,7 @@ public class PresentationAbstractionsTests
     {
         var request = new DialogRequest("content");
 
-        Assert.Equal(DialogHost.DefaultId, request.HostId);
+        Assert.Equal(DialogHostIds.DefaultId, request.HostId);
     }
 
     [Fact]
@@ -40,7 +40,7 @@ public class PresentationAbstractionsTests
     {
         var request = new ToastRequest("content");
 
-        Assert.Equal(global::Aviora.Presentation.Toasts.ToastHost.DefaultId, request.HostId);
+        Assert.Equal(ToastHostIds.DefaultId, request.HostId);
     }
 
     [Fact]
@@ -120,7 +120,7 @@ public class PresentationAbstractionsTests
             return Task.FromResult(new DrawerResult(null, DrawerCloseReason.Programmatic));
         }
 
-        public bool Close(string hostId = DrawerHost.DefaultId, object? result = null) => false;
+        public bool Close(string hostId = DrawerHostIds.DefaultId, object? result = null) => false;
     }
 
     private sealed class RecordingDialogService : IDialogService
@@ -135,6 +135,6 @@ public class PresentationAbstractionsTests
             return Task.FromResult(new DialogResult(null, DialogCloseReason.Programmatic));
         }
 
-        public bool Close(string hostId = DialogHost.DefaultId, object? result = null) => false;
+        public bool Close(string hostId = DialogHostIds.DefaultId, object? result = null) => false;
     }
 }

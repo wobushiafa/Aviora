@@ -95,7 +95,7 @@ public class DrawerService : IDrawerHostService
     }
 
     /// <inheritdoc />
-    public virtual bool Close(string hostId = DrawerHost.DefaultId, object? result = null)
+    public virtual bool Close(string hostId = DrawerHostIds.DefaultId, object? result = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(hostId);
 

@@ -49,7 +49,7 @@ empty it takes precedence over `ItemsSource` and `Values`.
 <controls:LineChart ItemsSource="{Binding RevenueTrend}"
                     AutoRange="True"
                     LineBrush="#2563EB"
-                    LineThickness="2"
+                    StrokeThickness="2"
                     InterpolationMode="Smooth"
                     ShowPoints="True"
                     PointRadius="4"
@@ -62,7 +62,7 @@ uses Fritsch-Carlson monotone splines to eliminate overshoot on step transitions
 and `StepBefore` / `StepAfter` / `StepMiddle` draw step charts.
 
 Each `LineChartSeries` inherits `AvaloniaObject` and supports per-series runtime
-toggling (`IsVisible`), `LineThickness`, `StrokeDashArray`, `InterpolationMode`,
+toggling (`IsVisible`), `StrokeThickness`, `StrokeDashArray`, `InterpolationMode`,
 `ShowPoints`, `PointRadius`, and `PointShape` (`Circle`, `Square`, `Diamond`,
 `Triangle`).
 

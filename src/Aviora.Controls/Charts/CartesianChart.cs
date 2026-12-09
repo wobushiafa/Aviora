@@ -101,13 +101,13 @@ public class CartesianChart : TemplatedControl
     public static readonly StyledProperty<Func<object, IBrush?>?> BrushSelectorProperty =
         AvaloniaProperty.Register<CartesianChart, Func<object, IBrush?>?>(nameof(BrushSelector));
 
-    /// <summary>Defines the <see cref="MinValue"/> property.</summary>
-    public static readonly StyledProperty<double> MinValueProperty =
-        AvaloniaProperty.Register<CartesianChart, double>(nameof(MinValue));
+    /// <summary>Defines the <see cref="Minimum"/> property.</summary>
+    public static readonly StyledProperty<double> MinimumProperty =
+        AvaloniaProperty.Register<CartesianChart, double>(nameof(Minimum));
 
-    /// <summary>Defines the <see cref="MaxValue"/> property.</summary>
-    public static readonly StyledProperty<double> MaxValueProperty =
-        AvaloniaProperty.Register<CartesianChart, double>(nameof(MaxValue), 100.0);
+    /// <summary>Defines the <see cref="Maximum"/> property.</summary>
+    public static readonly StyledProperty<double> MaximumProperty =
+        AvaloniaProperty.Register<CartesianChart, double>(nameof(Maximum), 100.0);
 
     /// <summary>Defines the <see cref="AutoRange"/> property.</summary>
     public static readonly StyledProperty<bool> AutoRangeProperty =
@@ -601,7 +601,7 @@ public class CartesianChart : TemplatedControl
             SeriesProperty, XAxisProperty, YAxesProperty,
             ValuesProperty, ItemsSourceProperty, DataSourceProperty, ValueSelectorProperty,
             LabelSelectorProperty, KeySelectorProperty, ToolTipSelectorProperty, BrushSelectorProperty,
-            MinValueProperty, MaxValueProperty, AutoRangeProperty, AutoRangeIncludeZeroProperty,
+            MinimumProperty, MaximumProperty, AutoRangeProperty, AutoRangeIncludeZeroProperty,
             AutoRangePaddingRatioProperty, PlotPaddingProperty, PlotBackgroundProperty,
             PlotBorderBrushProperty, PlotBorderThicknessProperty, PlotCornerRadiusProperty,
             GridLineBrushProperty, GridLineThicknessProperty, GridLineDashArrayProperty, ShowGridLinesProperty,
@@ -700,10 +700,10 @@ public class CartesianChart : TemplatedControl
     public Func<object, IBrush?>? BrushSelector { get => GetValue(BrushSelectorProperty); set => SetValue(BrushSelectorProperty, value); }
 
     /// <summary>Gets or sets the manual minimum Y-axis value used when <see cref="AutoRange"/> is <see langword="false"/>.</summary>
-    public double MinValue { get => GetValue(MinValueProperty); set => SetValue(MinValueProperty, value); }
+    public double Minimum { get => GetValue(MinimumProperty); set => SetValue(MinimumProperty, value); }
 
     /// <summary>Gets or sets the manual maximum Y-axis value used when <see cref="AutoRange"/> is <see langword="false"/>.</summary>
-    public double MaxValue { get => GetValue(MaxValueProperty); set => SetValue(MaxValueProperty, value); }
+    public double Maximum { get => GetValue(MaximumProperty); set => SetValue(MaximumProperty, value); }
 
     /// <summary>Gets or sets whether the Y-axis range is computed automatically from the plotted values.</summary>
     public bool AutoRange { get => GetValue(AutoRangeProperty); set => SetValue(AutoRangeProperty, value); }
@@ -1516,8 +1516,8 @@ public class CartesianChart : TemplatedControl
             property == SeriesProperty ||
             property == XAxisProperty ||
             property == YAxesProperty ||
-            property == MinValueProperty ||
-            property == MaxValueProperty ||
+            property == MinimumProperty ||
+            property == MaximumProperty ||
             property == AutoRangeProperty ||
             property == AutoRangeIncludeZeroProperty ||
             property == AutoRangePaddingRatioProperty ||

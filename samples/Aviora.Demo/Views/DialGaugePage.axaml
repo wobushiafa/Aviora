@@ -431,7 +431,7 @@
                                                 Minimum="0"
                                                 Maximum="100"
                                                 Value="{Binding ZoneValue}"
-                                                StartAngle="-35"
+                                                StartAngle="145"
                                                 SweepAngle="250"
                                                 ActiveArcBrush="#0F766E"
                                                 ActiveArcThickness="4"

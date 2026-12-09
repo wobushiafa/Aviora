@@ -54,7 +54,10 @@ public class ProgressRing : RangeBase
     public static readonly StyledProperty<SweepDirection> SweepDirectionProperty =
         AvaloniaProperty.Register<ProgressRing, SweepDirection>(nameof(SweepDirection), SweepDirection.Clockwise);
 
-    /// <summary>Defines the <see cref="StartAngle"/> property.</summary>
+    /// <summary>
+    /// Defines the <see cref="StartAngle"/> property in standard screen degrees
+    /// (<c>0°</c> = 3 o'clock, <c>-90°</c> = 12 o'clock, increasing clockwise; matches <see cref="GaugeBase.StartAngle"/>).
+    /// </summary>
     public static readonly StyledProperty<double> StartAngleProperty =
         AvaloniaProperty.Register<ProgressRing, double>(
             nameof(StartAngle),
@@ -193,8 +196,8 @@ public class ProgressRing : RangeBase
     }
 
     /// <summary>
-    /// Gets or sets the angle, in degrees, where the progress arc starts.
-    /// Zero degrees is the rightmost point and positive angles advance clockwise.
+    /// Gets or sets the angle, in standard screen degrees, where the progress arc starts
+    /// (<c>0°</c> = 3 o'clock, <c>-90°</c> = 12 o'clock, increasing clockwise; matches <see cref="GaugeBase.StartAngle"/>).
     /// </summary>
     public double StartAngle
     {

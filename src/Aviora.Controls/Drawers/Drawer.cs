@@ -33,7 +33,7 @@ namespace Aviora.Controls;
 public class Drawer : ContentControl, IDrawerHost
 {
     /// <summary>The default identifier used to match service requests to a host.</summary>
-    public const string DefaultHostId = DrawerHost.DefaultId;
+    public const string DefaultHostId = DrawerHostIds.DefaultId;
     internal const string RootPartName = "PART_Root";
     internal const string ContentPresenterPartName = "PART_ContentPresenter";
     internal const string OverlayPartName = "PART_Overlay";

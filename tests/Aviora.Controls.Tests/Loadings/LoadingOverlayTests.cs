@@ -25,7 +25,7 @@ public class LoadingOverlayTests
         var overlay = new LoadingOverlay();
 
         Assert.False(overlay.IsOpen);
-        Assert.Equal(LoadingHost.DefaultId, overlay.HostId);
+        Assert.Equal(LoadingHostIds.DefaultId, overlay.HostId);
         Assert.Equal(LoadingIndicatorStyle.Ring, overlay.IndicatorStyle);
         Assert.Equal(48, overlay.IndicatorSize);
         Assert.Equal(TimeSpan.FromMilliseconds(900), overlay.IndicatorAnimationDuration);
@@ -369,7 +369,7 @@ public class LoadingOverlayTests
         await FlushDispatcherAsync();
 
         Assert.Same(overlay, service.AttachedHost);
-        Assert.Equal(LoadingHost.DefaultId, service.AttachedHostId);
+        Assert.Equal(LoadingHostIds.DefaultId, service.AttachedHostId);
 
         window.Close();
         Assert.True(service.WasDetached);

@@ -32,7 +32,7 @@ namespace Aviora.Controls;
 public class ToastHost : ContentControl, IToastHost
 {
     /// <summary>The default identifier used to match service requests to a host.</summary>
-    public const string DefaultHostId = global::Aviora.Presentation.Toasts.ToastHost.DefaultId;
+    public const string DefaultHostId = ToastHostIds.DefaultId;
     internal const string ContentPresenterPartName = "PART_ContentPresenter";
     internal const string TopLeftPartName = "PART_TopLeftToasts";
     internal const string TopCenterPartName = "PART_TopCenterToasts";

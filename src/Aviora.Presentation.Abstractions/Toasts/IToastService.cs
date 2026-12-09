@@ -7,5 +7,5 @@ public interface IToastService
     IToastSession Show(ToastRequest request, CancellationToken cancellationToken = default);
 
     /// <summary>Dismisses all active and queued notifications for a host.</summary>
-    int Clear(string hostId = ToastHost.DefaultId);
+    int Clear(string hostId = ToastHostIds.DefaultId);
 }

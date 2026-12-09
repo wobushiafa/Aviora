@@ -146,7 +146,7 @@
                                                     UpdateThrottleInterval="0"
                                                     InterpolationMode="Smooth"
                                                     LineBrush="#2563EB"
-                                                    LineThickness="3"
+                                                    StrokeThickness="3"
                                                     AreaFillBrush="#202563EB"
                                                     ShowPoints="True"
                                                     PointBrush="#1D4ED8"
@@ -180,11 +180,11 @@
                                                     XAxisLabelsSource="{Binding ComparisonLabels}"
                                                     XAxisLabelMode="All"
                                                     AutoRange="False"
-                                                    MinValue="0"
-                                                    MaxValue="100"
+                                                    Minimum="0"
+                                                    Maximum="100"
                                                     YAxisLabelsSource="{Binding PerformanceAxisLabels}"
                                                     InterpolationMode="MonotoneSmooth"
-                                                    LineThickness="2.5"
+                                                    StrokeThickness="2.5"
                                                     ShowPoints="True"
                                                     PointRadius="4"
                                                     PointStrokeBrush="White"
@@ -217,8 +217,8 @@
                                                       Values="{Binding VarianceValues}"
                                                       XAxisLabelsSource="{Binding VarianceLabels}"
                                                       AutoRange="False"
-                                                      MinValue="-50"
-                                                      MaxValue="50"
+                                                      Minimum="-50"
+                                                      Maximum="50"
                                                       GridLineCount="6"
                                                       XAxisLabelMode="Interval"
                                                       XAxisLabelInterval="2"
@@ -246,8 +246,8 @@
                                         <controls:LineChart Height="230"
                                                             Values="{Binding WeeklyValues}"
                                                             AutoRange="False"
-                                                            MinValue="0"
-                                                            MaxValue="60"
+                                                            Minimum="0"
+                                                            Maximum="60"
                                                             GridLineCount="7"
                                                             YAxisFontSize="10"
                                                             YAxisWidth="48"
@@ -258,15 +258,15 @@
                                                             IsToolTipEnabled="False"
                                                             IsAnimationEnabled="False"
                                                             LineBrush="#0F766E"
-                                                            LineThickness="2" />
+                                                            StrokeThickness="2" />
                                     </StackPanel>
                                     <StackPanel Grid.Column="1" Spacing="6">
                                         <TextBlock HorizontalAlignment="Center" FontWeight="SemiBold" Text="16 px" />
                                         <controls:LineChart Height="230"
                                                             Values="{Binding WeeklyValues}"
                                                             AutoRange="False"
-                                                            MinValue="0"
-                                                            MaxValue="60"
+                                                            Minimum="0"
+                                                            Maximum="60"
                                                             GridLineCount="7"
                                                             YAxisFontSize="16"
                                                             YAxisWidth="58"
@@ -277,15 +277,15 @@
                                                             IsToolTipEnabled="False"
                                                             IsAnimationEnabled="False"
                                                             LineBrush="#2563EB"
-                                                            LineThickness="2" />
+                                                            StrokeThickness="2" />
                                     </StackPanel>
                                     <StackPanel Grid.Column="2" Spacing="6">
                                         <TextBlock HorizontalAlignment="Center" FontWeight="SemiBold" Text="24 px" />
                                         <controls:LineChart Height="230"
                                                             Values="{Binding WeeklyValues}"
                                                             AutoRange="False"
-                                                            MinValue="0"
-                                                            MaxValue="60"
+                                                            Minimum="0"
+                                                            Maximum="60"
                                                             GridLineCount="7"
                                                             YAxisFontSize="24"
                                                             YAxisWidth="72"
@@ -296,7 +296,7 @@
                                                             IsToolTipEnabled="False"
                                                             IsAnimationEnabled="False"
                                                             LineBrush="#B45309"
-                                                            LineThickness="2" />
+                                                            StrokeThickness="2" />
                                     </StackPanel>
                                 </Grid>
                             </StackPanel>
@@ -323,8 +323,8 @@
                                     <TextBlock Opacity="0.65" Text="Axes, labels, grid, points, and Tooltip can all be disabled" />
                                     <controls:LineChart Height="210"
                                                         Values="{Binding WeeklyValues}"
-                                                        MinValue="0"
-                                                        MaxValue="60"
+                                                        Minimum="0"
+                                                        Maximum="60"
                                                         ShowXAxis="False"
                                                         ShowYAxis="False"
                                                         ShowGridLines="False"
@@ -332,7 +332,7 @@
                                                         IsToolTipEnabled="False"
                                                         IsAnimationEnabled="False"
                                                         LineBrush="#E11D48"
-                                                        LineThickness="3" />
+                                                        StrokeThickness="3" />
                                 </StackPanel>
                             </controls:AvioraCard>
                         </Grid>
@@ -402,8 +402,8 @@
                                                     InterpolationMode="{Binding SelectedLineInterpolation}"
                                                     LineTension="{Binding LineTension}"
                                                     AutoRange="False"
-                                                    MinValue="-15"
-                                                    MaxValue="115"
+                                                    Minimum="-15"
+                                                    Maximum="115"
                                                     ShowZeroBaseline="True"
                                                     ShowAxisLines="True"
                                                     PointShape="Diamond"
@@ -454,7 +454,7 @@
                                                     CrosshairMode="Both"
                                                     ShowPoints="False"
                                                     LineBrush="#0F766E"
-                                                    LineThickness="1.75"
+                                                    StrokeThickness="1.75"
                                                     AreaFillBrush="#1A0F766E"
                                                     ShowGridLines="{Binding ShowGridLines}"
                                                     IsAnimationEnabled="False"
@@ -512,7 +512,7 @@
                                                                   Values="{Binding ComboMarginValues}"
                                                                   LineBrush="#D97706"
                                                                   PointBrush="#B45309"
-                                                                  LineThickness="3"
+                                                                  StrokeThickness="3"
                                                                   ShowPoints="True" />
                                     </controls:CartesianChart.Series>
                                 </controls:CartesianChart>

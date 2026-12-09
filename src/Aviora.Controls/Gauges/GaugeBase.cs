@@ -73,14 +73,17 @@ public abstract class GaugeBase : RangeBase
     public static readonly StyledProperty<IBrush> PivotBrushProperty =
         AvaloniaProperty.Register<GaugeBase, IBrush>(nameof(PivotBrush), AvioraControlPalette.AccentStrong);
 
-    /// <summary>Defines the <see cref="StartAngle"/> property.</summary>
+    /// <summary>
+    /// Defines the <see cref="StartAngle"/> property in standard screen degrees
+    /// (<c>0°</c> = 3 o'clock, <c>90°</c> = 6 o'clock, <c>180°</c> = 9 o'clock, <c>-90°</c>/<c>270°</c> = 12 o'clock, increasing clockwise; matches <see cref="ProgressRing.StartAngle"/>).
+    /// </summary>
     public static readonly StyledProperty<double> StartAngleProperty =
         AvaloniaProperty.Register<GaugeBase, double>(
             nameof(StartAngle),
-            0.0,
+            180.0,
             validate: double.IsFinite);
 
-    /// <summary>Defines the <see cref="SweepAngle"/> property.</summary>
+    /// <summary>Defines the <see cref="SweepAngle"/> property (clockwise angular span in degrees).</summary>
     public static readonly StyledProperty<double> SweepAngleProperty =
         AvaloniaProperty.Register<GaugeBase, double>(
             nameof(SweepAngle),
@@ -186,10 +189,13 @@ public abstract class GaugeBase : RangeBase
     /// <summary>Gets or sets the brush used to paint the central needle pivot.</summary>
     public IBrush PivotBrush { get => GetValue(PivotBrushProperty); set => SetValue(PivotBrushProperty, value); }
 
-    /// <summary>Gets or sets the starting angle of the gauge scale in degrees.</summary>
+    /// <summary>
+    /// Gets or sets the starting angle of the gauge scale in standard screen degrees
+    /// (<c>0°</c> = 3 o'clock, <c>180°</c> = 9 o'clock, <c>-90°</c>/<c>270°</c> = 12 o'clock, increasing clockwise).
+    /// </summary>
     public double StartAngle { get => GetValue(StartAngleProperty); set => SetValue(StartAngleProperty, value); }
 
-    /// <summary>Gets or sets the angular span of the gauge scale in degrees.</summary>
+    /// <summary>Gets or sets the clockwise angular span of the gauge scale in degrees.</summary>
     public double SweepAngle { get => GetValue(SweepAngleProperty); set => SetValue(SweepAngleProperty, value); }
 
     /// <summary>Gets or sets an optional brush used to draw the filled active arc up to the current value.</summary>
@@ -294,11 +300,14 @@ public abstract class GaugeBase : RangeBase
     /// <summary>Determines whether a tick label should be drawn for the specified tick index and interval.</summary>
     protected static bool ShouldDrawTickLabel(int index, int tickCount, int interval) => index == 0 || index == tickCount || index % Math.Max(1, interval) == 0;
 
-    /// <summary>Computes a point on a circle at the specified gauge angle in degrees.</summary>
+    /// <summary>
+    /// Computes a point on a circle at the specified angle in standard screen degrees
+    /// (<c>0°</c> = 3 o'clock, <c>90°</c> = 6 o'clock, <c>180°</c> = 9 o'clock, <c>-90°</c>/<c>270°</c> = 12 o'clock, increasing clockwise).
+    /// </summary>
     protected static Point PointOnCircle(double centerX, double centerY, double radius, double angleDegrees)
     {
-        double radians = (180 - angleDegrees) * Math.PI / 180;
-        return new Point(centerX + radius * Math.Cos(radians), centerY - radius * Math.Sin(radians));
+        double radians = angleDegrees * Math.PI / 180.0;
+        return new Point(centerX + (radius * Math.Cos(radians)), centerY + (radius * Math.Sin(radians)));
     }
 
     /// <summary>Creates an open circular arc <see cref="StreamGeometry"/> for the specified center, radius, and angular sweep.</summary>

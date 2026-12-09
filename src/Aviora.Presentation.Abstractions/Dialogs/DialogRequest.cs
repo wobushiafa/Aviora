@@ -25,7 +25,7 @@ public sealed class DialogRequest
     }
 
     /// <summary>Gets the identifier of the target dialog host.</summary>
-    public string HostId { get; init; } = DialogHost.DefaultId;
+    public string HostId { get; init; } = DialogHostIds.DefaultId;
 
     /// <summary>Gets how this request is scheduled when the target host is already active.</summary>
     public DialogPresentationMode PresentationMode { get; init; }

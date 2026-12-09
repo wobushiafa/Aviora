@@ -14,13 +14,13 @@ public class LineChart : CartesianChart
     public static readonly StyledProperty<IBrush> LineBrushProperty =
         AvaloniaProperty.Register<LineChart, IBrush>(nameof(LineBrush), AvioraControlPalette.Accent);
 
-    /// <summary>Defines the <see cref="LineThickness"/> property.</summary>
-    public static readonly StyledProperty<double> LineThicknessProperty =
-        AvaloniaProperty.Register<LineChart, double>(nameof(LineThickness), 2.0);
+    /// <summary>Defines the <see cref="StrokeThickness"/> property.</summary>
+    public static readonly StyledProperty<double> StrokeThicknessProperty =
+        AvaloniaProperty.Register<LineChart, double>(nameof(StrokeThickness), 2.0);
 
-    /// <summary>Defines the <see cref="LineDashArray"/> property.</summary>
-    public static readonly StyledProperty<IReadOnlyList<double>?> LineDashArrayProperty =
-        AvaloniaProperty.Register<LineChart, IReadOnlyList<double>?>(nameof(LineDashArray));
+    /// <summary>Defines the <see cref="StrokeDashArray"/> property.</summary>
+    public static readonly StyledProperty<IReadOnlyList<double>?> StrokeDashArrayProperty =
+        AvaloniaProperty.Register<LineChart, IReadOnlyList<double>?>(nameof(StrokeDashArray));
 
     /// <summary>Defines the <see cref="LineCap"/> property.</summary>
     public static readonly StyledProperty<PenLineCap> LineCapProperty =
@@ -102,8 +102,8 @@ public class LineChart : CartesianChart
     {
         AffectsRender<LineChart>(
             LineBrushProperty,
-            LineThicknessProperty,
-            LineDashArrayProperty,
+            StrokeThicknessProperty,
+            StrokeDashArrayProperty,
             LineCapProperty,
             InterpolationModeProperty,
             LineTensionProperty,
@@ -126,10 +126,10 @@ public class LineChart : CartesianChart
     public IBrush LineBrush { get => GetValue(LineBrushProperty); set => SetValue(LineBrushProperty, value); }
 
     /// <summary>Gets or sets the default line stroke thickness in DIPs.</summary>
-    public double LineThickness { get => GetValue(LineThicknessProperty); set => SetValue(LineThicknessProperty, value); }
+    public double StrokeThickness { get => GetValue(StrokeThicknessProperty); set => SetValue(StrokeThicknessProperty, value); }
 
     /// <summary>Gets or sets an optional dash pattern for rendered line strokes.</summary>
-    public IReadOnlyList<double>? LineDashArray { get => GetValue(LineDashArrayProperty); set => SetValue(LineDashArrayProperty, value); }
+    public IReadOnlyList<double>? StrokeDashArray { get => GetValue(StrokeDashArrayProperty); set => SetValue(StrokeDashArrayProperty, value); }
 
     /// <summary>Gets or sets the stroke cap style applied to line ends and dashes.</summary>
     public PenLineCap LineCap { get => GetValue(LineCapProperty); set => SetValue(LineCapProperty, value); }
@@ -238,8 +238,8 @@ public class LineChart : CartesianChart
         if (property == InterpolationModeProperty ||
             property == LineTensionProperty ||
             property == LineBrushProperty ||
-            property == LineThicknessProperty ||
-            property == LineDashArrayProperty ||
+            property == StrokeThicknessProperty ||
+            property == StrokeDashArrayProperty ||
             property == LineCapProperty ||
             property == AreaFillBrushProperty ||
             property == ShowPointsProperty ||

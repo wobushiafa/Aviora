@@ -7,5 +7,5 @@ public interface IDialogService
     Task<DialogResult> ShowAsync(DialogRequest request, CancellationToken cancellationToken = default);
 
     /// <summary>Closes the active presentation on the identified host.</summary>
-    bool Close(string hostId = DialogHost.DefaultId, object? result = null);
+    bool Close(string hostId = DialogHostIds.DefaultId, object? result = null);
 }

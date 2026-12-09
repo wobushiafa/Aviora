@@ -111,7 +111,7 @@ public class DialogService : IDialogHostService
     }
 
     /// <inheritdoc />
-    public virtual bool Close(string hostId = DialogHost.DefaultId, object? result = null)
+    public virtual bool Close(string hostId = DialogHostIds.DefaultId, object? result = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(hostId);
 

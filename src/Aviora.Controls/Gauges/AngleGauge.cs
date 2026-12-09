@@ -35,7 +35,7 @@ public class AngleGauge : GaugeBase
     static AngleGauge()
     {
         MaximumProperty.OverrideDefaultValue<AngleGauge>(180.0);
-        StartAngleProperty.OverrideDefaultValue<AngleGauge>(0.0);
+        StartAngleProperty.OverrideDefaultValue<AngleGauge>(180.0);
         SweepAngleProperty.OverrideDefaultValue<AngleGauge>(180.0);
         TickCountProperty.OverrideDefaultValue<AngleGauge>(6);
         NeedleBrushProperty.OverrideDefaultValue<AngleGauge>(AvioraControlPalette.Danger);
@@ -150,7 +150,7 @@ public class AngleGauge : GaugeBase
         double needleLength = Math.Max(0, radius - 12);
         using (context.PushTransform(Matrix.CreateRotation(angleRadians) * Matrix.CreateTranslation(centerX, centerY)))
         {
-            context.DrawLine(GetNeedlePen(NeedleBrush), default, new Point(-needleLength, 0));
+            context.DrawLine(GetNeedlePen(NeedleBrush), default, new Point(needleLength, 0));
         }
     }
 

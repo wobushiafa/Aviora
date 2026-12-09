@@ -9,5 +9,5 @@ public interface IDrawerService
     Task<DrawerResult> ShowAsync(DrawerRequest request, CancellationToken cancellationToken = default);
 
     /// <summary>Closes the active presentation on the identified host.</summary>
-    bool Close(string hostId = DrawerHost.DefaultId, object? result = null);
+    bool Close(string hostId = DrawerHostIds.DefaultId, object? result = null);
 }

@@ -296,9 +296,9 @@ public class ChartCustomizationAndPerfTests
             ShowYAxis = false,
             ShowGridLines = false,
             AutoRange = false,
-            MinValue = 0,
-            MaxValue = 100,
-            LineThickness = 0,
+            Minimum = 0,
+            Maximum = 100,
+            StrokeThickness = 0,
             ShowPoints = true,
             PointBrush = Brushes.Red,
             PointRadius = 6,
@@ -360,8 +360,8 @@ public class ChartCustomizationAndPerfTests
             ShowYAxis = false,
             ShowGridLines = false,
             AutoRange = false,
-            MinValue = 0,
-            MaxValue = 100,
+            Minimum = 0,
+            Maximum = 100,
             Series = [columnSeries],
         };
 
@@ -387,7 +387,7 @@ public class ChartCustomizationAndPerfTests
         {
             Title = "Temp",
             Values = [50, 50, 50],
-            LineThickness = 0,
+            StrokeThickness = 0,
             ShowPoints = true,
             PointRadius = 8,
             PointBrush = Brushes.Red,
@@ -402,8 +402,8 @@ public class ChartCustomizationAndPerfTests
             ShowYAxis = false,
             ShowGridLines = false,
             AutoRange = false,
-            MinValue = 0,
-            MaxValue = 100,
+            Minimum = 0,
+            Maximum = 100,
             Series = [lineSeries],
         };
 
@@ -606,8 +606,8 @@ public class ChartCustomizationAndPerfTests
 
         // Switch to fixed 0..100 Stacked mode to verify hit-test bounds and cumulative top Y snap.
         chart.AutoRange = false;
-        chart.MinValue = 0;
-        chart.MaxValue = 100;
+        chart.Minimum = 0;
+        chart.Maximum = 100;
         chart.SeriesLayoutMode = ColumnSeriesLayoutMode.Stacked;
         RenderToBitmap(chart, 320, 200);
 
@@ -924,8 +924,8 @@ public class ChartCustomizationAndPerfTests
             ShowYAxis = false,
             ShowGridLines = false,
             AutoRange = false,
-            MinValue = -50,
-            MaxValue = 100,
+            Minimum = -50,
+            Maximum = 100,
             BarWidthRatio = 0.5,
             Series = stackedHitSeries,
             SeriesLayoutMode = ColumnSeriesLayoutMode.Stacked,
@@ -1061,8 +1061,8 @@ public class ChartCustomizationAndPerfTests
             DownsampleMode = ChartDownsampleMode.None,
             InterpolationMode = LineInterpolationMode.MonotoneSmooth,
             LineBrush = Brushes.Crimson,
-            LineThickness = 2.5,
-            LineDashArray = [4.0, 2.0],
+            StrokeThickness = 2.5,
+            StrokeDashArray = [4.0, 2.0],
             AreaFillBrush = new SolidColorBrush(Color.FromArgb(128, 30, 144, 255)),
             ShowPoints = true,
             PointShape = ChartPointShape.Diamond,

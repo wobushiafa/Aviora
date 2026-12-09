@@ -27,7 +27,7 @@ public sealed class DrawerRequest
     }
 
     /// <summary>Gets the identifier of the target drawer host.</summary>
-    public string HostId { get; init; } = DrawerHost.DefaultId;
+    public string HostId { get; init; } = DrawerHostIds.DefaultId;
 
     /// <summary>Gets an optional placement override.</summary>
     public DrawerPlacement? Placement { get; init; }

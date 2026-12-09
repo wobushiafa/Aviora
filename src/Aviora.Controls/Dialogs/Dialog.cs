@@ -31,7 +31,7 @@ namespace Aviora.Controls;
 public class Dialog : ContentControl, IDialogHost
 {
     /// <summary>The default identifier used to match service requests to a host.</summary>
-    public const string DefaultHostId = DialogHost.DefaultId;
+    public const string DefaultHostId = DialogHostIds.DefaultId;
     internal const string ContentPresenterPartName = "PART_ContentPresenter";
     internal const string OverlayPartName = "PART_DialogOverlay";
     internal const string SurfacePartName = "PART_DialogSurface";

@@ -66,8 +66,8 @@ public class ChartRenderingTests
     {
         var chart = new LineChart
         {
-            MinValue = 0,
-            MaxValue = 100,
+            Minimum = 0,
+            Maximum = 100,
             IsAnimationEnabled = false,
             UpdateThrottleInterval = TimeSpan.Zero,
             ShowXAxis = false,
@@ -76,7 +76,7 @@ public class ChartRenderingTests
             ShowPoints = false,
             InterpolationMode = LineInterpolationMode.Smooth,
             LineBrush = Brushes.Red,
-            LineThickness = 4,
+            StrokeThickness = 4,
             AreaFillBrush = Brushes.Blue,
             Values = [0, 100, 0, 100],
         };
