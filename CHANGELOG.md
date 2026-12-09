@@ -6,15 +6,12 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-### Added
-
-- Added 3D stacked card deck mode (`ToastStackLayoutMode.Stacked`, `ToastStackPanel`) on `ToastHost` with per-placement hover-to-expand and grace-delayed collapse, customizable `MaxStackedVisible`, `StackPeekOffset`, `StackScaleStep`, `StackOpacityStep`, `StackTiltAngle`, `StackExpandDuration`, `StackExpandEasing`, `StackCollapseDelay`, `ExpandStackOnPointerOver`, and two-way `IsStackExpanded`, plus `:stacked`/`:stack-front`/`:stack-hidden` (`Toast`) and `:stack-expanded` (`ToastHost`) pseudo-classes, uniform-width deck alignment, overhang clipping for variable-height cards, and wrapped plain-string toast content.
-
 ## [0.8.0] - 2026-12-09
 
 ### Added
 
 - Added unified composite host `AvioraHost` combining `HeroHost`, `Drawer`, `Dialog`, `LoadingOverlay`, and `ToastHost` under a single XAML root with per-layer toggles and optional `UseOverlayLayer` mounting.
+- Added 3D stacked card deck mode (`ToastStackLayoutMode.Stacked`, `ToastStackPanel`) on `ToastHost` with per-placement hover-to-expand and grace-delayed collapse, customizable `MaxStackedVisible`, `StackPeekOffset`, `StackScaleStep`, `StackOpacityStep`, `StackTiltAngle`, `StackExpandDuration`, `StackExpandEasing`, `StackCollapseDelay`, `ExpandStackOnPointerOver`, and two-way `IsStackExpanded`, plus `:stacked`/`:stack-front`/`:stack-hidden` (`Toast`) and `:stack-expanded` (`ToastHost`) pseudo-classes, uniform-width deck alignment, overhang clipping for variable-height cards, and wrapped plain-string toast content.
 - Added composable chart object model: abstract `ChartSeries : StyledElement` (logical-tree parented for `{Binding}` and `{DynamicResource}` inheritance), concrete `CartesianChart : TemplatedControl` supporting heterogeneous Combo Charts (`CompositeChartRenderer`), `IChartDataSource`, multi-axis `ChartAxis : StyledElement` (`Linear`, `Logarithmic`, `Category`, `DateTime`, secondary Left/Right Y-axes, titles, label rotation, inverted axes, and auto-measured Y-axis label widths), `LegendItemTemplate`, `EmptyContentTemplate`, `SharedToolTipTemplate` (`ChartSharedToolTipContext`), `UsePopupToolTip`, `ChartPlotContext.UnmapX`/`UnmapY`, box zoom (`IsBoxZoomEnabled`), and atomic `SetZoomRange`/`ResetZoom`.
 - Added `IOverlayTransition` pluggable transition strategy interface (with built-in `FadeOverlayTransition`, `ScaleFadeOverlayTransition`, `SlideOverlayTransition`, and `NoneOverlayTransition`) and unified GPU `OverlayCompositionAnimator` across `Dialog`, `Drawer`, `ToastHost`, `LoadingOverlay`, `HeroOverlay`, and `HeroTransitionControl`.
 - Added `DrawerServiceOptions`, `ToastServiceOptions`, `LoadingServiceOptions`, `LoadingRequestOptions`, and `ILoadingService` overloads supporting `CancellationToken`, content factories, and per-request overrides; unsealed presentation services with `protected virtual` extension hooks.
@@ -36,7 +33,9 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
-- Fixed first-open animation timing race in `Drawer`, `Dialog`, and `ToastHost` via `PresentationFrameScheduler` (`TopLevel.RequestAnimationFrame` → `DispatcherPriority.Loaded`).
+- Fixed first-open animation timing race in `Drawer`, `Dialog`, and `ToastHost` via `PresentationFrameScheduler` (`TopLevel.RequestAnimationFrame` → `DispatcherPriority.Loaded`), and fixed compositor animation state desynchronization on `Drawer` (including Top/Bottom/Left placements).
+- Fixed transition-binding crash on `Thermometer`, `GaugeBase`, and `ProgressRing` when `Transitions` change values dynamically.
+- Fixed `BackdropBlur` rectangular shadow clipping ghosting when customizing large `CornerRadius` values.
 - Fixed `Palette.axaml` root-level fallback brushes shadowing `ThemeDictionaries["Dark"]` across all controls.
 - Fixed memory, timer, GPU surface, and bitmap leaks across `BackdropBlur`, `ToastHost`, `Drawer`, `Dialog`, `LoadingOverlay`, `HeroHost`, `ChartTextLayout`, `ChartDataObserver`, `Loading`, `ProgressRing`, and presentation services; fixed `SmoothScrollAssist` detach deadlock and interactive child wheel hijacking.
 
