@@ -990,4 +990,428 @@ public class HeroTests
             window.Close();
         }
     }
+
+    [AvaloniaFact]
+    public async Task Direct_exit_close_uses_single_completion_point_synchronizing_overlay_and_destination()
+    {
+        Hero sourceHero = CreateSizedHero("sync-direct", 20, 20, 140, 90, Brushes.OrangeRed);
+        Hero overlayHero = CreateSizedHero("sync-direct", 40, 40, 480, 300, Brushes.Teal);
+        sourceHero.ShuttleMode = HeroShuttleMode.Direct;
+        overlayHero.ShuttleMode = HeroShuttleMode.Direct;
+
+        HeroOverlay overlay = new()
+        {
+            IsAnimationEnabled = true,
+            TransitionDuration = TimeSpan.FromMilliseconds(60),
+            Content = CreateCanvasWithChild(overlayHero),
+        };
+
+        Grid root = new();
+        root.Children.Add(CreateCanvasWithChild(sourceHero));
+        root.Children.Add(overlay);
+
+        HeroHost host = new()
+        {
+            Duration = TimeSpan.FromMilliseconds(60),
+            IsAnimationEnabled = true,
+            Content = root,
+        };
+        Window window = new() { Width = 600, Height = 400, Content = host };
+
+        bool exitPhase = false;
+        bool? overlayVisibleAtFlightCompleted = null;
+        double? sourceOpacityAtFlightCompleted = null;
+        int? activeFlightsAtOverlayClosed = null;
+        double? sourceOpacityAtOverlayClosed = null;
+
+        host.HeroFlightCompleted += (_, _) =>
+        {
+            if (exitPhase)
+            {
+                overlayVisibleAtFlightCompleted = overlay.IsVisible;
+                sourceOpacityAtFlightCompleted = sourceHero.Opacity;
+            }
+        };
+
+        overlay.Closed += (_, _) =>
+        {
+            if (exitPhase)
+            {
+                activeFlightsAtOverlayClosed = host.ActiveFlightCount;
+                sourceOpacityAtOverlayClosed = sourceHero.Opacity;
+            }
+        };
+
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            overlay.IsOpen = true;
+            await Task.Delay(140);
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            Assert.Equal(0, host.ActiveFlightCount);
+            Assert.True(overlay.IsVisible);
+
+            exitPhase = true;
+            overlay.IsOpen = false;
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal(1, host.ActiveFlightCount);
+            Assert.True(overlayHero.IsDirectFlightActive);
+            Assert.True(overlay.IsVisible);
+            Assert.Equal(0.0, sourceHero.Opacity);
+            Assert.Equal(1.0, overlayHero.Opacity);
+
+            await Task.Delay(160);
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+
+            Assert.False(overlay.IsVisible);
+            Assert.Equal(0, host.ActiveFlightCount);
+            Assert.False(overlayHero.IsDirectFlightActive);
+            Assert.Equal(1.0, sourceHero.Opacity);
+            Assert.Equal(1.0, overlayHero.Opacity);
+            Assert.False(overlayVisibleAtFlightCompleted);
+            Assert.Equal(1.0, sourceOpacityAtFlightCompleted);
+            Assert.Equal(0, activeFlightsAtOverlayClosed);
+            Assert.Equal(1.0, sourceOpacityAtOverlayClosed);
+
+            CompositionVisual? overlayHeroVisual = ElementComposition.GetElementVisual(overlayHero);
+            Assert.NotNull(overlayHeroVisual);
+            Assert.Equal(new Vector3D(0, 0, 0), overlayHeroVisual!.Translation);
+            Assert.Equal(new Vector3D(1, 1, 1), overlayHeroVisual.Scale);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Direct_exit_early_cancel_hides_source_hero_and_defers_transform_reset_until_overlay_closes()
+    {
+        Hero sourceHero = CreateSizedHero("cancel-direct", 20, 20, 140, 90, Brushes.OrangeRed);
+        Hero overlayHero = CreateSizedHero("cancel-direct", 40, 40, 480, 300, Brushes.Teal);
+        sourceHero.ShuttleMode = HeroShuttleMode.Direct;
+        overlayHero.ShuttleMode = HeroShuttleMode.Direct;
+
+        HeroOverlay overlay = new()
+        {
+            IsAnimationEnabled = true,
+            TransitionDuration = TimeSpan.FromMilliseconds(90),
+            Content = CreateCanvasWithChild(overlayHero),
+        };
+
+        Grid root = new();
+        root.Children.Add(CreateCanvasWithChild(sourceHero));
+        root.Children.Add(overlay);
+
+        HeroHost host = new()
+        {
+            Duration = TimeSpan.FromMilliseconds(90),
+            IsAnimationEnabled = true,
+            Content = root,
+        };
+        Window window = new() { Width = 600, Height = 400, Content = host };
+
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            overlay.IsOpen = true;
+            await Task.Delay(160);
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+
+            overlay.IsOpen = false;
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal(1, host.ActiveFlightCount);
+            Assert.True(overlay.IsVisible);
+            Assert.Equal(0.0, sourceHero.Opacity);
+            Assert.Equal(1.0, overlayHero.Opacity);
+
+            host.CancelAllFlights();
+
+            Assert.Equal(0, host.ActiveFlightCount);
+            Assert.False(overlayHero.IsDirectFlightActive);
+            Assert.True(overlay.IsVisible);
+            Assert.Equal(1.0, sourceHero.Opacity);
+            Assert.Equal(0.0, overlayHero.Opacity);
+
+            await Task.Delay(180);
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+
+            Assert.False(overlay.IsVisible);
+            Assert.Equal(1.0, overlayHero.Opacity);
+
+            CompositionVisual? overlayHeroVisual = ElementComposition.GetElementVisual(overlayHero);
+            Assert.NotNull(overlayHeroVisual);
+            Assert.Equal(new Vector3D(0, 0, 0), overlayHeroVisual!.Translation);
+            Assert.Equal(new Vector3D(1, 1, 1), overlayHeroVisual.Scale);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Direct_exit_keeps_overlay_visible_until_longer_hero_flight_completes()
+    {
+        Hero sourceHero = CreateSizedHero("longer-direct", 20, 20, 140, 90, Brushes.OrangeRed);
+        Hero overlayHero = CreateSizedHero("longer-direct", 40, 40, 480, 300, Brushes.Teal);
+        sourceHero.ShuttleMode = HeroShuttleMode.Direct;
+        overlayHero.ShuttleMode = HeroShuttleMode.Direct;
+
+        HeroOverlay overlay = new()
+        {
+            IsAnimationEnabled = true,
+            TransitionDuration = TimeSpan.FromMilliseconds(40),
+            Content = CreateCanvasWithChild(overlayHero),
+        };
+
+        Grid root = new();
+        root.Children.Add(CreateCanvasWithChild(sourceHero));
+        root.Children.Add(overlay);
+
+        HeroHost host = new()
+        {
+            Duration = TimeSpan.FromMilliseconds(160),
+            IsAnimationEnabled = true,
+            Content = root,
+        };
+        Window window = new() { Width = 600, Height = 400, Content = host };
+
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            overlay.IsOpen = true;
+            await Task.Delay(240);
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+
+            overlay.IsOpen = false;
+            Dispatcher.UIThread.RunJobs();
+
+            await Task.Delay(80);
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+
+            Assert.True(overlay.IsVisible);
+            Assert.Equal(1, host.ActiveFlightCount);
+            Assert.Equal(0.0, sourceHero.Opacity);
+
+            await Task.Delay(180);
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+
+            Assert.False(overlay.IsVisible);
+            Assert.Equal(0, host.ActiveFlightCount);
+            Assert.Equal(1.0, sourceHero.Opacity);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Direct_shuttle_mode_reopen_after_exit_renders_full_size_without_stale_transform()
+    {
+        var sourceHero = new Hero
+        {
+            Tag = "reopen-true-direct",
+            ShuttleMode = HeroShuttleMode.Direct,
+            Width = 120,
+            Height = 80,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(16),
+            Content = new Border { Background = Brushes.OrangeRed },
+        };
+        var overlayHero = new Hero
+        {
+            Tag = "reopen-true-direct",
+            ShuttleMode = HeroShuttleMode.Direct,
+            Content = new Border { Background = Brushes.Teal },
+        };
+        var overlay = new HeroOverlay
+        {
+            IsAnimationEnabled = true,
+            TransitionDuration = TimeSpan.FromMilliseconds(50),
+            Content = new Panel { Margin = new Thickness(32), Children = { overlayHero } },
+        };
+        var host = new HeroHost
+        {
+            Duration = TimeSpan.FromMilliseconds(50),
+            IsAnimationEnabled = true,
+            Content = new Panel
+            {
+                Children =
+                {
+                    new Border { Background = Brushes.White, Child = sourceHero },
+                    overlay,
+                },
+            },
+        };
+        var window = new Window { Width = 500, Height = 360, Content = host };
+
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+
+            overlay.IsOpen = true;
+            await Task.Delay(140);
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+
+            overlay.IsOpen = false;
+            await Task.Delay(140);
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            Assert.False(overlay.IsVisible);
+            Assert.Equal(0, host.ActiveFlightCount);
+            Assert.Equal(1.0, sourceHero.Opacity);
+
+            overlay.IsOpen = true;
+            await Task.Delay(150);
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+
+            using WriteableBitmap? bmp = window.CaptureRenderedFrame();
+            Assert.NotNull(bmp);
+            using ILockedFramebuffer fb = bmp!.Lock();
+            byte[] row = new byte[fb.RowBytes];
+            Marshal.Copy(fb.Address + (280 * fb.RowBytes), row, 0, row.Length);
+            int idx = 400 * 4;
+            Color px = fb.Format == PixelFormats.Rgba8888
+                ? Color.FromArgb(row[idx + 3], row[idx], row[idx + 1], row[idx + 2])
+                : Color.FromArgb(row[idx + 3], row[idx + 2], row[idx + 1], row[idx]);
+            Assert.True(px.G > 100 && px.B > 100 && px.R < 50, $"Direct HeroOverlay 2nd open after exit was stuck shrunken/translated: {px}");
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Direct_exit_detaching_overlay_hero_mid_close_completes_flight_and_restores_destination()
+    {
+        Hero sourceHero = CreateSizedHero("detach-direct", 20, 20, 140, 90, Brushes.OrangeRed);
+        Hero overlayHero = CreateSizedHero("detach-direct", 40, 40, 480, 300, Brushes.Teal);
+        sourceHero.ShuttleMode = HeroShuttleMode.Direct;
+        overlayHero.ShuttleMode = HeroShuttleMode.Direct;
+
+        HeroOverlay overlay = new()
+        {
+            IsAnimationEnabled = true,
+            TransitionDuration = TimeSpan.FromMilliseconds(120),
+            Content = CreateCanvasWithChild(overlayHero),
+        };
+
+        Grid root = new();
+        root.Children.Add(CreateCanvasWithChild(sourceHero));
+        root.Children.Add(overlay);
+
+        HeroHost host = new()
+        {
+            Duration = TimeSpan.FromMilliseconds(120),
+            IsAnimationEnabled = true,
+            Content = root,
+        };
+        Window window = new() { Width = 600, Height = 400, Content = host };
+
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            overlay.IsOpen = true;
+            await Task.Delay(200);
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+
+            overlay.IsOpen = false;
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal(1, host.ActiveFlightCount);
+            Assert.Equal(0.0, sourceHero.Opacity);
+
+            overlay.Content = null;
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal(0, host.ActiveFlightCount);
+            Assert.False(overlayHero.IsDirectFlightActive);
+            Assert.Equal(1.0, sourceHero.Opacity);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Direct_exit_reopen_mid_close_completes_cleanly_without_stale_state()
+    {
+        Hero sourceHero = CreateSizedHero("mid-reopen-direct", 20, 20, 140, 90, Brushes.OrangeRed);
+        Hero overlayHero = CreateSizedHero("mid-reopen-direct", 40, 40, 480, 300, Brushes.Teal);
+        sourceHero.ShuttleMode = HeroShuttleMode.Direct;
+        overlayHero.ShuttleMode = HeroShuttleMode.Direct;
+
+        HeroOverlay overlay = new()
+        {
+            IsAnimationEnabled = true,
+            TransitionDuration = TimeSpan.FromMilliseconds(120),
+            Content = CreateCanvasWithChild(overlayHero),
+        };
+
+        Grid root = new();
+        root.Children.Add(CreateCanvasWithChild(sourceHero));
+        root.Children.Add(overlay);
+
+        HeroHost host = new()
+        {
+            Duration = TimeSpan.FromMilliseconds(120),
+            IsAnimationEnabled = true,
+            Content = root,
+        };
+        Window window = new() { Width = 600, Height = 400, Content = host };
+
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            overlay.IsOpen = true;
+            await Task.Delay(200);
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+
+            overlay.IsOpen = false;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(1, host.ActiveFlightCount);
+
+            await Task.Delay(40);
+            overlay.IsOpen = true;
+            Dispatcher.UIThread.RunJobs();
+
+            await Task.Delay(220);
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+
+            Assert.True(overlay.IsOpen);
+            Assert.True(overlay.IsVisible);
+            Assert.Equal(0, host.ActiveFlightCount);
+            Assert.False(overlayHero.IsDirectFlightActive);
+            Assert.Equal(1.0, overlayHero.Opacity);
+            Assert.Equal(1.0, sourceHero.Opacity);
+
+            CompositionVisual? overlayHeroVisual = ElementComposition.GetElementVisual(overlayHero);
+            Assert.NotNull(overlayHeroVisual);
+            Assert.Equal(new Vector3D(0, 0, 0), overlayHeroVisual!.Translation);
+            Assert.Equal(new Vector3D(1, 1, 1), overlayHeroVisual.Scale);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
 }

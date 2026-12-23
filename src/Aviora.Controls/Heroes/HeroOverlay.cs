@@ -71,6 +71,7 @@ public class HeroOverlay : ContentControl
     private Border? _backdrop;
     private ContentControl? _presenter;
     private DispatcherTimer? _completionTimer;
+    private readonly List<Hero> _closingHeroes = [];
     private IInputElement? _previousFocus;
     private bool _isBackgroundTabNavigationSuppressed;
     private KeyboardNavigationMode _savedBackgroundTabNavigation;
@@ -79,7 +80,9 @@ public class HeroOverlay : ContentControl
     private bool _isAnimating;
     private bool _animatingOpen;
     private bool _frameRequested;
+    private bool _keepPresenterOpaque;
     private long _startTimestamp;
+    private TimeSpan _activeTransitionDuration;
     private double _fromProgress;
     private double _currentProgress;
 
@@ -192,6 +195,7 @@ public class HeroOverlay : ContentControl
     {
         _frameRequested = false;
         _isAnimating = false;
+        _keepPresenterOpaque = false;
         StopCompletionTimer();
         RestoreFocusTrapping();
         _previousFocus = null;
@@ -247,6 +251,7 @@ public class HeroOverlay : ContentControl
         StopCompletionTimer();
 
         bool hasDirectExitHero = false;
+        TimeSpan maxDirectFlightDuration = TimeSpan.Zero;
         if (open)
         {
             EndOverlayCloseForHeroes();
@@ -258,22 +263,31 @@ public class HeroOverlay : ContentControl
         else
         {
             SetCurrentValue(IsHitTestVisibleProperty, false);
-            hasDirectExitHero = BeginOverlayCloseForHeroes();
+            hasDirectExitHero = BeginOverlayCloseForHeroes(out maxDirectFlightDuration);
         }
 
         _animatingOpen = open;
         _fromProgress = _currentProgress;
         _startTimestamp = Stopwatch.GetTimestamp();
+        _keepPresenterOpaque = !open && hasDirectExitHero;
+        _activeTransitionDuration = !open && maxDirectFlightDuration > TransitionDuration
+            ? maxDirectFlightDuration
+            : TransitionDuration;
         _isAnimating = true;
 
         if (OverlayCompositionAnimator.TryGetVisual(_backdrop, out CompositionVisual? backdropVisual) &&
             OverlayCompositionAnimator.TryGetVisual(_presenter, out CompositionVisual? presenterVisual))
         {
-            StartCompositionFade(backdropVisual!, presenterVisual!, open, keepPresenterOpaque: hasDirectExitHero);
+            StartCompositionFade(
+                backdropVisual!,
+                presenterVisual!,
+                open,
+                keepPresenterOpaque: _keepPresenterOpaque,
+                completionDuration: _activeTransitionDuration);
             return;
         }
 
-        ApplyProgress(_currentProgress);
+        ApplyProgress(_currentProgress, keepPresenterOpaque: _keepPresenterOpaque);
         RequestNextFrame();
     }
 
@@ -281,14 +295,15 @@ public class HeroOverlay : ContentControl
         CompositionVisual backdropVisual,
         CompositionVisual presenterVisual,
         bool open,
-        bool keepPresenterOpaque)
+        bool keepPresenterOpaque,
+        TimeSpan completionDuration)
     {
         float from = (float)_fromProgress;
         float to = open ? 1.0f : 0.0f;
         Easing easing = TransitionEasing ?? DefaultEasing;
-        TimeSpan duration = TransitionDuration;
+        TimeSpan fadeDuration = TransitionDuration;
 
-        OverlayCompositionAnimator.AnimateOpacity(backdropVisual, from, to, duration, easing);
+        OverlayCompositionAnimator.AnimateOpacity(backdropVisual, from, to, fadeDuration, easing);
 
         if (keepPresenterOpaque)
         {
@@ -297,10 +312,10 @@ public class HeroOverlay : ContentControl
         }
         else
         {
-            OverlayCompositionAnimator.AnimateOpacity(presenterVisual, from, to, duration, easing);
+            OverlayCompositionAnimator.AnimateOpacity(presenterVisual, from, to, fadeDuration, easing);
         }
 
-        DispatcherTimer timer = new() { Interval = duration };
+        DispatcherTimer timer = new() { Interval = completionDuration };
         timer.Tick += (_, _) =>
         {
             timer.Stop();
@@ -310,22 +325,28 @@ public class HeroOverlay : ContentControl
             }
 
             _completionTimer = null;
-            _isAnimating = false;
-            _currentProgress = to;
-            StopCompositionAnimations(to);
-            ApplyProgress(to);
-
-            if (!open)
-            {
-                SetCurrentValue(IsVisibleProperty, false);
-                EndOverlayCloseForHeroes();
-                RestoreFocusTrapping();
-                RestoreFocus();
-                OnClosed();
-            }
+            CompleteTransition(open, to);
         };
         _completionTimer = timer;
         timer.Start();
+    }
+
+    private void CompleteTransition(bool open, double targetProgress)
+    {
+        _isAnimating = false;
+        _keepPresenterOpaque = false;
+        _currentProgress = targetProgress;
+        StopCompositionAnimations(targetProgress);
+        ApplyProgress(targetProgress);
+
+        if (!open)
+        {
+            SetCurrentValue(IsVisibleProperty, false);
+            RestoreFocusTrapping();
+            EndOverlayCloseForHeroes();
+            RestoreFocus();
+            OnClosed();
+        }
     }
 
     private double EvaluateCurrentProgress()
@@ -343,16 +364,17 @@ public class HeroOverlay : ContentControl
     {
         _isAnimating = false;
         _frameRequested = false;
+        _keepPresenterOpaque = false;
         StopCompletionTimer();
         PseudoClasses.Set(":open", open);
         _currentProgress = open ? 1.0 : 0.0;
         StopCompositionAnimations(_currentProgress);
-        EndOverlayCloseForHeroes();
         ApplyProgress(_currentProgress);
         SetCurrentValue(IsVisibleProperty, open);
         SetCurrentValue(IsHitTestVisibleProperty, open);
         if (open)
         {
+            EndOverlayCloseForHeroes();
             ApplyFocusTrapping();
             NotifyOverlayOpenForHeroes();
             if (raiseLifecycle)
@@ -363,6 +385,7 @@ public class HeroOverlay : ContentControl
         else
         {
             RestoreFocusTrapping();
+            EndOverlayCloseForHeroes();
             if (raiseLifecycle)
             {
                 RestoreFocus();
@@ -411,37 +434,26 @@ public class HeroOverlay : ContentControl
         }
 
         double elapsedMs = (Stopwatch.GetTimestamp() - _startTimestamp) * 1000.0 / Stopwatch.Frequency;
-        double durationMs = Math.Max(1.0, TransitionDuration.TotalMilliseconds);
-        double rawT = Math.Clamp(elapsedMs / durationMs, 0.0, 1.0);
+        double fadeDurationMs = Math.Max(1.0, TransitionDuration.TotalMilliseconds);
+        double fadeRawT = Math.Clamp(elapsedMs / fadeDurationMs, 0.0, 1.0);
         Easing easing = TransitionEasing ?? DefaultEasing;
-        double easedT = easing.Ease(rawT);
+        double easedT = easing.Ease(fadeRawT);
 
         double target = _animatingOpen ? 1.0 : 0.0;
         _currentProgress = Math.Clamp(_fromProgress + ((target - _fromProgress) * easedT), 0.0, 1.0);
-        ApplyProgress(_currentProgress);
+        ApplyProgress(_currentProgress, keepPresenterOpaque: _keepPresenterOpaque);
 
-        if (rawT >= 1.0)
+        double completionDurationMs = Math.Max(1.0, _activeTransitionDuration.TotalMilliseconds);
+        if (elapsedMs >= completionDurationMs)
         {
-            _isAnimating = false;
-            _currentProgress = target;
-            ApplyProgress(target);
-
-            if (!_animatingOpen)
-            {
-                SetCurrentValue(IsVisibleProperty, false);
-                EndOverlayCloseForHeroes();
-                RestoreFocusTrapping();
-                RestoreFocus();
-                OnClosed();
-            }
-
+            CompleteTransition(_animatingOpen, target);
             return;
         }
 
         RequestNextFrame();
     }
 
-    private void ApplyProgress(double progress)
+    private void ApplyProgress(double progress, bool keepPresenterOpaque = false)
     {
         if (_backdrop is not null)
         {
@@ -450,12 +462,13 @@ public class HeroOverlay : ContentControl
 
         if (_presenter is not null)
         {
-            _presenter.SetCurrentValue(Visual.OpacityProperty, progress);
+            _presenter.SetCurrentValue(Visual.OpacityProperty, keepPresenterOpaque ? 1.0 : progress);
         }
     }
 
-    private bool BeginOverlayCloseForHeroes()
+    private bool BeginOverlayCloseForHeroes(out TimeSpan maxDirectFlightDuration)
     {
+        maxDirectFlightDuration = TimeSpan.Zero;
         if (_presenter is null)
         {
             return false;
@@ -464,9 +477,18 @@ public class HeroOverlay : ContentControl
         bool anyDirectExit = false;
         foreach (Hero hero in _presenter.GetVisualDescendants().OfType<Hero>())
         {
-            if (hero.BeginOverlayCloseDeparture())
+            if (!_closingHeroes.Contains(hero))
+            {
+                _closingHeroes.Add(hero);
+            }
+
+            if (hero.BeginOverlayCloseDeparture(out TimeSpan directFlightDuration))
             {
                 anyDirectExit = true;
+                if (directFlightDuration > maxDirectFlightDuration)
+                {
+                    maxDirectFlightDuration = directFlightDuration;
+                }
             }
         }
 
@@ -475,6 +497,16 @@ public class HeroOverlay : ContentControl
 
     private void EndOverlayCloseForHeroes()
     {
+        if (_closingHeroes.Count > 0)
+        {
+            List<Hero> heroes = [.. _closingHeroes];
+            _closingHeroes.Clear();
+            for (int i = 0; i < heroes.Count; i++)
+            {
+                heroes[i].EndOverlayCloseDeparture();
+            }
+        }
+
         if (_presenter is null)
         {
             return;

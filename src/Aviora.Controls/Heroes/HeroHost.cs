@@ -266,8 +266,19 @@ public class HeroHost : ContentControl
         object tag,
         Rect? lastBoundsInHost,
         double scaling,
-        bool allowDirectSourceFlight = false)
+        bool allowDirectSourceFlight = false) =>
+        NotifyHeroDeparting(hero, tag, lastBoundsInHost, scaling, allowDirectSourceFlight, out _);
+
+    internal bool NotifyHeroDeparting(
+        Hero hero,
+        object tag,
+        Rect? lastBoundsInHost,
+        double scaling,
+        bool allowDirectSourceFlight,
+        out TimeSpan directFlightDuration)
     {
+        directFlightDuration = TimeSpan.Zero;
+
         // If this hero was the destination of an active flight, interrupt from mid-air bounds.
         if (_activeFlights.TryGetValue(tag, out ActiveFlight? inFlight) && ReferenceEquals(inFlight.DestinationHero, hero))
         {
@@ -324,7 +335,13 @@ public class HeroHost : ContentControl
                 hero.DataContext ?? hero.Content,
                 hero.ShuttleTemplate,
                 sourceSnapshot);
-            return StartFlight(directDeparture, settledPeer, peerBounds, allowDirectSourceFlight: allowDirectSourceFlight);
+            return StartFlight(
+                directDeparture,
+                settledPeer,
+                peerBounds,
+                sourcePeer: null,
+                allowDirectSourceFlight: allowDirectSourceFlight,
+                directFlightDuration: out directFlightDuration);
         }
 
         RecordDeparture(new DepartureRecord(
@@ -337,6 +354,39 @@ public class HeroHost : ContentControl
             hero.ShuttleTemplate,
             null));
         return false;
+    }
+
+    internal bool TryGetDirectSourceFlightDuration(Hero directSourceHero, out TimeSpan duration)
+    {
+        foreach (ActiveFlight flight in _activeFlights.Values)
+        {
+            if (flight.IsOverlayCoordinatedDirectExit && ReferenceEquals(flight.DirectAnimatedHero, directSourceHero))
+            {
+                duration = flight.Duration;
+                return true;
+            }
+        }
+
+        duration = TimeSpan.Zero;
+        return false;
+    }
+
+    internal void CompleteDirectSourceFlight(Hero directSourceHero, bool resetTransformImmediately = true)
+    {
+        ActiveFlight? match = null;
+        foreach (ActiveFlight flight in _activeFlights.Values)
+        {
+            if (flight.IsOverlayCoordinatedDirectExit && ReferenceEquals(flight.DirectAnimatedHero, directSourceHero))
+            {
+                match = flight;
+                break;
+            }
+        }
+
+        if (match is not null)
+        {
+            CompleteFlight(match, allowDeferredDirectReset: !resetTransformImmediately);
+        }
     }
 
     internal void UnregisterHero(Hero hero, object? tag = null)
@@ -546,8 +596,18 @@ public class HeroHost : ContentControl
         Hero destination,
         Rect destBounds,
         Hero? sourcePeer = null,
-        bool allowDirectSourceFlight = false)
+        bool allowDirectSourceFlight = false) =>
+        StartFlight(departure, destination, destBounds, sourcePeer, allowDirectSourceFlight, out _);
+
+    private bool StartFlight(
+        DepartureRecord departure,
+        Hero destination,
+        Rect destBounds,
+        Hero? sourcePeer,
+        bool allowDirectSourceFlight,
+        out TimeSpan directFlightDuration)
     {
+        directFlightDuration = TimeSpan.Zero;
         object tag = departure.Tag;
         TimeSpan duration = destination.Duration ?? Duration;
         HeroFlightMode flightMode = destination.FlightMode ?? FlightMode;
@@ -572,6 +632,11 @@ public class HeroHost : ContentControl
         {
             if (TryStartDirectFlight(departure, destination, destBounds, sourcePeer, duration, flightMode, easing, allowDirectSourceFlight, out bool animatedSource))
             {
+                if (animatedSource)
+                {
+                    directFlightDuration = duration;
+                }
+
                 return animatedSource;
             }
         }
@@ -708,6 +773,7 @@ public class HeroHost : ContentControl
             hidDestination: true,
             hidSourcePeer: sourcePeer is not null,
             directAnimatedHero: null,
+            isOverlayCoordinatedDirectExit: false,
             needsUiFrameLoop);
 
         RegisterAndScheduleFlight(flight, departure);
@@ -812,6 +878,7 @@ public class HeroHost : ContentControl
             hidDestination,
             hidSourcePeer,
             directAnimatedHero: animatedHero,
+            isOverlayCoordinatedDirectExit: animatedSource && animatedHero.IsHiddenByClosingOverlay,
             needsUiFrameLoop: false);
 
         RegisterAndScheduleFlight(flight, departure);
@@ -821,17 +888,20 @@ public class HeroHost : ContentControl
     private void RegisterAndScheduleFlight(ActiveFlight flight, DepartureRecord departure)
     {
         object tag = flight.Tag;
-        DispatcherTimer completionTimer = new() { Interval = flight.Duration };
-        completionTimer.Tick += (_, _) =>
+        if (!flight.IsOverlayCoordinatedDirectExit)
         {
-            completionTimer.Stop();
-            if (_activeFlights.TryGetValue(tag, out ActiveFlight? current) && ReferenceEquals(current, flight))
+            DispatcherTimer completionTimer = new() { Interval = flight.Duration };
+            completionTimer.Tick += (_, _) =>
             {
-                CompleteFlight(flight);
-            }
-        };
-        flight.CompletionTimer = completionTimer;
-        completionTimer.Start();
+                completionTimer.Stop();
+                if (_activeFlights.TryGetValue(tag, out ActiveFlight? current) && ReferenceEquals(current, flight))
+                {
+                    CompleteFlight(flight);
+                }
+            };
+            flight.CompletionTimer = completionTimer;
+            completionTimer.Start();
+        }
 
         departure.Dispose();
         _activeFlights[tag] = flight;
@@ -1145,7 +1215,7 @@ public class HeroHost : ContentControl
         RequestNextFrame();
     }
 
-    private void CompleteFlight(ActiveFlight flight)
+    private void CompleteFlight(ActiveFlight flight, bool allowDeferredDirectReset = true)
     {
         if (!_activeFlights.Remove(flight.Tag))
         {
@@ -1154,7 +1224,15 @@ public class HeroHost : ContentControl
 
         SetAndRaise(ActiveFlightCountProperty, ref _activeFlightCount, _activeFlights.Count);
         PseudoClasses.Set(":animating", _activeFlights.Count > 0);
-        flight.StopAnimations();
+        bool deferDirectTransformReset = allowDeferredDirectReset &&
+            flight.IsOverlayCoordinatedDirectExit &&
+            flight.DirectAnimatedHero is { IsHiddenByClosingOverlay: true };
+        flight.StopAnimations(deferDirectTransformReset);
+        if (deferDirectTransformReset)
+        {
+            flight.DirectAnimatedHero!.DeferDirectTransformResetUntilOverlayClosed(flight.ShuttleVisual);
+        }
+
         if (flight.ShuttleBorder is not null)
         {
             _overlayLayer?.Children.Remove(flight.ShuttleBorder);
@@ -1403,6 +1481,7 @@ public class HeroHost : ContentControl
             bool hidDestination,
             bool hidSourcePeer,
             Hero? directAnimatedHero,
+            bool isOverlayCoordinatedDirectExit,
             bool needsUiFrameLoop)
         {
             _owner = owner;
@@ -1432,6 +1511,7 @@ public class HeroHost : ContentControl
             HidDestination = hidDestination;
             HidSourcePeer = hidSourcePeer;
             DirectAnimatedHero = directAnimatedHero;
+            IsOverlayCoordinatedDirectExit = isOverlayCoordinatedDirectExit;
             NeedsUiFrameLoop = needsUiFrameLoop;
         }
 
@@ -1483,6 +1563,8 @@ public class HeroHost : ContentControl
 
         public Hero? DirectAnimatedHero { get; }
 
+        public bool IsOverlayCoordinatedDirectExit { get; }
+
         public bool NeedsUiFrameLoop { get; }
 
         public DispatcherTimer? CompletionTimer { get; set; }
@@ -1498,7 +1580,7 @@ public class HeroHost : ContentControl
                 InterpolateCornerRadius(SourceCornerRadius, DestinationCornerRadius, easedT));
         }
 
-        public void StopAnimations()
+        public void StopAnimations(bool deferDirectTransformReset = false)
         {
             CompletionTimer?.Stop();
             CompletionTimer = null;
@@ -1510,7 +1592,7 @@ public class HeroHost : ContentControl
             if (DirectAnimatedHero is not null)
             {
                 DirectAnimatedHero.IsDirectFlightActive = false;
-                if (ShuttleVisual is not null)
+                if (!deferDirectTransformReset && ShuttleVisual is not null)
                 {
                     Presentation.OverlayCompositionAnimator.SetTranslationForced(
                         ShuttleVisual,

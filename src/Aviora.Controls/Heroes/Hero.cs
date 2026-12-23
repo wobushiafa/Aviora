@@ -5,7 +5,9 @@ using Avalonia.Controls.Metadata;
 using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Templates;
 using Avalonia.Layout;
+using Avalonia.Rendering.Composition;
 using Avalonia.VisualTree;
+using Aviora.Controls.Presentation;
 
 namespace Aviora.Controls;
 
@@ -62,6 +64,8 @@ public class Hero : ContentControl
     private double _opacityBeforeFlight = 1.0;
     private bool _hitTestBeforeFlight = true;
     private bool _isHiddenByClosingOverlay;
+    private bool _hidSelfDuringOverlayClose;
+    private CompositionVisual? _deferredDirectResetVisual;
 
     static Hero()
     {
@@ -201,14 +205,17 @@ public class Hero : ContentControl
         }
     }
 
+    internal bool IsHiddenByClosingOverlay => _isHiddenByClosingOverlay;
+
     private void UpdateInFlightPseudoClass() =>
         PseudoClasses.Set(":in-flight", _flightHideCount > 0 || _isDirectFlightActive);
 
-    internal bool BeginOverlayCloseDeparture()
+    internal bool BeginOverlayCloseDeparture(out TimeSpan directFlightDuration)
     {
+        directFlightDuration = TimeSpan.Zero;
         if (_isHiddenByClosingOverlay)
         {
-            return IsDirectFlightActive;
+            return _host is not null && _host.TryGetDirectSourceFlightDuration(this, out directFlightDuration);
         }
 
         _isHiddenByClosingOverlay = true;
@@ -223,7 +230,8 @@ public class Hero : ContentControl
                 departingTag,
                 _lastBoundsInHost,
                 _lastRenderScaling,
-                allowDirectSourceFlight: true);
+                allowDirectSourceFlight: true,
+                out directFlightDuration);
             _host.UnregisterHero(this, departingTag);
             _isRegisteredAsVisible = false;
             _registeredTag = null;
@@ -231,10 +239,16 @@ public class Hero : ContentControl
 
         if (!directExitStarted)
         {
-            BeginFlightPlaceholderHide();
+            BeginOverlayCloseSelfHide();
         }
 
         return directExitStarted;
+    }
+
+    internal void DeferDirectTransformResetUntilOverlayClosed(CompositionVisual? visual)
+    {
+        _deferredDirectResetVisual = visual ?? ElementComposition.GetElementVisual(this);
+        BeginOverlayCloseSelfHide();
     }
 
     internal void EndOverlayCloseDeparture()
@@ -245,8 +259,42 @@ public class Hero : ContentControl
         }
 
         _isHiddenByClosingOverlay = false;
-        EndFlightPlaceholderHide();
+        ResetDeferredDirectTransform();
+
+        if (_hidSelfDuringOverlayClose)
+        {
+            _hidSelfDuringOverlayClose = false;
+            EndFlightPlaceholderHide();
+        }
+
+        _host?.CompleteDirectSourceFlight(this, resetTransformImmediately: true);
         SyncVisibilityState();
+    }
+
+    private void BeginOverlayCloseSelfHide()
+    {
+        if (_hidSelfDuringOverlayClose)
+        {
+            return;
+        }
+
+        _hidSelfDuringOverlayClose = true;
+        BeginFlightPlaceholderHide();
+    }
+
+    private void ResetDeferredDirectTransform()
+    {
+        CompositionVisual? visual = _deferredDirectResetVisual;
+        _deferredDirectResetVisual = null;
+        if (visual is null)
+        {
+            return;
+        }
+
+        visual.StopAnimation(OverlayCompositionAnimator.TranslationPropertyName);
+        visual.StopAnimation(OverlayCompositionAnimator.ScalePropertyName);
+        OverlayCompositionAnimator.SetTranslationForced(visual, OverlayCompositionAnimator.ZeroVector);
+        OverlayCompositionAnimator.SetScaleForced(visual, OverlayCompositionAnimator.UnitScale);
     }
 
     internal void NotifyAncestorVisibilityChanged() => SyncVisibilityState();
@@ -274,16 +322,24 @@ public class Hero : ContentControl
     {
         EffectiveViewportChanged -= OnEffectiveViewportChanged;
 
-        if (_host is not null && _isRegisteredAsVisible && _registeredTag is not null)
+        if (_host is not null)
         {
-            object departingTag = _registeredTag;
-            _host.NotifyHeroDeparting(this, departingTag, _lastBoundsInHost, _lastRenderScaling);
-            _host.UnregisterHero(this, departingTag);
+            _host.CompleteDirectSourceFlight(this, resetTransformImmediately: true);
+
+            if (_isRegisteredAsVisible && _registeredTag is not null)
+            {
+                object departingTag = _registeredTag;
+                _host.NotifyHeroDeparting(this, departingTag, _lastBoundsInHost, _lastRenderScaling);
+                _host.UnregisterHero(this, departingTag);
+            }
         }
+
+        ResetDeferredDirectTransform();
 
         _isRegisteredAsVisible = false;
         _registeredTag = null;
         _isHiddenByClosingOverlay = false;
+        _hidSelfDuringOverlayClose = false;
         _host = null;
 
         if (_flightHideCount > 0)
