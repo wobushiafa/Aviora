@@ -92,6 +92,8 @@ public class ProgressRing : RangeBase
         AvaloniaProperty.Register<ProgressRing, VerticalAlignment>(nameof(VerticalContentAlignment), VerticalAlignment.Center);
 
     private bool _animationFrameRequested;
+    private bool _watchingLayoutForResume;
+    private Rect? _lastEffectiveViewport;
     private int _animationGeneration;
     private double _animationPhase;
     private TimeSpan? _lastFrameTimestamp;
@@ -332,11 +334,14 @@ public class ProgressRing : RangeBase
         }
     }
 
+    internal bool IsAnimationFramePending => _animationFrameRequested;
+
     /// <inheritdoc />
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
         _topLevel = TopLevel.GetTopLevel(this);
+        _lastEffectiveViewport = null;
         EffectiveViewportChanged += OnEffectiveViewportChanged;
         RequestAnimationFrame();
     }
@@ -345,7 +350,9 @@ public class ProgressRing : RangeBase
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         EffectiveViewportChanged -= OnEffectiveViewportChanged;
+        SetLayoutResumeWatch(false);
         _topLevel = null;
+        _lastEffectiveViewport = null;
         _animationGeneration++;
         _animationFrameRequested = false;
         _lastFrameTimestamp = null;
@@ -484,6 +491,11 @@ public class ProgressRing : RangeBase
         if (!CanAnimate())
         {
             _lastFrameTimestamp = null;
+            SetLayoutResumeWatch(IsIndeterminate && !IsEffectivelyVisible && _topLevel is not null);
+        }
+        else
+        {
+            SetLayoutResumeWatch(false);
         }
 
         InvalidateVisual();
@@ -492,8 +504,10 @@ public class ProgressRing : RangeBase
 
     private void OnEffectiveViewportChanged(object? sender, EffectiveViewportChangedEventArgs e)
     {
+        _lastEffectiveViewport = e.EffectiveViewport;
         if (CanAnimate())
         {
+            SetLayoutResumeWatch(false);
             RequestAnimationFrame();
         }
         else
@@ -501,12 +515,53 @@ public class ProgressRing : RangeBase
             _animationGeneration++;
             _animationFrameRequested = false;
             _lastFrameTimestamp = null;
+            SetLayoutResumeWatch(IsIndeterminate && !IsEffectivelyVisible && _topLevel is not null);
         }
     }
+
+    private void SetLayoutResumeWatch(bool watch)
+    {
+        if (_watchingLayoutForResume == watch)
+        {
+            return;
+        }
+
+        _watchingLayoutForResume = watch;
+        if (watch)
+        {
+            LayoutUpdated += OnLayoutUpdatedForResume;
+        }
+        else
+        {
+            LayoutUpdated -= OnLayoutUpdatedForResume;
+        }
+    }
+
+    private void OnLayoutUpdatedForResume(object? sender, EventArgs e)
+    {
+        if (!IsIndeterminate || _topLevel is null)
+        {
+            SetLayoutResumeWatch(false);
+            return;
+        }
+
+        if (IsEffectivelyVisible)
+        {
+            SetLayoutResumeWatch(false);
+            RequestAnimationFrame();
+        }
+    }
+
+    private bool IsInEffectiveViewport() =>
+        _lastEffectiveViewport is not { } viewport ||
+        (viewport.Width > 0 &&
+         viewport.Height > 0 &&
+         viewport.Intersects(new Rect(Bounds.Size)));
 
     private bool CanAnimate() =>
         IsIndeterminate &&
         IsEffectivelyVisible &&
+        IsInEffectiveViewport() &&
         Opacity > 0 &&
         IndicatorBrush is not null &&
         Bounds.Width > 0 &&
@@ -536,6 +591,7 @@ public class ProgressRing : RangeBase
         if (!CanAnimate())
         {
             _lastFrameTimestamp = null;
+            SetLayoutResumeWatch(IsIndeterminate && !IsEffectivelyVisible && _topLevel is not null);
             return;
         }
 

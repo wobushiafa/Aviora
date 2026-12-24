@@ -179,4 +179,55 @@ public class ProgressRingTests
         Assert.Equal(100, ring.Value);
         Assert.Equal(BindingMode.OneWay, RangeBase.ValueProperty.GetMetadata(typeof(ProgressRing)).DefaultBindingMode);
     }
+
+    [AvaloniaFact]
+    public void Indeterminate_ProgressRing_pauses_when_scrolled_offscreen_and_resumes_in_viewport()
+    {
+        var ring = new ProgressRing { Width = 44, Height = 44, IsIndeterminate = true };
+        var scroller = new ScrollViewer
+        {
+            Height = 120,
+            Template = new Avalonia.Controls.Templates.FuncControlTemplate<ScrollViewer>((_, scope) =>
+            {
+                var presenter = new Avalonia.Controls.Presenters.ScrollContentPresenter
+                {
+                    Name = "PART_ContentPresenter",
+                    CanVerticallyScroll = true,
+                };
+                presenter.Bind(
+                    Avalonia.Controls.Presenters.ContentPresenter.ContentProperty,
+                    new Avalonia.Data.TemplateBinding(ContentControl.ContentProperty));
+                scope.Register("PART_ContentPresenter", presenter);
+                return presenter;
+            }),
+            Content = new StackPanel
+            {
+                Children =
+                {
+                    ring,
+                    new Border { Height = 800 },
+                },
+            },
+        };
+        var window = new Window { Width = 200, Height = 140, Content = scroller };
+
+        try
+        {
+            window.Show();
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Assert.True(ring.IsAnimationFramePending);
+
+            scroller.Offset = new Vector(0, 500);
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Assert.False(ring.IsAnimationFramePending);
+
+            scroller.Offset = new Vector(0, 0);
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Assert.True(ring.IsAnimationFramePending);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
 }

@@ -323,4 +323,50 @@ public class DialGaugeTests
         Assert.InRange(top.X, 99.9, 100.1);
         Assert.InRange(top.Y, 49.9, 50.1);
     }
+
+    [AvaloniaFact]
+    public void Zone_and_ActiveArc_caches_survive_repeated_Value_updates_and_invalidate_on_zone_change()
+    {
+        var zone = new GaugeZone { From = 0, To = 60, Brush = Brushes.Green, Thickness = 5 };
+        var gauge = new DialGauge
+        {
+            Width = 240,
+            Height = 180,
+            Minimum = 0,
+            Maximum = 100,
+            Value = 25,
+            ActiveArcBrush = Brushes.Teal,
+            ActiveArcThickness = 4,
+        };
+        gauge.Zones.Add(zone);
+        gauge.Zones.Add(new GaugeZone { From = 60, To = 100, Brush = Brushes.Red, Thickness = 5, Opacity = 0.8 });
+
+        gauge.Measure(new Size(240, 180));
+        gauge.Arrange(new Rect(0, 0, 240, 180));
+
+        using var target = new RenderTargetBitmap(new PixelSize(240, 180));
+        target.Render(gauge);
+        Assert.Equal(1, gauge.ZoneCacheBuildCount);
+        Assert.Equal(1, gauge.ActiveArcPenBuildCount);
+
+        // Changing Value repeatedly must NOT rebuild zone geometry/pens or ActiveArc pen.
+        for (int v = 30; v <= 90; v += 15)
+        {
+            gauge.Value = v;
+            target.Render(gauge);
+        }
+
+        Assert.Equal(1, gauge.ZoneCacheBuildCount);
+        Assert.Equal(1, gauge.ActiveArcPenBuildCount);
+
+        // Mutating a GaugeZone invalidates and rebuilds the zone cache cleanly.
+        zone.To = 70;
+        target.Render(gauge);
+        Assert.Equal(2, gauge.ZoneCacheBuildCount);
+
+        // Changing ActiveArcBrush rebuilds the ActiveArc pen once.
+        gauge.ActiveArcBrush = Brushes.Orange;
+        target.Render(gauge);
+        Assert.Equal(2, gauge.ActiveArcPenBuildCount);
+    }
 }

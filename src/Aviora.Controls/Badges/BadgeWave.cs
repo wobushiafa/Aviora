@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Layout;
 using Avalonia.Media;
 
 namespace Aviora.Controls;
@@ -37,6 +38,8 @@ public sealed class BadgeWave : Control
 
     private TopLevel? _topLevel;
     private bool _animationFrameRequested;
+    private bool _watchingLayoutForResume;
+    private Rect? _lastEffectiveViewport;
     private int _animationGeneration;
     private double _phase;
     private TimeSpan? _lastFrameTimestamp;
@@ -50,6 +53,7 @@ public sealed class BadgeWave : Control
             MaxSpreadProperty);
         IsActiveProperty.Changed.AddClassHandler<BadgeWave>((wave, _) => wave.OnAnimationStateChanged());
         IsVisibleProperty.Changed.AddClassHandler<BadgeWave>((wave, _) => wave.OnAnimationStateChanged());
+        OpacityProperty.Changed.AddClassHandler<BadgeWave>((wave, _) => wave.OnAnimationStateChanged());
         WaveBrushProperty.Changed.AddClassHandler<BadgeWave>((wave, _) => wave.OnAnimationStateChanged());
         BoundsProperty.Changed.AddClassHandler<BadgeWave>((wave, _) => wave.OnAnimationStateChanged());
     }
@@ -108,18 +112,25 @@ public sealed class BadgeWave : Control
         set => SetValue(AnimationDurationProperty, value);
     }
 
+    internal bool IsAnimationFramePending => _animationFrameRequested;
+
     /// <inheritdoc />
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
         _topLevel = TopLevel.GetTopLevel(this);
+        _lastEffectiveViewport = null;
+        EffectiveViewportChanged += OnEffectiveViewportChanged;
         OnAnimationStateChanged();
     }
 
     /// <inheritdoc />
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
+        EffectiveViewportChanged -= OnEffectiveViewportChanged;
+        SetLayoutResumeWatch(false);
         StopAnimation();
+        _lastEffectiveViewport = null;
         _topLevel = null;
         base.OnDetachedFromVisualTree(e);
     }
@@ -130,6 +141,11 @@ public sealed class BadgeWave : Control
         if (!IsActive || WaveBrush is null || Bounds.Width <= 0 || Bounds.Height <= 0)
         {
             return;
+        }
+
+        if (!_animationFrameRequested)
+        {
+            RequestNextFrame();
         }
 
         double t = Math.Clamp(_phase, 0.0, 1.0);
@@ -168,16 +184,65 @@ public sealed class BadgeWave : Control
         if (!ShouldAnimate())
         {
             StopAnimation();
+            SetLayoutResumeWatch(IsActive && !IsEffectivelyVisible && _topLevel is not null);
             InvalidateVisual();
             return;
         }
 
+        SetLayoutResumeWatch(false);
         RequestNextFrame();
     }
 
+    private void OnEffectiveViewportChanged(object? sender, EffectiveViewportChangedEventArgs e)
+    {
+        _lastEffectiveViewport = e.EffectiveViewport;
+        OnAnimationStateChanged();
+    }
+
+    private void SetLayoutResumeWatch(bool watch)
+    {
+        if (_watchingLayoutForResume == watch)
+        {
+            return;
+        }
+
+        _watchingLayoutForResume = watch;
+        if (watch)
+        {
+            LayoutUpdated += OnLayoutUpdatedForResume;
+        }
+        else
+        {
+            LayoutUpdated -= OnLayoutUpdatedForResume;
+        }
+    }
+
+    private void OnLayoutUpdatedForResume(object? sender, EventArgs e)
+    {
+        if (!IsActive || _topLevel is null)
+        {
+            SetLayoutResumeWatch(false);
+            return;
+        }
+
+        if (IsEffectivelyVisible)
+        {
+            SetLayoutResumeWatch(false);
+            OnAnimationStateChanged();
+        }
+    }
+
+    private bool IsInEffectiveViewport() =>
+        _lastEffectiveViewport is not { } viewport ||
+        (viewport.Width > 0 &&
+         viewport.Height > 0 &&
+         viewport.Intersects(new Rect(Bounds.Size).Inflate(MaxSpread)));
+
     private bool ShouldAnimate() =>
         IsActive
-        && IsVisible
+        && IsEffectivelyVisible
+        && IsInEffectiveViewport()
+        && Opacity > 0
         && WaveBrush is not null
         && Bounds.Width > 0
         && Bounds.Height > 0
@@ -208,6 +273,11 @@ public sealed class BadgeWave : Control
         _animationFrameRequested = false;
         if (generation != _animationGeneration || !ShouldAnimate())
         {
+            if (IsActive && !IsEffectivelyVisible && _topLevel is not null)
+            {
+                SetLayoutResumeWatch(true);
+            }
+
             return;
         }
 

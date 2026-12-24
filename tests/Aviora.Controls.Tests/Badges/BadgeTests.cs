@@ -296,6 +296,84 @@ public class BadgeTests
         }
     }
 
+    [AvaloniaFact]
+    public void Processing_wave_pauses_when_ancestor_hidden_or_scrolled_offscreen_and_resumes_in_viewport()
+    {
+        var badge = new Badge
+        {
+            IsDot = true,
+            IsProcessing = true,
+            Type = BadgeType.Success,
+            Margin = new Thickness(16),
+        };
+        var container = new Border { Child = badge };
+        var content = new StackPanel
+        {
+            Children =
+            {
+                container,
+                new Border { Height = 900 },
+            },
+        };
+        var scroller = new ScrollViewer
+        {
+            Height = 140,
+            Template = new FuncControlTemplate<ScrollViewer>((_, scope) =>
+            {
+                var presenter = new ScrollContentPresenter
+                {
+                    Name = "PART_ContentPresenter",
+                    CanVerticallyScroll = true,
+                };
+                presenter.Bind(ContentPresenter.ContentProperty, new Avalonia.Data.TemplateBinding(ContentControl.ContentProperty));
+                scope.Register("PART_ContentPresenter", presenter);
+                return presenter;
+            }),
+            Content = content,
+        };
+        Window window = new() { Width = 240, Height = 160, Content = scroller };
+
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            BadgeWave wave = badge.GetTemplateDescendants()
+                .OfType<BadgeWave>()
+                .Single(w => w.Name == Badge.ProcessingWavePartName);
+
+            Assert.True(wave.IsActive);
+            Assert.True(wave.IsAnimationFramePending);
+
+            // Scroll badge completely offscreen -> animation pauses automatically.
+            scroller.Offset = new Vector(0, 600);
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(wave.IsAnimationFramePending);
+
+            // Scroll back into viewport -> animation resumes automatically.
+            scroller.Offset = new Vector(0, 0);
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(wave.IsAnimationFramePending);
+
+            // Hide ancestor container -> next animation tick observes IsEffectivelyVisible == false and stops scheduling.
+            container.IsVisible = false;
+            Dispatcher.UIThread.RunJobs();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(wave.IsAnimationFramePending);
+
+            container.IsVisible = true;
+            Dispatcher.UIThread.RunJobs();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(wave.IsAnimationFramePending);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
     private static (int GreenPixels, int BluePixels) CountGreenAndBluePixels(WriteableBitmap bitmap)
     {
         using ILockedFramebuffer fb = bitmap.Lock();

@@ -118,6 +118,26 @@ public abstract class GaugeBase : RangeBase
         AvaloniaProperty.Register<GaugeBase, VerticalAlignment>(nameof(VerticalContentAlignment), VerticalAlignment.Center);
 
     private readonly AvaloniaList<GaugeZone> _zones = [];
+    private readonly List<CachedZoneVisual> _cachedZones = [];
+    private bool _zoneCacheValid;
+    private double _cachedZonesCenterX;
+    private double _cachedZonesCenterY;
+    private double _cachedZonesRadius;
+    private double _cachedZonesDefaultThickness;
+    private double _cachedZonesMinimum;
+    private double _cachedZonesMaximum;
+    private double _cachedZonesStartAngle;
+    private double _cachedZonesSweepAngle;
+
+    private Pen? _cachedActiveArcPen;
+    private IBrush? _cachedActiveArcPenBrush;
+    private double _cachedActiveArcPenThickness;
+    private StreamGeometry? _cachedActiveArcGeometry;
+    private double _cachedActiveArcCenterX;
+    private double _cachedActiveArcCenterY;
+    private double _cachedActiveArcRadius;
+    private double _cachedActiveArcStartAngle;
+    private double _cachedActiveArcSweep;
 
     static GaugeBase()
     {
@@ -220,8 +240,16 @@ public abstract class GaugeBase : RangeBase
     /// <summary>Gets the collection of colored range zones rendered along the gauge scale.</summary>
     public AvaloniaList<GaugeZone> Zones => _zones;
 
+    internal int ZoneCacheBuildCount { get; private set; }
+
+    internal int ActiveArcPenBuildCount { get; private set; }
+
     /// <summary>Called when the <see cref="Zones"/> collection or any zone property changes.</summary>
-    protected virtual void OnZonesChanged() => InvalidateVisual();
+    protected virtual void OnZonesChanged()
+    {
+        _zoneCacheValid = false;
+        InvalidateVisual();
+    }
 
     private void OnContentChanged(AvaloniaPropertyChangedEventArgs args)
     {
@@ -343,54 +371,44 @@ public abstract class GaugeBase : RangeBase
             return;
         }
 
-        foreach (GaugeZone zone in _zones)
+        EnsureZoneCache(centerX, centerY, radius, defaultThickness);
+        Point center = new(centerX, centerY);
+
+        for (int i = 0; i < _cachedZones.Count; i++)
         {
-            if (zone.Brush is null || zone.Opacity <= 0)
+            CachedZoneVisual cached = _cachedZones[i];
+            if (cached.IsFullCircle)
             {
-                continue;
-            }
-
-            double from = NormalizeValue(Math.Min(zone.From, zone.To), Minimum, Maximum);
-            double to = NormalizeValue(Math.Max(zone.From, zone.To), Minimum, Maximum);
-            double span = to - from;
-            if (span <= 0.0001)
-            {
-                continue;
-            }
-
-            double zoneStart = StartAngle + (from * SweepAngle);
-            double zoneSweep = span * SweepAngle;
-            double thickness = double.IsFinite(zone.Thickness) && zone.Thickness > 0 ? zone.Thickness : defaultThickness;
-            var pen = new Pen(zone.Brush, thickness, lineCap: PenLineCap.Flat);
-
-            if (zoneSweep >= 359.9)
-            {
-                if (zone.Opacity < 1.0)
+                if (cached.Opacity < 1.0)
                 {
-                    using (context.PushOpacity(zone.Opacity))
+                    using (context.PushOpacity(cached.Opacity))
                     {
-                        context.DrawEllipse(null, pen, new Point(centerX, centerY), radius, radius);
+                        context.DrawEllipse(null, cached.Pen, center, radius, radius);
                     }
                 }
                 else
                 {
-                    context.DrawEllipse(null, pen, new Point(centerX, centerY), radius, radius);
+                    context.DrawEllipse(null, cached.Pen, center, radius, radius);
                 }
 
                 continue;
             }
 
-            StreamGeometry arc = CreateArcGeometry(centerX, centerY, radius, zoneStart, zoneSweep);
-            if (zone.Opacity < 1.0)
+            if (cached.Geometry is null)
             {
-                using (context.PushOpacity(zone.Opacity))
+                continue;
+            }
+
+            if (cached.Opacity < 1.0)
+            {
+                using (context.PushOpacity(cached.Opacity))
                 {
-                    context.DrawGeometry(null, pen, arc);
+                    context.DrawGeometry(null, cached.Pen, cached.Geometry);
                 }
             }
             else
             {
-                context.DrawGeometry(null, pen, arc);
+                context.DrawGeometry(null, cached.Pen, cached.Geometry);
             }
         }
     }
@@ -410,14 +428,125 @@ public abstract class GaugeBase : RangeBase
         }
 
         double sweep = progress * SweepAngle;
-        var pen = new Pen(ActiveArcBrush, ActiveArcThickness, lineCap: PenLineCap.Round);
+        Pen pen = GetActiveArcPen(ActiveArcBrush, ActiveArcThickness);
         if (sweep >= 359.9)
         {
             context.DrawEllipse(null, pen, new Point(centerX, centerY), radius, radius);
             return;
         }
 
-        StreamGeometry arc = CreateArcGeometry(centerX, centerY, radius, StartAngle, sweep);
+        StreamGeometry arc = GetCachedActiveArcGeometry(centerX, centerY, radius, StartAngle, sweep);
         context.DrawGeometry(null, pen, arc);
     }
+
+    private void EnsureZoneCache(double centerX, double centerY, double radius, double defaultThickness)
+    {
+        double minimum = Minimum;
+        double maximum = Maximum;
+        double startAngle = StartAngle;
+        double sweepAngle = SweepAngle;
+
+        if (_zoneCacheValid &&
+            _cachedZonesCenterX == centerX &&
+            _cachedZonesCenterY == centerY &&
+            _cachedZonesRadius == radius &&
+            _cachedZonesDefaultThickness == defaultThickness &&
+            _cachedZonesMinimum == minimum &&
+            _cachedZonesMaximum == maximum &&
+            _cachedZonesStartAngle == startAngle &&
+            _cachedZonesSweepAngle == sweepAngle)
+        {
+            return;
+        }
+
+        _cachedZonesCenterX = centerX;
+        _cachedZonesCenterY = centerY;
+        _cachedZonesRadius = radius;
+        _cachedZonesDefaultThickness = defaultThickness;
+        _cachedZonesMinimum = minimum;
+        _cachedZonesMaximum = maximum;
+        _cachedZonesStartAngle = startAngle;
+        _cachedZonesSweepAngle = sweepAngle;
+        _cachedZones.Clear();
+        _zoneCacheValid = true;
+        ZoneCacheBuildCount++;
+
+        for (int i = 0; i < _zones.Count; i++)
+        {
+            GaugeZone zone = _zones[i];
+            if (zone.Brush is null || zone.Opacity <= 0)
+            {
+                continue;
+            }
+
+            double from = NormalizeValue(Math.Min(zone.From, zone.To), minimum, maximum);
+            double to = NormalizeValue(Math.Max(zone.From, zone.To), minimum, maximum);
+            double span = to - from;
+            if (span <= 0.0001)
+            {
+                continue;
+            }
+
+            double zoneStart = startAngle + (from * sweepAngle);
+            double zoneSweep = span * sweepAngle;
+            double thickness = double.IsFinite(zone.Thickness) && zone.Thickness > 0 ? zone.Thickness : defaultThickness;
+            Pen pen = new(zone.Brush, thickness, lineCap: PenLineCap.Flat);
+
+            if (zoneSweep >= 359.9)
+            {
+                _cachedZones.Add(new CachedZoneVisual(pen, null, zone.Opacity, IsFullCircle: true));
+            }
+            else
+            {
+                StreamGeometry arc = CreateArcGeometry(centerX, centerY, radius, zoneStart, zoneSweep);
+                _cachedZones.Add(new CachedZoneVisual(pen, arc, zone.Opacity, IsFullCircle: false));
+            }
+        }
+    }
+
+    private Pen GetActiveArcPen(IBrush brush, double thickness)
+    {
+        if (_cachedActiveArcPen is null ||
+            !ReferenceEquals(_cachedActiveArcPenBrush, brush) ||
+            _cachedActiveArcPenThickness != thickness)
+        {
+            _cachedActiveArcPenBrush = brush;
+            _cachedActiveArcPenThickness = thickness;
+            _cachedActiveArcPen = new Pen(brush, thickness, lineCap: PenLineCap.Round);
+            ActiveArcPenBuildCount++;
+        }
+
+        return _cachedActiveArcPen;
+    }
+
+    private StreamGeometry GetCachedActiveArcGeometry(
+        double centerX,
+        double centerY,
+        double radius,
+        double startAngle,
+        double sweep)
+    {
+        if (_cachedActiveArcGeometry is null ||
+            _cachedActiveArcCenterX != centerX ||
+            _cachedActiveArcCenterY != centerY ||
+            _cachedActiveArcRadius != radius ||
+            _cachedActiveArcStartAngle != startAngle ||
+            _cachedActiveArcSweep != sweep)
+        {
+            _cachedActiveArcCenterX = centerX;
+            _cachedActiveArcCenterY = centerY;
+            _cachedActiveArcRadius = radius;
+            _cachedActiveArcStartAngle = startAngle;
+            _cachedActiveArcSweep = sweep;
+            _cachedActiveArcGeometry = CreateArcGeometry(centerX, centerY, radius, startAngle, sweep);
+        }
+
+        return _cachedActiveArcGeometry;
+    }
+
+    private sealed record CachedZoneVisual(
+        Pen Pen,
+        StreamGeometry? Geometry,
+        double Opacity,
+        bool IsFullCircle);
 }

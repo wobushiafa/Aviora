@@ -35,6 +35,15 @@ public class Thermometer : RangeBase
     private double _tickLabelCacheHeight;
     private bool _tickLabelCacheValid;
     private readonly AvaloniaList<GaugeZone> _zones = [];
+    private readonly List<CachedThermometerZone> _cachedZones = [];
+    private bool _zoneCacheValid;
+    private Orientation _cachedZoneOrientation;
+    private double _cachedZoneAxis;
+    private double _cachedZoneStart;
+    private double _cachedZoneEnd;
+    private double _cachedZoneTubeThickness;
+    private double _cachedZoneMinimum;
+    private double _cachedZoneMaximum;
 
     private Pen? _cachedTubePen;
     private IBrush? _cachedTubeBrush;
@@ -264,6 +273,8 @@ public class Thermometer : RangeBase
     /// <summary>Gets the collection of colored range zones rendered alongside the thermometer tube.</summary>
     public AvaloniaList<GaugeZone> Zones => _zones;
 
+    internal int ZoneCacheBuildCount { get; private set; }
+
     private void OnZonesCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
         if (e.OldItems is not null)
@@ -307,10 +318,15 @@ public class Thermometer : RangeBase
             }
         }
 
+        _zoneCacheValid = false;
         InvalidateVisual();
     }
 
-    private void OnZoneChanged(object? sender, EventArgs e) => InvalidateVisual();
+    private void OnZoneChanged(object? sender, EventArgs e)
+    {
+        _zoneCacheValid = false;
+        InvalidateVisual();
+    }
 
     /// <inheritdoc />
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
@@ -570,38 +586,8 @@ public class Thermometer : RangeBase
             return;
         }
 
-        double span = tubeBottom - tubeTop;
-        double x = centerX - (tubeThickness / 2) - 3;
-        foreach (GaugeZone zone in _zones)
-        {
-            if (zone.Brush is null || zone.Opacity <= 0)
-            {
-                continue;
-            }
-
-            double from = NormalizeValue(Math.Min(zone.From, zone.To), Minimum, Maximum);
-            double to = NormalizeValue(Math.Max(zone.From, zone.To), Minimum, Maximum);
-            if (to - from <= 0.0001)
-            {
-                continue;
-            }
-
-            double y1 = tubeBottom - (from * span);
-            double y2 = tubeBottom - (to * span);
-            double thickness = double.IsFinite(zone.Thickness) && zone.Thickness > 0 ? zone.Thickness : Math.Max(2, tubeThickness * 0.4);
-            var pen = new Pen(zone.Brush, thickness, lineCap: PenLineCap.Flat);
-            if (zone.Opacity < 1.0)
-            {
-                using (context.PushOpacity(zone.Opacity))
-                {
-                    context.DrawLine(pen, new Point(x, y1), new Point(x, y2));
-                }
-            }
-            else
-            {
-                context.DrawLine(pen, new Point(x, y1), new Point(x, y2));
-            }
-        }
+        EnsureZoneCache(Orientation.Vertical, centerX, tubeTop, tubeBottom, tubeThickness);
+        RenderCachedZones(context);
     }
 
     /// <summary>Renders configured <see cref="Zones"/> alongside a horizontal thermometer tube.</summary>
@@ -612,39 +598,97 @@ public class Thermometer : RangeBase
             return;
         }
 
-        double span = tubeRight - tubeLeft;
-        double y = centerY - (tubeThickness / 2) - 3;
-        foreach (GaugeZone zone in _zones)
+        EnsureZoneCache(Orientation.Horizontal, centerY, tubeLeft, tubeRight, tubeThickness);
+        RenderCachedZones(context);
+    }
+
+    private void EnsureZoneCache(Orientation orientation, double axis, double start, double end, double tubeThickness)
+    {
+        double minimum = Minimum;
+        double maximum = Maximum;
+
+        if (_zoneCacheValid &&
+            _cachedZoneOrientation == orientation &&
+            _cachedZoneAxis == axis &&
+            _cachedZoneStart == start &&
+            _cachedZoneEnd == end &&
+            _cachedZoneTubeThickness == tubeThickness &&
+            _cachedZoneMinimum == minimum &&
+            _cachedZoneMaximum == maximum)
         {
+            return;
+        }
+
+        _cachedZoneOrientation = orientation;
+        _cachedZoneAxis = axis;
+        _cachedZoneStart = start;
+        _cachedZoneEnd = end;
+        _cachedZoneTubeThickness = tubeThickness;
+        _cachedZoneMinimum = minimum;
+        _cachedZoneMaximum = maximum;
+        _cachedZones.Clear();
+        _zoneCacheValid = true;
+        ZoneCacheBuildCount++;
+
+        double span = end - start;
+        double offset = axis - (tubeThickness / 2) - 3;
+        double defaultThickness = Math.Max(2, tubeThickness * 0.4);
+
+        for (int i = 0; i < _zones.Count; i++)
+        {
+            GaugeZone zone = _zones[i];
             if (zone.Brush is null || zone.Opacity <= 0)
             {
                 continue;
             }
 
-            double from = NormalizeValue(Math.Min(zone.From, zone.To), Minimum, Maximum);
-            double to = NormalizeValue(Math.Max(zone.From, zone.To), Minimum, Maximum);
+            double from = NormalizeValue(Math.Min(zone.From, zone.To), minimum, maximum);
+            double to = NormalizeValue(Math.Max(zone.From, zone.To), minimum, maximum);
             if (to - from <= 0.0001)
             {
                 continue;
             }
 
-            double x1 = tubeLeft + (from * span);
-            double x2 = tubeLeft + (to * span);
-            double thickness = double.IsFinite(zone.Thickness) && zone.Thickness > 0 ? zone.Thickness : Math.Max(2, tubeThickness * 0.4);
-            var pen = new Pen(zone.Brush, thickness, lineCap: PenLineCap.Flat);
-            if (zone.Opacity < 1.0)
+            double thickness = double.IsFinite(zone.Thickness) && zone.Thickness > 0 ? zone.Thickness : defaultThickness;
+            Pen pen = new(zone.Brush, thickness, lineCap: PenLineCap.Flat);
+
+            Point p1;
+            Point p2;
+            if (orientation == Orientation.Vertical)
             {
-                using (context.PushOpacity(zone.Opacity))
+                p1 = new Point(offset, end - (from * span));
+                p2 = new Point(offset, end - (to * span));
+            }
+            else
+            {
+                p1 = new Point(start + (from * span), offset);
+                p2 = new Point(start + (to * span), offset);
+            }
+
+            _cachedZones.Add(new CachedThermometerZone(pen, p1, p2, zone.Opacity));
+        }
+    }
+
+    private void RenderCachedZones(DrawingContext context)
+    {
+        for (int i = 0; i < _cachedZones.Count; i++)
+        {
+            CachedThermometerZone cached = _cachedZones[i];
+            if (cached.Opacity < 1.0)
+            {
+                using (context.PushOpacity(cached.Opacity))
                 {
-                    context.DrawLine(pen, new Point(x1, y), new Point(x2, y));
+                    context.DrawLine(cached.Pen, cached.Start, cached.End);
                 }
             }
             else
             {
-                context.DrawLine(pen, new Point(x1, y), new Point(x2, y));
+                context.DrawLine(cached.Pen, cached.Start, cached.End);
             }
         }
     }
+
+    private sealed record CachedThermometerZone(Pen Pen, Point Start, Point End, double Opacity);
 
     internal static double NormalizeValue(double value, double minimum, double maximum)
     {

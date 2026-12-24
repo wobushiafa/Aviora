@@ -421,6 +421,47 @@ public class ThermometerTests
         }
     }
 
+    [AvaloniaFact]
+    public void Zone_cache_survives_repeated_Value_updates_and_invalidates_on_zone_or_orientation_change()
+    {
+        var zone = new GaugeZone { From = 0, To = 50, Brush = Brushes.Green, Thickness = 3 };
+        var thermo = new Thermometer
+        {
+            Width = 60,
+            Height = 180,
+            Minimum = 0,
+            Maximum = 100,
+            Value = 20,
+        };
+        thermo.Zones.Add(zone);
+        thermo.Zones.Add(new GaugeZone { From = 50, To = 100, Brush = Brushes.Red, Thickness = 3, Opacity = 0.8 });
+
+        thermo.Measure(new Size(60, 180));
+        thermo.Arrange(new Rect(0, 0, 60, 180));
+
+        using var target = new RenderTargetBitmap(new PixelSize(180, 180));
+        target.Render(thermo);
+        Assert.Equal(1, thermo.ZoneCacheBuildCount);
+
+        for (int v = 30; v <= 90; v += 15)
+        {
+            thermo.Value = v;
+            target.Render(thermo);
+        }
+
+        Assert.Equal(1, thermo.ZoneCacheBuildCount);
+
+        zone.Brush = Brushes.Teal;
+        target.Render(thermo);
+        Assert.Equal(2, thermo.ZoneCacheBuildCount);
+
+        thermo.Orientation = Avalonia.Layout.Orientation.Horizontal;
+        thermo.Measure(new Size(180, 60));
+        thermo.Arrange(new Rect(0, 0, 180, 60));
+        target.Render(thermo);
+        Assert.Equal(3, thermo.ZoneCacheBuildCount);
+    }
+
     private sealed class TransitionValueSource : INotifyPropertyChanged
     {
         private double _value;

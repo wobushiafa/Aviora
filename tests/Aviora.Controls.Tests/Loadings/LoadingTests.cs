@@ -206,6 +206,57 @@ public class LoadingTests
         Assert.Throws<ArgumentException>(() => new Loading { StrokeThickness = double.PositiveInfinity });
     }
 
+    [AvaloniaFact]
+    public void Loading_animation_pauses_when_scrolled_offscreen_and_resumes_in_viewport()
+    {
+        var loading = new Loading { Width = 36, Height = 36, IsActive = true };
+        var scroller = new ScrollViewer
+        {
+            Height = 120,
+            Template = new Avalonia.Controls.Templates.FuncControlTemplate<ScrollViewer>((_, scope) =>
+            {
+                var presenter = new Avalonia.Controls.Presenters.ScrollContentPresenter
+                {
+                    Name = "PART_ContentPresenter",
+                    CanVerticallyScroll = true,
+                };
+                presenter.Bind(
+                    Avalonia.Controls.Presenters.ContentPresenter.ContentProperty,
+                    new Avalonia.Data.TemplateBinding(ContentControl.ContentProperty));
+                scope.Register("PART_ContentPresenter", presenter);
+                return presenter;
+            }),
+            Content = new StackPanel
+            {
+                Children =
+                {
+                    loading,
+                    new Border { Height = 800 },
+                },
+            },
+        };
+        var window = new Window { Width = 200, Height = 140, Content = scroller };
+
+        try
+        {
+            window.Show();
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Assert.True(loading.IsAnimationFramePending);
+
+            scroller.Offset = new Vector(0, 500);
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Assert.False(loading.IsAnimationFramePending);
+
+            scroller.Offset = new Vector(0, 0);
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Assert.True(loading.IsAnimationFramePending);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
     private static int CountVisiblePixels(Control control)
     {
         const int size = 48;

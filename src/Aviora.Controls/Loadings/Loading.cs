@@ -48,6 +48,8 @@ public class Loading : ContentControl
         AvaloniaProperty.Register<Loading, bool>(nameof(IsActive), true);
 
     private bool _animationFrameRequested;
+    private bool _watchingLayoutForResume;
+    private Rect? _lastEffectiveViewport;
     private int _animationGeneration;
     private double _animationPhase;
     private TimeSpan? _lastFrameTimestamp;
@@ -210,11 +212,14 @@ public class Loading : ContentControl
         }
     }
 
+    internal bool IsAnimationFramePending => _animationFrameRequested;
+
     /// <inheritdoc />
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
         _topLevel = TopLevel.GetTopLevel(this);
+        _lastEffectiveViewport = null;
         EffectiveViewportChanged += OnEffectiveViewportChanged;
         RequestAnimationFrame();
     }
@@ -223,7 +228,9 @@ public class Loading : ContentControl
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         EffectiveViewportChanged -= OnEffectiveViewportChanged;
+        SetLayoutResumeWatch(false);
         _topLevel = null;
+        _lastEffectiveViewport = null;
         _animationGeneration++;
         _animationFrameRequested = false;
         _lastFrameTimestamp = null;
@@ -469,6 +476,11 @@ public class Loading : ContentControl
         if (!CanAnimate())
         {
             _lastFrameTimestamp = null;
+            SetLayoutResumeWatch(IsActive && Content is null && !IsEffectivelyVisible && _topLevel is not null);
+        }
+        else
+        {
+            SetLayoutResumeWatch(false);
         }
 
         InvalidateVisual();
@@ -477,8 +489,10 @@ public class Loading : ContentControl
 
     private void OnEffectiveViewportChanged(object? sender, EffectiveViewportChangedEventArgs e)
     {
+        _lastEffectiveViewport = e.EffectiveViewport;
         if (CanAnimate())
         {
+            SetLayoutResumeWatch(false);
             RequestAnimationFrame();
         }
         else
@@ -486,12 +500,53 @@ public class Loading : ContentControl
             _animationGeneration++;
             _animationFrameRequested = false;
             _lastFrameTimestamp = null;
+            SetLayoutResumeWatch(IsActive && Content is null && !IsEffectivelyVisible && _topLevel is not null);
         }
     }
+
+    private void SetLayoutResumeWatch(bool watch)
+    {
+        if (_watchingLayoutForResume == watch)
+        {
+            return;
+        }
+
+        _watchingLayoutForResume = watch;
+        if (watch)
+        {
+            LayoutUpdated += OnLayoutUpdatedForResume;
+        }
+        else
+        {
+            LayoutUpdated -= OnLayoutUpdatedForResume;
+        }
+    }
+
+    private void OnLayoutUpdatedForResume(object? sender, EventArgs e)
+    {
+        if (!IsActive || Content is not null || _topLevel is null)
+        {
+            SetLayoutResumeWatch(false);
+            return;
+        }
+
+        if (IsEffectivelyVisible)
+        {
+            SetLayoutResumeWatch(false);
+            RequestAnimationFrame();
+        }
+    }
+
+    private bool IsInEffectiveViewport() =>
+        _lastEffectiveViewport is not { } viewport ||
+        (viewport.Width > 0 &&
+         viewport.Height > 0 &&
+         viewport.Intersects(new Rect(Bounds.Size)));
 
     private bool CanAnimate() =>
         IsActive &&
         IsEffectivelyVisible &&
+        IsInEffectiveViewport() &&
         Content is null &&
         Opacity > 0 &&
         IndicatorBrush is not null &&
@@ -522,6 +577,7 @@ public class Loading : ContentControl
         if (!CanAnimate())
         {
             _lastFrameTimestamp = null;
+            SetLayoutResumeWatch(IsActive && Content is null && !IsEffectivelyVisible && _topLevel is not null);
             return;
         }
 
