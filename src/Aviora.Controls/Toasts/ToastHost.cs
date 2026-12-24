@@ -513,6 +513,8 @@ public class ToastHost : ContentControl, IToastHost
         {
             Title = request.Title,
             Severity = request.Severity,
+            Icon = request.Icon,
+            IsIconVisible = request.IsIconVisible ?? true,
             Content = content,
             ContentTemplate = ToastTemplate,
             Theme = ToastTheme,

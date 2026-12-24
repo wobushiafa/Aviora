@@ -99,6 +99,8 @@ public class ToastService : IToastHostService
             HostId = request.HostId,
             Title = request.Title,
             Severity = request.HasExplicitSeverity ? request.Severity : _options.DefaultSeverity,
+            Icon = request.Icon,
+            IsIconVisible = request.IsIconVisible,
             Placement = request.Placement ?? _options.DefaultPlacement,
             Duration = request.Duration ?? _options.DefaultDuration,
             IsDismissible = request.IsDismissible ?? _options.DefaultDismissible,

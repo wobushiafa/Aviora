@@ -1,15 +1,20 @@
+using System.Runtime.InteropServices;
 using System.Windows.Input;
 using Avalonia;
 using Avalonia.Animation;
 using Avalonia.Animation.Easings;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
+using Avalonia.Controls.Shapes;
 using Avalonia.Controls.Templates;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Aviora.Presentation.Toasts;
@@ -1348,5 +1353,221 @@ public class ToastTests
         public void Execute(object? parameter) => Parameter = parameter;
 
         public void RaiseCanExecuteChanged() => CanExecuteChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    [AvaloniaFact]
+    public void Toast_renders_distinct_filled_vector_icons_for_all_severities_and_visible_close_icon()
+    {
+        ToastSeverity[] severities =
+        [
+            ToastSeverity.Information,
+            ToastSeverity.Success,
+            ToastSeverity.Warning,
+            ToastSeverity.Error,
+        ];
+
+        HashSet<Geometry> distinctGeometries = [];
+
+        foreach (ToastSeverity severity in severities)
+        {
+            Toast toast = new()
+            {
+                Title = $"{severity} notice",
+                Content = "Detailed message body",
+                Severity = severity,
+                IsDismissible = true,
+                HorizontalAlignment = HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(16),
+            };
+            Window window = new()
+            {
+                Width = 460,
+                Height = 160,
+                Background = Brushes.White,
+                Content = toast,
+            };
+
+            try
+            {
+                window.Show();
+                Dispatcher.UIThread.RunJobs();
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+
+                Border indicator = toast.GetTemplateDescendants()
+                    .OfType<Border>()
+                    .Single(b => b.Name == Toast.SeverityIndicatorPartName);
+                Avalonia.Controls.Shapes.Path severityIcon = toast.GetTemplateDescendants()
+                    .OfType<Avalonia.Controls.Shapes.Path>()
+                    .Single(icon => icon.Name == Toast.SeverityIconPartName);
+                Button closeButton = toast.GetTemplateDescendants()
+                    .OfType<Button>()
+                    .Single(b => b.Name == Toast.ClosePartName);
+                Avalonia.Controls.Shapes.Path closeIcon = closeButton.GetVisualDescendants()
+                    .OfType<Avalonia.Controls.Shapes.Path>()
+                    .Single();
+
+                Assert.True(indicator.IsVisible);
+                Assert.True(severityIcon.IsVisible);
+                Assert.NotNull(severityIcon.Data);
+                Assert.True(severityIcon.Data!.Bounds.Width > 10 && severityIcon.Data.Bounds.Height > 10);
+                distinctGeometries.Add(severityIcon.Data);
+
+                Assert.True(closeButton.IsVisible);
+                Assert.NotNull(closeIcon.Data);
+                Assert.True(closeIcon.Data!.Bounds.Width > 5 && closeIcon.Data.Bounds.Height > 5);
+
+                using WriteableBitmap? bmp = window.CaptureRenderedFrame();
+                Assert.NotNull(bmp);
+
+                // Verify the severity icon actually painted saturated colored pixels inside its bounds.
+                Point? iconOrigin = severityIcon.TranslatePoint(new Point(0, 0), window);
+                Assert.NotNull(iconOrigin);
+                int iconColoredPixels = CountNonNeutralPixels(
+                    bmp!,
+                    new Rect(iconOrigin!.Value, severityIcon.Bounds.Size));
+                Assert.True(
+                    iconColoredPixels > 40,
+                    $"Expected visible filled vector pixels for {severity}, found {iconColoredPixels}");
+
+                // Verify the close button '×' actually painted visible dark pixels (closed filled geometry, not invisible stroke lines).
+                Point? closeOrigin = closeIcon.TranslatePoint(new Point(0, 0), window);
+                Assert.NotNull(closeOrigin);
+                int closeInkPixels = CountDarkPixels(
+                    bmp!,
+                    new Rect(closeOrigin!.Value, closeIcon.Bounds.Size),
+                    maxChannelThreshold: 215);
+                Assert.True(
+                    closeInkPixels > 12,
+                    $"Expected visible filled close '×' pixels for {severity}, found {closeInkPixels}");
+            }
+            finally
+            {
+                window.Close();
+            }
+        }
+
+        Assert.Equal(4, distinctGeometries.Count);
+    }
+
+    [AvaloniaFact]
+    public async Task Toast_supports_custom_Icon_IconTemplate_and_IsIconVisible_directly_and_via_ToastRequest()
+    {
+        var service = new ToastService(new ToastServiceOptions { DefaultSeverity = ToastSeverity.Success });
+        var host = CreateHost(service);
+        var window = new Window { Width = 500, Height = 300, Content = host };
+
+        try
+        {
+            window.Show();
+            await FlushDispatcherAsync();
+
+            var customGlyph = new TextBlock { Name = "CustomToastGlyph", Text = "★" };
+            service.Show(new ToastRequest("Custom icon toast")
+            {
+                Duration = Timeout.InfiniteTimeSpan,
+                Icon = customGlyph,
+            });
+            service.Show(new ToastRequest("Hidden icon toast")
+            {
+                Duration = Timeout.InfiniteTimeSpan,
+                IsIconVisible = false,
+            });
+            await FlushDispatcherAsync();
+
+            Assert.Equal(2, host.ActiveToasts.Count);
+
+            Toast customToast = host.ActiveToasts[0];
+            Assert.Same(customGlyph, customToast.Icon);
+            Assert.True(customToast.IsIconVisible);
+
+            Avalonia.Controls.Shapes.Path customDefaultIcon = customToast.GetTemplateDescendants()
+                .OfType<Avalonia.Controls.Shapes.Path>()
+                .Single(icon => icon.Name == Toast.SeverityIconPartName);
+            ContentPresenter customPresenter = customToast.GetTemplateDescendants()
+                .OfType<ContentPresenter>()
+                .Single(p => p.Name == Toast.CustomIconPartName);
+            Assert.False(customDefaultIcon.IsVisible);
+            Assert.True(customPresenter.IsVisible);
+            Assert.Same(customGlyph, customPresenter.Content);
+
+            Toast hiddenToast = host.ActiveToasts[1];
+            Assert.False(hiddenToast.IsIconVisible);
+            Border hiddenIndicator = hiddenToast.GetTemplateDescendants()
+                .OfType<Border>()
+                .Single(b => b.Name == Toast.SeverityIndicatorPartName);
+            Assert.False(hiddenIndicator.IsVisible);
+
+            // Clearing custom icon restores the default semantic vector icon; re-enabling IsIconVisible shows the badge again.
+            customToast.Icon = null;
+            hiddenToast.IsIconVisible = true;
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(customDefaultIcon.IsVisible);
+            Assert.False(customPresenter.IsVisible);
+            Assert.True(hiddenIndicator.IsVisible);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    private static int CountNonNeutralPixels(WriteableBitmap bitmap, Rect region)
+    {
+        using ILockedFramebuffer fb = bitmap.Lock();
+        int x0 = Math.Clamp((int)Math.Floor(region.Left), 0, fb.Size.Width - 1);
+        int y0 = Math.Clamp((int)Math.Floor(region.Top), 0, fb.Size.Height - 1);
+        int x1 = Math.Clamp((int)Math.Ceiling(region.Right), 0, fb.Size.Width);
+        int y1 = Math.Clamp((int)Math.Ceiling(region.Bottom), 0, fb.Size.Height);
+        byte[] row = new byte[fb.RowBytes];
+        int count = 0;
+
+        for (int y = y0; y < y1; y++)
+        {
+            Marshal.Copy(fb.Address + (y * fb.RowBytes), row, 0, row.Length);
+            for (int x = x0; x < x1; x++)
+            {
+                int idx = x * 4;
+                byte r = fb.Format == PixelFormats.Rgba8888 ? row[idx] : row[idx + 2];
+                byte g = row[idx + 1];
+                byte b = fb.Format == PixelFormats.Rgba8888 ? row[idx + 2] : row[idx];
+                int spread = Math.Max(r, Math.Max(g, b)) - Math.Min(r, Math.Min(g, b));
+                if (spread >= 35)
+                {
+                    count++;
+                }
+            }
+        }
+
+        return count;
+    }
+
+    private static int CountDarkPixels(WriteableBitmap bitmap, Rect region, byte maxChannelThreshold)
+    {
+        using ILockedFramebuffer fb = bitmap.Lock();
+        int x0 = Math.Clamp((int)Math.Floor(region.Left), 0, fb.Size.Width - 1);
+        int y0 = Math.Clamp((int)Math.Floor(region.Top), 0, fb.Size.Height - 1);
+        int x1 = Math.Clamp((int)Math.Ceiling(region.Right), 0, fb.Size.Width);
+        int y1 = Math.Clamp((int)Math.Ceiling(region.Bottom), 0, fb.Size.Height);
+        byte[] row = new byte[fb.RowBytes];
+        int count = 0;
+
+        for (int y = y0; y < y1; y++)
+        {
+            Marshal.Copy(fb.Address + (y * fb.RowBytes), row, 0, row.Length);
+            for (int x = x0; x < x1; x++)
+            {
+                int idx = x * 4;
+                byte r = fb.Format == PixelFormats.Rgba8888 ? row[idx] : row[idx + 2];
+                byte g = row[idx + 1];
+                byte b = fb.Format == PixelFormats.Rgba8888 ? row[idx + 2] : row[idx];
+                if (r < maxChannelThreshold && g < maxChannelThreshold && b < maxChannelThreshold)
+                {
+                    count++;
+                }
+            }
+        }
+
+        return count;
     }
 }

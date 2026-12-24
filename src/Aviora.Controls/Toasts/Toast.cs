@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Metadata;
 using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.VisualTree;
@@ -14,14 +15,18 @@ namespace Aviora.Controls;
 
 /// <summary>Displays one styleable toast notification.</summary>
 [TemplatePart(SeverityIndicatorPartName, typeof(Border))]
+[TemplatePart(SeverityIconPartName, typeof(Avalonia.Controls.Shapes.Path))]
+[TemplatePart(CustomIconPartName, typeof(ContentPresenter))]
 [TemplatePart(TitlePartName, typeof(TextBlock))]
 [TemplatePart(ActionPartName, typeof(Button))]
 [TemplatePart(ClosePartName, typeof(Button))]
 [TemplatePart(ContentPresenterPartName, typeof(ContentPresenter))]
-[PseudoClasses(":information", ":success", ":warning", ":error", ":dismissible", ":actionable", ":untitled", ":stacked", ":stack-front", ":stack-hidden")]
+[PseudoClasses(":information", ":success", ":warning", ":error", ":dismissible", ":actionable", ":untitled", ":custom-icon", ":no-icon", ":stacked", ":stack-front", ":stack-hidden")]
 public class Toast : ContentControl
 {
     internal const string SeverityIndicatorPartName = "PART_SeverityIndicator";
+    internal const string SeverityIconPartName = "PART_SeverityIcon";
+    internal const string CustomIconPartName = "PART_CustomIcon";
     internal const string TitlePartName = "PART_Title";
     internal const string ActionPartName = "PART_Action";
     internal const string ClosePartName = "PART_Close";
@@ -33,6 +38,18 @@ public class Toast : ContentControl
     /// <summary>Defines the <see cref="Severity"/> property.</summary>
     public static readonly StyledProperty<ToastSeverity> SeverityProperty =
         AvaloniaProperty.Register<Toast, ToastSeverity>(nameof(Severity));
+
+    /// <summary>Defines the <see cref="Icon"/> property.</summary>
+    public static readonly StyledProperty<object?> IconProperty =
+        AvaloniaProperty.Register<Toast, object?>(nameof(Icon));
+
+    /// <summary>Defines the <see cref="IconTemplate"/> property.</summary>
+    public static readonly StyledProperty<IDataTemplate?> IconTemplateProperty =
+        AvaloniaProperty.Register<Toast, IDataTemplate?>(nameof(IconTemplate));
+
+    /// <summary>Defines the <see cref="IsIconVisible"/> property.</summary>
+    public static readonly StyledProperty<bool> IsIconVisibleProperty =
+        AvaloniaProperty.Register<Toast, bool>(nameof(IsIconVisible), true);
 
     /// <summary>Defines the <see cref="Placement"/> property.</summary>
     public static readonly StyledProperty<ToastPlacement> PlacementProperty =
@@ -77,6 +94,8 @@ public class Toast : ContentControl
     {
         ClipToBoundsProperty.OverrideDefaultValue<Toast>(false);
         SeverityProperty.Changed.AddClassHandler<Toast>((toast, _) => toast.UpdatePseudoClasses());
+        IconProperty.Changed.AddClassHandler<Toast>((toast, _) => toast.UpdatePseudoClasses());
+        IsIconVisibleProperty.Changed.AddClassHandler<Toast>((toast, _) => toast.UpdatePseudoClasses());
         IsDismissibleProperty.Changed.AddClassHandler<Toast>((toast, _) => toast.UpdatePseudoClasses());
         IsClickDismissEnabledProperty.Changed.AddClassHandler<Toast>((toast, _) => toast.UpdatePseudoClasses());
         ActionTextProperty.Changed.AddClassHandler<Toast>((toast, _) => toast.UpdatePseudoClasses());
@@ -98,6 +117,15 @@ public class Toast : ContentControl
 
     /// <summary>Gets or sets the semantic severity.</summary>
     public ToastSeverity Severity { get => GetValue(SeverityProperty); set => SetValue(SeverityProperty, value); }
+
+    /// <summary>Gets or sets an optional custom icon replacing the default severity vector icon.</summary>
+    public object? Icon { get => GetValue(IconProperty); set => SetValue(IconProperty, value); }
+
+    /// <summary>Gets or sets an optional data template used to render <see cref="Icon"/>.</summary>
+    public IDataTemplate? IconTemplate { get => GetValue(IconTemplateProperty); set => SetValue(IconTemplateProperty, value); }
+
+    /// <summary>Gets or sets whether the leading severity or custom icon badge is displayed.</summary>
+    public bool IsIconVisible { get => GetValue(IsIconVisibleProperty); set => SetValue(IsIconVisibleProperty, value); }
 
     /// <summary>Gets or sets where this toast is displayed by its host.</summary>
     public ToastPlacement Placement { get => GetValue(PlacementProperty); set => SetValue(PlacementProperty, value); }
@@ -213,6 +241,8 @@ public class Toast : ContentControl
         PseudoClasses.Set(":dismissible", IsDismissible);
         PseudoClasses.Set(":actionable", !string.IsNullOrWhiteSpace(ActionText) && ActionCommand is not null);
         PseudoClasses.Set(":untitled", string.IsNullOrWhiteSpace(Title));
+        PseudoClasses.Set(":custom-icon", Icon is not null);
+        PseudoClasses.Set(":no-icon", !IsIconVisible);
         _dismissCommand?.RaiseCanExecuteChanged();
     }
 

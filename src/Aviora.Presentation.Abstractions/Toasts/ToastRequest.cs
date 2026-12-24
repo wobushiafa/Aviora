@@ -45,6 +45,12 @@ public sealed class ToastRequest
 
     internal bool HasExplicitSeverity => _severity.HasValue;
 
+    /// <summary>Gets an optional custom icon replacing the default severity icon.</summary>
+    public object? Icon { get; init; }
+
+    /// <summary>Gets an optional override controlling whether the leading icon badge is visible.</summary>
+    public bool? IsIconVisible { get; init; }
+
     /// <summary>Gets an optional host placement override.</summary>
     public ToastPlacement? Placement { get; init; }
 
