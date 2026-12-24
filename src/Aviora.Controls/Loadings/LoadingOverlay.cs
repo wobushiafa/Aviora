@@ -376,7 +376,7 @@ public class LoadingOverlay : ContentControl, ILoadingHost
 
         _overlay = e.NameScope.Find<Border>(OverlayPartName);
         _contentPresenter = e.NameScope.Find<ContentPresenter>(ContentPresenterPartName)
-            ?? this.GetTemplateDescendants().OfType<ContentPresenter>().FirstOrDefault();
+            ?? this.GetVisualDescendants().OfType<ContentPresenter>().FirstOrDefault(p => ReferenceEquals(p.TemplatedParent, this));
 
         ApplyOverlayBackdropVisibility();
 
