@@ -1,0 +1,363 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:aviora="https://github.com/wobushiafa/Aviora"
+             xmlns:vm="using:Aviora.Demo.ViewModels"
+             x:Class="Aviora.Demo.Views.BadgePage"
+             x:DataType="vm:BadgePageViewModel"
+             mc:Ignorable="d"
+             d:DesignWidth="840"
+             d:DesignHeight="700">
+  <Grid RowDefinitions="Auto,*" RowSpacing="20">
+    <StackPanel Spacing="4">
+      <TextBlock FontSize="24" FontWeight="SemiBold" Text="标记 (Badge)" />
+      <TextBlock Opacity="0.65"
+                 TextWrapping="Wrap"
+                 Text="支持数字计数、溢出上限、红点提示、呼吸波纹动画、自定义颜色/内容、四角定位偏移以及独立行内展示。" />
+    </StackPanel>
+
+    <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel Margin="4,4,4,24" Spacing="18">
+        <!-- Basic count & max overflow -->
+        <aviora:AvioraCard>
+          <StackPanel Spacing="18">
+            <StackPanel Spacing="3">
+              <TextBlock FontSize="18" FontWeight="SemiBold" Text="基础计数与溢出上限" />
+              <TextBlock Opacity="0.65"
+                         TextWrapping="Wrap"
+                         Text="增减数值可体验数字滚动过渡；支持 Max 上限封顶（如 15+ / 99+）、ShowZero 控制 0 值显隐与 Show 显隐开关。" />
+            </StackPanel>
+
+            <WrapPanel Orientation="Horizontal">
+              <aviora:Badge Margin="0,10,28,8"
+                            Value="{Binding Count}"
+                            Show="{Binding ShowBadge}"
+                            ShowZero="{Binding ShowZero}">
+                <Border Width="44"
+                        Height="44"
+                        Background="{DynamicResource SystemControlBackgroundChromeMediumLowBrush}"
+                        CornerRadius="10">
+                  <TextBlock HorizontalAlignment="Center"
+                             VerticalAlignment="Center"
+                             FontSize="12"
+                             FontWeight="SemiBold"
+                             Text="默认" />
+                </Border>
+              </aviora:Badge>
+
+              <aviora:Badge Margin="0,10,28,8"
+                            Value="{Binding Count}"
+                            Max="15"
+                            Show="{Binding ShowBadge}"
+                            ShowZero="{Binding ShowZero}">
+                <Border Width="44"
+                        Height="44"
+                        Background="{DynamicResource SystemControlBackgroundChromeMediumLowBrush}"
+                        CornerRadius="10">
+                  <TextBlock HorizontalAlignment="Center"
+                             VerticalAlignment="Center"
+                             FontSize="11"
+                             FontWeight="SemiBold"
+                             Text="Max 15" />
+                </Border>
+              </aviora:Badge>
+
+              <aviora:Badge Margin="0,10,28,8"
+                            Value="{Binding Count}"
+                            Max="99"
+                            Show="{Binding ShowBadge}"
+                            ShowZero="{Binding ShowZero}">
+                <Border Width="44"
+                        Height="44"
+                        Background="{DynamicResource SystemControlBackgroundChromeMediumLowBrush}"
+                        CornerRadius="10">
+                  <TextBlock HorizontalAlignment="Center"
+                             VerticalAlignment="Center"
+                             FontSize="11"
+                             FontWeight="SemiBold"
+                             Text="Max 99" />
+                </Border>
+              </aviora:Badge>
+
+              <aviora:Badge Margin="0,10,28,8"
+                            IsDot="True"
+                            Show="{Binding ShowBadge}">
+                <Border Width="44"
+                        Height="44"
+                        Background="{DynamicResource SystemControlBackgroundChromeMediumLowBrush}"
+                        CornerRadius="10">
+                  <TextBlock HorizontalAlignment="Center"
+                             VerticalAlignment="Center"
+                             FontSize="12"
+                             FontWeight="SemiBold"
+                             Text="红点" />
+                </Border>
+              </aviora:Badge>
+
+              <aviora:Badge Margin="0,10,0,8"
+                            Value="NEW"
+                            Show="{Binding ShowBadge}">
+                <Border Width="44"
+                        Height="44"
+                        Background="{DynamicResource SystemControlBackgroundChromeMediumLowBrush}"
+                        CornerRadius="10">
+                  <TextBlock HorizontalAlignment="Center"
+                             VerticalAlignment="Center"
+                             FontSize="12"
+                             FontWeight="SemiBold"
+                             Text="文本" />
+                </Border>
+              </aviora:Badge>
+            </WrapPanel>
+
+            <WrapPanel Orientation="Horizontal">
+              <Button Margin="0,0,8,8" Command="{Binding IncrementCountCommand}" Content="+1" />
+              <Button Margin="0,0,8,8" Command="{Binding DecrementCountCommand}" Content="-1" />
+              <Button Margin="0,0,8,8" Command="{Binding ResetCountCommand}" Content="归零 (0)" />
+              <Button Margin="0,0,18,8" Command="{Binding SetOverflowCountCommand}" Content="设为 105" />
+              <CheckBox Margin="0,0,16,8" Content="显示标记 (Show)" IsChecked="{Binding ShowBadge}" />
+              <CheckBox Margin="0,0,0,8" Content="显示 0 值 (ShowZero)" IsChecked="{Binding ShowZero}" />
+            </WrapPanel>
+          </StackPanel>
+        </aviora:AvioraCard>
+
+        <!-- Semantic types & processing animation -->
+        <aviora:AvioraCard>
+          <StackPanel Spacing="18">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+              <StackPanel Spacing="3">
+                <TextBlock FontSize="18" FontWeight="SemiBold" Text="语义类型与呼吸动画 (Processing)" />
+                <TextBlock Opacity="0.65"
+                           TextWrapping="Wrap"
+                           Text="内置 Default / Info / Success / Warning / Error 五种语义色，并支持外扩波纹呼吸动画。" />
+              </StackPanel>
+              <ToggleSwitch Grid.Column="1"
+                            VerticalAlignment="Center"
+                            Content="呼吸动画"
+                            IsChecked="{Binding IsProcessing}" />
+            </Grid>
+
+            <WrapPanel Orientation="Horizontal">
+              <aviora:Badge Margin="0,10,28,10" Value="8" Type="Default" IsProcessing="{Binding IsProcessing}">
+                <Button Content="Default" />
+              </aviora:Badge>
+              <aviora:Badge Margin="0,10,28,10" Value="12" Type="Info" IsProcessing="{Binding IsProcessing}">
+                <Button Content="Info" />
+              </aviora:Badge>
+              <aviora:Badge Margin="0,10,28,10" Value="99+" Type="Success" IsProcessing="{Binding IsProcessing}">
+                <Button Content="Success" />
+              </aviora:Badge>
+              <aviora:Badge Margin="0,10,28,10" Value="3" Type="Warning" IsProcessing="{Binding IsProcessing}">
+                <Button Content="Warning" />
+              </aviora:Badge>
+              <aviora:Badge Margin="0,10,28,10" Value="!" Type="Error" IsProcessing="{Binding IsProcessing}">
+                <Button Content="Error" />
+              </aviora:Badge>
+              <aviora:Badge Margin="0,10,0,10"
+                            Value="VIP"
+                            BadgeBackground="#7C3AED"
+                            IsProcessing="{Binding IsProcessing}">
+                <Button Content="自定义色" />
+              </aviora:Badge>
+            </WrapPanel>
+          </StackPanel>
+        </aviora:AvioraCard>
+
+        <!-- Standalone & custom content & placement -->
+        <Grid ColumnDefinitions="*,*" ColumnSpacing="18">
+          <aviora:AvioraCard>
+            <StackPanel Spacing="14">
+              <StackPanel Spacing="3">
+                <TextBlock FontSize="18" FontWeight="SemiBold" Text="独立使用 (Standalone)" />
+                <TextBlock Opacity="0.65"
+                           TextWrapping="Wrap"
+                           Text="不包裹子元素时自动以行内模式渲染，适合列表计数与状态指示。" />
+              </StackPanel>
+
+              <StackPanel Spacing="12">
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                  <aviora:Badge IsDot="True" IsProcessing="True" Type="Success" />
+                  <TextBlock VerticalAlignment="Center" Text="实时同步服务 · 在线运行中" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                  <aviora:Badge IsDot="True" IsProcessing="True" Type="Warning" />
+                  <TextBlock VerticalAlignment="Center" Text="任务队列积压 · 处理中" />
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="10">
+                  <TextBlock VerticalAlignment="Center" Text="未读系统告警" />
+                  <aviora:Badge Value="24" Type="Error" />
+                  <aviora:Badge Value="108" Max="99" Type="Info" />
+                  <aviora:Badge Value="热" BadgeBackground="#EC4899" />
+                </StackPanel>
+              </StackPanel>
+            </StackPanel>
+          </aviora:AvioraCard>
+
+          <aviora:AvioraCard Grid.Column="1">
+            <StackPanel Spacing="14">
+              <StackPanel Spacing="3">
+                <TextBlock FontSize="18" FontWeight="SemiBold" Text="自定义内容、镂空描边与偏移" />
+                <TextBlock Opacity="0.65"
+                           TextWrapping="Wrap"
+                           Text="支持在 Value 中放入矢量图标，以及四角定位、偏移微调与头像描边。" />
+              </StackPanel>
+
+              <WrapPanel Orientation="Horizontal">
+                <!-- Online dot on circular avatar with surface cutout ring -->
+                <aviora:Badge Margin="0,8,28,8"
+                              IsDot="True"
+                              DotSize="12"
+                              IsProcessing="True"
+                              Type="Success"
+                              Placement="BottomRight"
+                              Offset="-6,-6"
+                              BadgeBorderBrush="{DynamicResource AvioraSurfaceBrush}"
+                              BadgeBorderThickness="2">
+                  <Border Width="48" Height="48" CornerRadius="24" Background="#0F766E">
+                    <TextBlock HorizontalAlignment="Center"
+                               VerticalAlignment="Center"
+                               FontWeight="Bold"
+                               Foreground="White"
+                               Text="AV" />
+                  </Border>
+                </aviora:Badge>
+
+                <!-- Custom vector icon inside Badge.Value -->
+                <aviora:Badge Margin="0,8,28,8"
+                              BadgeBackground="#2563EB"
+                              BadgePadding="5,0">
+                  <aviora:Badge.Value>
+                    <Path Width="10"
+                          Height="10"
+                          Stretch="Uniform"
+                          Fill="White"
+                          Data="M 7,1 L 2,8 L 6,8 L 5,13 L 10,6 L 6,6 Z" />
+                  </aviora:Badge.Value>
+                  <Border Width="48"
+                          Height="48"
+                          CornerRadius="12"
+                          Background="{DynamicResource SystemControlBackgroundChromeMediumLowBrush}">
+                    <TextBlock HorizontalAlignment="Center"
+                               VerticalAlignment="Center"
+                               FontSize="12"
+                               FontWeight="SemiBold"
+                               Text="图标" />
+                  </Border>
+                </aviora:Badge>
+
+                <!-- Offset inward -->
+                <aviora:Badge Margin="0,8,0,8"
+                              Value="6"
+                              Type="Warning"
+                              Placement="TopLeft"
+                              Offset="4,4">
+                  <Border Width="48"
+                          Height="48"
+                          CornerRadius="12"
+                          Background="{DynamicResource SystemControlBackgroundChromeMediumLowBrush}">
+                    <TextBlock HorizontalAlignment="Center"
+                               VerticalAlignment="Center"
+                               FontSize="11"
+                               FontWeight="SemiBold"
+                               Text="左上角" />
+                  </Border>
+                </aviora:Badge>
+              </WrapPanel>
+            </StackPanel>
+          </aviora:AvioraCard>
+        </Grid>
+
+        <!-- Interactive playground -->
+        <aviora:AvioraCard>
+          <StackPanel Spacing="16">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+              <StackPanel Spacing="3">
+                <TextBlock FontSize="18" FontWeight="SemiBold" Text="交互演练场" />
+                <TextBlock Opacity="0.65" Text="自由组合位置、偏移、红点尺寸、语义类型与呼吸波纹效果。" />
+              </StackPanel>
+              <Button Grid.Column="1"
+                      VerticalAlignment="Center"
+                      Command="{Binding ResetOffsetCommand}"
+                      Content="重置偏移" />
+            </Grid>
+
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="32">
+              <Border Padding="36,28"
+                      Background="{DynamicResource SystemControlBackgroundChromeMediumLowBrush}"
+                      CornerRadius="12"
+                      VerticalAlignment="Center">
+                <aviora:Badge Value="{Binding PlaygroundValue}"
+                              Max="99"
+                              Type="{Binding PlaygroundType}"
+                              Placement="{Binding PlaygroundPlacement}"
+                              Offset="{Binding PlaygroundOffset}"
+                              IsDot="{Binding PlaygroundIsDot}"
+                              DotSize="{Binding PlaygroundDotSize}"
+                              IsProcessing="{Binding PlaygroundIsProcessing}"
+                              Show="{Binding PlaygroundShow}"
+                              ShowZero="{Binding PlaygroundShowZero}">
+                  <Border Width="88"
+                          Height="64"
+                          Background="#0F766E"
+                          CornerRadius="12">
+                    <TextBlock HorizontalAlignment="Center"
+                               VerticalAlignment="Center"
+                               FontWeight="SemiBold"
+                               Foreground="White"
+                               Text="目标元素" />
+                  </Border>
+                </aviora:Badge>
+              </Border>
+
+              <StackPanel Grid.Column="1" Spacing="12">
+                <WrapPanel Orientation="Horizontal">
+                  <StackPanel Margin="0,0,14,8" Spacing="4">
+                    <TextBlock FontSize="12" Opacity="0.7" Text="显示内容 (Value)" />
+                    <TextBox Width="110" Text="{Binding PlaygroundValue}" PlaceholderText="数字或文本" />
+                  </StackPanel>
+                  <StackPanel Margin="0,0,14,8" Spacing="4">
+                    <TextBlock FontSize="12" Opacity="0.7" Text="语义类型" />
+                    <ComboBox MinWidth="110" ItemsSource="{Binding BadgeTypes}" SelectedItem="{Binding PlaygroundType}" />
+                  </StackPanel>
+                  <StackPanel Margin="0,0,0,8" Spacing="4">
+                    <TextBlock FontSize="12" Opacity="0.7" Text="锚点位置" />
+                    <ComboBox MinWidth="120" ItemsSource="{Binding Placements}" SelectedItem="{Binding PlaygroundPlacement}" />
+                  </StackPanel>
+                </WrapPanel>
+
+                <WrapPanel Orientation="Horizontal">
+                  <CheckBox Margin="0,0,16,4" Content="红点模式" IsChecked="{Binding PlaygroundIsDot}" />
+                  <CheckBox Margin="0,0,16,4" Content="呼吸动画" IsChecked="{Binding PlaygroundIsProcessing}" />
+                  <CheckBox Margin="0,0,16,4" Content="显示标记" IsChecked="{Binding PlaygroundShow}" />
+                  <CheckBox Margin="0,0,0,4" Content="显示 0 值" IsChecked="{Binding PlaygroundShowZero}" />
+                </WrapPanel>
+
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                  <TextBlock VerticalAlignment="Center" FontSize="12" Opacity="0.7" Text="水平偏移 X" />
+                  <Slider Grid.Column="1" Minimum="-24" Maximum="24" Value="{Binding PlaygroundOffsetX}" />
+                  <TextBlock Grid.Column="2" MinWidth="36" VerticalAlignment="Center" FontSize="12"
+                             Text="{Binding PlaygroundOffsetX, StringFormat={}{0:0}}" />
+                </Grid>
+
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                  <TextBlock VerticalAlignment="Center" FontSize="12" Opacity="0.7" Text="垂直偏移 Y" />
+                  <Slider Grid.Column="1" Minimum="-24" Maximum="24" Value="{Binding PlaygroundOffsetY}" />
+                  <TextBlock Grid.Column="2" MinWidth="36" VerticalAlignment="Center" FontSize="12"
+                             Text="{Binding PlaygroundOffsetY, StringFormat={}{0:0}}" />
+                </Grid>
+
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                  <TextBlock VerticalAlignment="Center" FontSize="12" Opacity="0.7" Text="红点尺寸" />
+                  <Slider Grid.Column="1" Minimum="6" Maximum="18" Value="{Binding PlaygroundDotSize}" />
+                  <TextBlock Grid.Column="2" MinWidth="36" VerticalAlignment="Center" FontSize="12"
+                             Text="{Binding PlaygroundDotSize, StringFormat={}{0:0}}" />
+                </Grid>
+              </StackPanel>
+            </Grid>
+          </StackPanel>
+        </aviora:AvioraCard>
+      </StackPanel>
+    </ScrollViewer>
+  </Grid>
+</UserControl>

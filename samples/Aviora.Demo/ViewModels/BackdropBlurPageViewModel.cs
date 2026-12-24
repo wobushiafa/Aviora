@@ -3,7 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace Aviora.Demo.ViewModels;
 
-public sealed partial class BackdropBlurPageViewModel() : DemoPageViewModel("BackdropBlur")
+public sealed partial class BackdropBlurPageViewModel() : DemoPageViewModel("背景模糊")
 {
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(PreviewCornerRadius))]

@@ -11,8 +11,8 @@
              d:DesignHeight="620">
   <Grid RowDefinitions="Auto,*" RowSpacing="20">
     <StackPanel Spacing="4">
-      <TextBlock FontSize="24" FontWeight="SemiBold" Text="Loading" />
-      <TextBlock Opacity="0.65" Text="Built-in indicators and custom content" />
+      <TextBlock FontSize="24" FontWeight="SemiBold" Text="加载指示器 (Loading)" />
+      <TextBlock Opacity="0.65" Text="内置多种动画样式，支持自定义加载内容与全局遮罩" />
     </StackPanel>
 
     <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
@@ -20,54 +20,54 @@
         <controls:AvioraCard>
           <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
             <StackPanel Spacing="3">
-              <TextBlock FontSize="18" FontWeight="SemiBold" Text="Global overlay" />
+              <TextBlock FontSize="18" FontWeight="SemiBold" Text="全局加载遮罩" />
               <TextBlock Opacity="0.65" Text="{Binding OperationStatus}" />
             </StackPanel>
             <Button Grid.Column="1"
                     VerticalAlignment="Center"
                     Command="{Binding RunGlobalLoadingCommand}"
-                    Content="Run operation" />
+                    Content="执行单个任务" />
             <Button Grid.Column="2"
                     VerticalAlignment="Center"
                     Command="{Binding RunConcurrentLoadingCommand}"
-                    Content="Run concurrent" />
+                    Content="执行并发任务" />
           </Grid>
         </controls:AvioraCard>
 
         <controls:AvioraCard>
           <StackPanel Spacing="20">
             <StackPanel Spacing="3">
-              <TextBlock FontSize="18" FontWeight="SemiBold" Text="Built-in styles" />
-              <TextBlock Opacity="0.65" Text="Seven indicators with the same compact API" />
+              <TextBlock FontSize="18" FontWeight="SemiBold" Text="内置样式" />
+              <TextBlock Opacity="0.65" Text="7 种内置指示器样式，统一的精简 API" />
             </StackPanel>
             <WrapPanel HorizontalAlignment="Center" ItemWidth="150" ItemHeight="110">
               <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="12">
                 <controls:Loading Width="44" Height="44" IndicatorStyle="Ring" />
-                <TextBlock HorizontalAlignment="Center" FontWeight="SemiBold" Text="Ring" />
+                <TextBlock HorizontalAlignment="Center" FontWeight="SemiBold" Text="圆环 (Ring)" />
               </StackPanel>
               <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="12">
                 <controls:Loading Width="44" Height="44" IndicatorStyle="Dots" />
-                <TextBlock HorizontalAlignment="Center" FontWeight="SemiBold" Text="Dots" />
+                <TextBlock HorizontalAlignment="Center" FontWeight="SemiBold" Text="圆点 (Dots)" />
               </StackPanel>
               <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="12">
                 <controls:Loading Width="44" Height="44" IndicatorStyle="Pulse" />
-                <TextBlock HorizontalAlignment="Center" FontWeight="SemiBold" Text="Pulse" />
+                <TextBlock HorizontalAlignment="Center" FontWeight="SemiBold" Text="脉冲 (Pulse)" />
               </StackPanel>
               <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="12">
                 <controls:Loading Width="44" Height="44" IndicatorStyle="Bars" />
-                <TextBlock HorizontalAlignment="Center" FontWeight="SemiBold" Text="Bars" />
+                <TextBlock HorizontalAlignment="Center" FontWeight="SemiBold" Text="竖条 (Bars)" />
               </StackPanel>
               <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="12">
                 <controls:Loading Width="44" Height="44" IndicatorStyle="Wave" />
-                <TextBlock HorizontalAlignment="Center" FontWeight="SemiBold" Text="Wave" />
+                <TextBlock HorizontalAlignment="Center" FontWeight="SemiBold" Text="波浪 (Wave)" />
               </StackPanel>
               <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="12">
                 <controls:Loading Width="44" Height="44" IndicatorStyle="Orbit" />
-                <TextBlock HorizontalAlignment="Center" FontWeight="SemiBold" Text="Orbit" />
+                <TextBlock HorizontalAlignment="Center" FontWeight="SemiBold" Text="轨道 (Orbit)" />
               </StackPanel>
               <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="12">
                 <controls:Loading Width="44" Height="44" IndicatorStyle="DoubleRing" />
-                <TextBlock HorizontalAlignment="Center" FontWeight="SemiBold" Text="Double ring" />
+                <TextBlock HorizontalAlignment="Center" FontWeight="SemiBold" Text="双环 (DoubleRing)" />
               </StackPanel>
             </WrapPanel>
           </StackPanel>
@@ -77,8 +77,8 @@
           <controls:AvioraCard>
             <StackPanel Spacing="18">
               <StackPanel Spacing="3">
-                <TextBlock FontSize="18" FontWeight="SemiBold" Text="Appearance" />
-                <TextBlock Opacity="0.65" Text="Brush, track, thickness, size, and timing" />
+                <TextBlock FontSize="18" FontWeight="SemiBold" Text="外观定制" />
+                <TextBlock Opacity="0.65" Text="支持自定义颜色、轨道、线宽、尺寸与动画周期" />
               </StackPanel>
               <StackPanel HorizontalAlignment="Center" Orientation="Horizontal" Spacing="28">
                 <controls:Loading Width="56"
@@ -100,8 +100,8 @@
           <controls:AvioraCard Grid.Column="1">
             <StackPanel Spacing="18">
               <StackPanel Spacing="3">
-                <TextBlock FontSize="18" FontWeight="SemiBold" Text="Custom content" />
-                <TextBlock Opacity="0.65" Text="Content replaces the built-in renderer" />
+                <TextBlock FontSize="18" FontWeight="SemiBold" Text="自定义内容" />
+                <TextBlock Opacity="0.65" Text="传入 Content 即可替换内置渲染器" />
               </StackPanel>
               <controls:Loading Width="180" Height="6" HorizontalAlignment="Center">
                 <ProgressBar IsIndeterminate="True" />
@@ -110,7 +110,7 @@
                 <controls:Loading Width="18" Height="18">
                   <Border Background="#0F766E" CornerRadius="3" />
                 </controls:Loading>
-                <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" Text="Synchronizing workspace" />
+                <TextBlock VerticalAlignment="Center" FontWeight="SemiBold" Text="正在同步工作区" />
               </StackPanel>
             </StackPanel>
           </controls:AvioraCard>

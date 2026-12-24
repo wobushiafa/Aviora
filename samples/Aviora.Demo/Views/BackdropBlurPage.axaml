@@ -11,9 +11,9 @@
              d:DesignHeight="620">
     <Grid RowDefinitions="Auto,*" RowSpacing="20">
         <StackPanel Spacing="4">
-            <TextBlock FontSize="24" FontWeight="SemiBold" Text="BackdropBlur" />
+            <TextBlock FontSize="24" FontWeight="SemiBold" Text="背景模糊 (BackdropBlur)" />
             <TextBlock Opacity="0.65" TextWrapping="Wrap"
-                       Text="Blur the background beneath a tinted, rounded surface." />
+                       Text="在半透明圆角表面下方实时模糊背景内容。" />
         </StackPanel>
 
         <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
@@ -21,9 +21,9 @@
                 <controls:AvioraCard HorizontalAlignment="Stretch">
                     <StackPanel Spacing="16">
                         <StackPanel Spacing="3">
-                            <TextBlock FontSize="18" FontWeight="SemiBold" Text="Backdrop preview" />
+                            <TextBlock FontSize="18" FontWeight="SemiBold" Text="模糊预览" />
                             <TextBlock Opacity="0.65" TextWrapping="Wrap"
-                                       Text="Compare the sharp background outside the panel with the blurred area inside." />
+                                       Text="对比面板外部清晰背景与内部背景模糊区域的效果。" />
                         </StackPanel>
                         <Border CornerRadius="16" ClipToBounds="True">
                             <Grid Height="300">
@@ -43,7 +43,7 @@
                                                HorizontalAlignment="Center" Text="AVIORA / GLASS" />
                                     <Border Height="6" Background="#99FFFFFF" Margin="24,0" />
                                     <TextBlock FontSize="20" Foreground="White"
-                                               HorizontalAlignment="Center" Text="Color · Shape · Texture" />
+                                               HorizontalAlignment="Center" Text="色彩 · 形态 · 质感" />
                                 </StackPanel>
                                 <!-- BackdropBlur is a ContentControl in 0.8.0: wrap foreground content directly. -->
                                 <controls:BackdropBlur Margin="36"
@@ -59,39 +59,39 @@
                                                        RenderScale="{Binding RenderScale}">
                                     <StackPanel VerticalAlignment="Center" Spacing="10">
                                         <TextBlock FontSize="24" FontWeight="SemiBold" Foreground="#0F172A"
-                                                   Text="A softer view" />
+                                                   Text="柔和通透的视效" />
                                         <TextBlock Foreground="#1E293B" TextWrapping="Wrap"
-                                                   Text="The colors and details behind this panel are blurred while its foreground content stays sharp." />
-                                        <Button HorizontalAlignment="Left" Content="Foreground button" />
+                                                   Text="面板背后的色彩与细节会被柔和模糊，而前景内容始终保持清晰锐利。" />
+                                        <Button HorizontalAlignment="Left" Content="前景按钮" />
                                     </StackPanel>
                                 </controls:BackdropBlur>
                             </Grid>
                         </Border>
                         <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
-                            <TextBlock VerticalAlignment="Center" Text="Corner radius" />
+                            <TextBlock VerticalAlignment="Center" Text="圆角半径" />
                             <Slider Grid.Column="1" Minimum="0" Maximum="80" Value="{Binding CornerRadius}"
-                                    AutomationProperties.Name="Corner radius" />
+                                    AutomationProperties.Name="圆角半径" />
                             <TextBlock Grid.Column="2" MinWidth="24" VerticalAlignment="Center"
                                        Text="{Binding CornerRadius, StringFormat={}{0:0}}" />
                         </Grid>
                         <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
-                            <TextBlock VerticalAlignment="Center" Text="Blur radius" />
+                            <TextBlock VerticalAlignment="Center" Text="模糊半径" />
                             <Slider Grid.Column="1" x:Name="BlurRadiusInput" Minimum="0" Maximum="32" Value="12"
-                                    AutomationProperties.Name="Blur radius" />
+                                    AutomationProperties.Name="模糊半径" />
                         </Grid>
                         <Grid ColumnDefinitions="Auto,Auto,*" ColumnSpacing="12">
-                            <TextBlock VerticalAlignment="Center" Text="Sampling scale" />
+                            <TextBlock VerticalAlignment="Center" Text="采样倍率" />
                             <ComboBox Grid.Column="1" ItemsSource="{Binding RenderScales}" SelectedItem="{Binding RenderScale}"
-                                      AutomationProperties.Name="Background sampling scale" />
+                                      AutomationProperties.Name="背景采样倍率" />
                             <TextBlock Grid.Column="2" VerticalAlignment="Center" Opacity="0.65" TextWrapping="Wrap"
-                                       Text="1 = full detail · 0.75 / 0.5 = lower sampling resolution. Corners and foreground stay sharp." />
+                                       Text="1 = 原始精度 · 0.75 / 0.5 = 降低采样分辨率以提升性能，圆角与前景依然锐利。" />
                         </Grid>
                     </StackPanel>
                 </controls:AvioraCard>
 
                 <controls:AvioraCard HorizontalAlignment="Stretch">
                     <StackPanel Spacing="16">
-                        <TextBlock FontSize="18" FontWeight="SemiBold" Text="Surface tints" />
+                        <TextBlock FontSize="18" FontWeight="SemiBold" Text="表面色调" />
                         <Border CornerRadius="12" ClipToBounds="True">
                             <Grid Height="180" Background="#2563EB">
                                 <Ellipse Width="220" Height="220" Fill="#FB923C" HorizontalAlignment="Center" />
@@ -100,12 +100,12 @@
                                     <controls:BackdropBlur Background="#B3FFFFFF" BorderBrush="#CCFFFFFF"
                                                            BorderThickness="1" CornerRadius="16" Padding="16">
                                         <TextBlock VerticalAlignment="Center" HorizontalAlignment="Center"
-                                                   Foreground="#0F172A" FontWeight="SemiBold" Text="Light tint" />
+                                                   Foreground="#0F172A" FontWeight="SemiBold" Text="浅色毛玻璃" />
                                     </controls:BackdropBlur>
                                     <controls:BackdropBlur Grid.Column="1" Background="#B30F172A" BorderBrush="#66FFFFFF"
                                                            BorderThickness="1" CornerRadius="16" Padding="16">
                                         <TextBlock VerticalAlignment="Center" HorizontalAlignment="Center"
-                                                   Foreground="White" FontWeight="SemiBold" Text="Dark tint" />
+                                                   Foreground="White" FontWeight="SemiBold" Text="深色毛玻璃" />
                                     </controls:BackdropBlur>
                                 </Grid>
                             </Grid>

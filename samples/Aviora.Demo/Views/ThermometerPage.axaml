@@ -37,20 +37,20 @@
 
     <Grid RowDefinitions="Auto,*" RowSpacing="20">
         <StackPanel Spacing="4">
-            <TextBlock FontSize="24" FontWeight="SemiBold" Text="Thermometer" />
-            <TextBlock Opacity="0.65" Text="Range, ticks, labels, brushes, mapping, and transitions" />
+            <TextBlock FontSize="24" FontWeight="SemiBold" Text="温度计 (Thermometer)" />
+            <TextBlock Opacity="0.65" Text="支持量程、刻度标签、液柱画刷映射、水平方向与过渡动画" />
         </StackPanel>
 
         <TabControl Grid.Row="1">
-            <TabItem Header="Live">
+            <TabItem Header="实时调参">
                 <ScrollViewer HorizontalScrollBarVisibility="Disabled">
                     <StackPanel Margin="4,18,4,24" Spacing="18">
                         <controls:AvioraCard HorizontalAlignment="Stretch">
                             <StackPanel Spacing="16">
                                 <Grid ColumnDefinitions="*,Auto">
                                     <StackPanel Spacing="3">
-                                        <TextBlock FontSize="18" FontWeight="SemiBold" Text="Live configuration" />
-                                        <TextBlock Opacity="0.65" Text="Value, range, ticks, labels, and mapping" />
+                                        <TextBlock FontSize="18" FontWeight="SemiBold" Text="实时配置" />
+                                        <TextBlock Opacity="0.65" Text="调整数值、量程、刻度、标签与渐变映射" />
                                     </StackPanel>
                                     <TextBlock Grid.Column="1"
                                                VerticalAlignment="Center"
@@ -88,7 +88,7 @@
                                               ColumnSpacing="12"
                                               RowSpacing="10">
                                             <StackPanel Spacing="5">
-                                                <TextBlock FontWeight="SemiBold" Text="Range" />
+                                                <TextBlock FontWeight="SemiBold" Text="量程预设" />
                                                 <ComboBox ItemsSource="{Binding RangeOptions}"
                                                           SelectedItem="{Binding SelectedRange}">
                                                     <ComboBox.ItemTemplate>
@@ -99,35 +99,35 @@
                                                 </ComboBox>
                                             </StackPanel>
                                             <StackPanel Grid.Column="1" Spacing="5">
-                                                <TextBlock FontWeight="SemiBold" Text="Brush mapping" />
+                                                <TextBlock FontWeight="SemiBold" Text="画刷映射模式" />
                                                 <ComboBox ItemsSource="{Binding MappingModes}"
                                                           SelectedItem="{Binding MappingMode}" />
                                             </StackPanel>
                                             <StackPanel Grid.Row="1" Spacing="5">
-                                                <TextBlock FontWeight="SemiBold" Text="Tick count" />
+                                                <TextBlock FontWeight="SemiBold" Text="刻度数量" />
                                                 <ComboBox ItemsSource="{Binding TickCountOptions}"
                                                           SelectedItem="{Binding TickCount}" />
                                             </StackPanel>
                                             <StackPanel Grid.Row="1" Grid.Column="1" Spacing="5">
-                                                <TextBlock FontWeight="SemiBold" Text="Label interval" />
+                                                <TextBlock FontWeight="SemiBold" Text="标签间隔" />
                                                 <ComboBox ItemsSource="{Binding TickLabelIntervalOptions}"
                                                           SelectedItem="{Binding TickLabelInterval}" />
                                             </StackPanel>
                                             <StackPanel Grid.Row="2" Spacing="5">
-                                                <TextBlock FontWeight="SemiBold" Text="Label size" />
+                                                <TextBlock FontWeight="SemiBold" Text="标签字号" />
                                                 <ComboBox ItemsSource="{Binding TickLabelFontSizeOptions}"
                                                           SelectedItem="{Binding TickLabelFontSize}" />
                                             </StackPanel>
                                             <StackPanel Grid.Row="2" Grid.Column="1" Spacing="5">
-                                                <TextBlock FontWeight="SemiBold" Text="Label spacing" />
+                                                <TextBlock FontWeight="SemiBold" Text="标签间距" />
                                                 <ComboBox ItemsSource="{Binding TickLabelSpacingOptions}"
                                                           SelectedItem="{Binding TickLabelSpacing}" />
                                             </StackPanel>
                                         </Grid>
 
                                         <StackPanel Orientation="Horizontal" Spacing="20">
-                                            <ToggleSwitch Content="Ticks" IsChecked="{Binding ShowTicks}" />
-                                            <ToggleSwitch Content="Labels" IsChecked="{Binding ShowTickLabels}" />
+                                            <ToggleSwitch Content="显示刻度" IsChecked="{Binding ShowTicks}" />
+                                            <ToggleSwitch Content="显示标签" IsChecked="{Binding ShowTickLabels}" />
                                         </StackPanel>
                                     </StackPanel>
                                 </Grid>
@@ -137,9 +137,9 @@
                         <controls:AvioraCard HorizontalAlignment="Stretch">
                             <StackPanel Spacing="14">
                                 <StackPanel Spacing="3">
-                                    <TextBlock FontSize="18" FontWeight="SemiBold" Text="Horizontal orientation &amp; range zones" />
+                                    <TextBlock FontSize="18" FontWeight="SemiBold" Text="水平布局与区间色带" />
                                     <TextBlock Opacity="0.65"
-                                               Text="Thermometer inherits RangeBase in 0.8.0 with Horizontal layout, dual TickPlacement, and GaugeZone bands."
+                                               Text="Thermometer 继承自 RangeBase，支持水平方向、双侧刻度与 GaugeZone 区间色带。"
                                                TextWrapping="Wrap" />
                                 </StackPanel>
 
@@ -168,15 +168,15 @@
                 </ScrollViewer>
             </TabItem>
 
-            <TabItem Header="Mapping">
+            <TabItem Header="渐变映射">
                 <ScrollViewer HorizontalScrollBarVisibility="Disabled">
                     <StackPanel Margin="4,18,4,24" Spacing="18">
                         <controls:AvioraCard HorizontalAlignment="Stretch">
                             <StackPanel Spacing="16">
                                 <Grid ColumnDefinitions="*,Auto">
                                     <StackPanel Spacing="3">
-                                        <TextBlock FontSize="18" FontWeight="SemiBold" Text="Gradient mapping" />
-                                        <TextBlock Opacity="0.65" Text="The same value and gradient in both mapping modes" />
+                                        <TextBlock FontSize="18" FontWeight="SemiBold" Text="液柱渐变映射对比" />
+                                        <TextBlock Opacity="0.65" Text="相同数值与渐变在 FilledArea 与 FullRange 模式下的视觉差异" />
                                     </StackPanel>
                                     <TextBlock Grid.Column="1"
                                                VerticalAlignment="Center"
@@ -194,7 +194,7 @@
                                                               TickCount="5"
                                                               LiquidBrush="{StaticResource TemperatureGradientBrush}"
                                                               LiquidBrushMappingMode="FilledArea" />
-                                        <TextBlock HorizontalAlignment="Center" FontWeight="SemiBold" Text="FilledArea" />
+                                        <TextBlock HorizontalAlignment="Center" FontWeight="SemiBold" Text="填充区域 (FilledArea)" />
                                     </StackPanel>
                                     <StackPanel Grid.Column="1" HorizontalAlignment="Center" Spacing="8">
                                         <controls:Thermometer Width="110"
@@ -204,7 +204,7 @@
                                                               TickCount="5"
                                                               LiquidBrush="{StaticResource TemperatureGradientBrush}"
                                                               LiquidBrushMappingMode="FullRange" />
-                                        <TextBlock HorizontalAlignment="Center" FontWeight="SemiBold" Text="FullRange" />
+                                        <TextBlock HorizontalAlignment="Center" FontWeight="SemiBold" Text="全量程 (FullRange)" />
                                     </StackPanel>
                                 </Grid>
                             </StackPanel>
@@ -213,19 +213,19 @@
                 </ScrollViewer>
             </TabItem>
 
-            <TabItem Header="Appearance">
+            <TabItem Header="外观样式">
                 <ScrollViewer HorizontalScrollBarVisibility="Disabled">
                     <StackPanel Margin="4,18,4,24" Spacing="18">
                         <controls:AvioraCard HorizontalAlignment="Stretch">
                             <StackPanel Spacing="16">
                                 <StackPanel Spacing="3">
-                                    <TextBlock FontSize="18" FontWeight="SemiBold" Text="Brushes" />
-                                    <TextBlock Opacity="0.65" Text="Theme defaults and arbitrary IBrush values" />
+                                    <TextBlock FontSize="18" FontWeight="SemiBold" Text="画刷样式" />
+                                    <TextBlock Opacity="0.65" Text="支持主题默认色与任意纯色/线性/径向 IBrush" />
                                 </StackPanel>
                                 <WrapPanel HorizontalAlignment="Center" ItemWidth="150" ItemHeight="250">
                                     <StackPanel HorizontalAlignment="Center" Spacing="8">
                                         <controls:Thermometer Width="76" Height="190" Value="68" />
-                                        <TextBlock HorizontalAlignment="Center" FontWeight="SemiBold" Text="Theme" />
+                                        <TextBlock HorizontalAlignment="Center" FontWeight="SemiBold" Text="主题默认" />
                                     </StackPanel>
                                     <StackPanel HorizontalAlignment="Center" Spacing="8">
                                         <controls:Thermometer Width="76"
@@ -235,7 +235,7 @@
                                                               TubeBrush="#DCFCE7"
                                                               TickBrush="#15803D"
                                                               GlareBrush="#CCFFFFFF" />
-                                        <TextBlock HorizontalAlignment="Center" FontWeight="SemiBold" Text="Solid" />
+                                        <TextBlock HorizontalAlignment="Center" FontWeight="SemiBold" Text="纯色" />
                                     </StackPanel>
                                     <StackPanel HorizontalAlignment="Center" Spacing="8">
                                         <controls:Thermometer Width="76"
@@ -243,14 +243,14 @@
                                                               Value="68"
                                                               LiquidBrush="{StaticResource TemperatureGradientBrush}"
                                                               LiquidBrushMappingMode="FullRange" />
-                                        <TextBlock HorizontalAlignment="Center" FontWeight="SemiBold" Text="Linear" />
+                                        <TextBlock HorizontalAlignment="Center" FontWeight="SemiBold" Text="线性渐变" />
                                     </StackPanel>
                                     <StackPanel HorizontalAlignment="Center" Spacing="8">
                                         <controls:Thermometer Width="76"
                                                               Height="190"
                                                               Value="68"
                                                               LiquidBrush="{StaticResource RadialLiquidBrush}" />
-                                        <TextBlock HorizontalAlignment="Center" FontWeight="SemiBold" Text="Radial" />
+                                        <TextBlock HorizontalAlignment="Center" FontWeight="SemiBold" Text="径向渐变" />
                                     </StackPanel>
                                 </WrapPanel>
                             </StackPanel>
@@ -259,8 +259,8 @@
                         <controls:AvioraCard HorizontalAlignment="Stretch">
                             <StackPanel Spacing="16">
                                 <StackPanel Spacing="3">
-                                    <TextBlock FontSize="18" FontWeight="SemiBold" Text="Tick labels" />
-                                    <TextBlock Opacity="0.65" Text="Format strings, formatter delegates, typography, and visibility" />
+                                    <TextBlock FontSize="18" FontWeight="SemiBold" Text="刻度标签" />
+                                    <TextBlock Opacity="0.65" Text="支持格式串、格式化委托、字体与显隐控制" />
                                 </StackPanel>
                                 <WrapPanel HorizontalAlignment="Center" ItemWidth="180" ItemHeight="270">
                                     <StackPanel HorizontalAlignment="Center" Spacing="8">
@@ -279,7 +279,7 @@
                                                               TickLabelFontWeight="Bold"
                                                               TickLabelSpacing="8"
                                                               TickBrush="#E879F9" />
-                                        <TextBlock HorizontalAlignment="Center" FontWeight="SemiBold" Text="Formatter" />
+                                        <TextBlock HorizontalAlignment="Center" FontWeight="SemiBold" Text="委托格式化" />
                                     </StackPanel>
                                     <StackPanel HorizontalAlignment="Center" Spacing="8">
                                         <controls:Thermometer Width="100"
@@ -290,7 +290,7 @@
                                                               TickCount="4"
                                                               ShowTickLabels="True"
                                                               TickLabelFormat="0.00" />
-                                        <TextBlock HorizontalAlignment="Center" FontWeight="SemiBold" Text="Format string" />
+                                        <TextBlock HorizontalAlignment="Center" FontWeight="SemiBold" Text="格式字符串" />
                                     </StackPanel>
                                     <StackPanel HorizontalAlignment="Center" Spacing="8">
                                         <controls:Thermometer Width="76"
@@ -299,7 +299,7 @@
                                                               ShowTicks="False"
                                                               ShowTickLabels="False"
                                                               LiquidBrush="#EA580C" />
-                                        <TextBlock HorizontalAlignment="Center" FontWeight="SemiBold" Text="No ticks" />
+                                        <TextBlock HorizontalAlignment="Center" FontWeight="SemiBold" Text="隐藏刻度" />
                                     </StackPanel>
                                 </WrapPanel>
                             </StackPanel>
@@ -308,31 +308,31 @@
                 </ScrollViewer>
             </TabItem>
 
-            <TabItem Header="Transitions">
+            <TabItem Header="过渡动画">
                 <ScrollViewer HorizontalScrollBarVisibility="Disabled">
                     <StackPanel Margin="4,18,4,24" Spacing="18">
                         <controls:AvioraCard HorizontalAlignment="Stretch">
                             <StackPanel Spacing="16">
                                 <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
                                     <StackPanel Spacing="3">
-                                        <TextBlock FontSize="18" FontWeight="SemiBold" Text="Transitions" />
-                                        <TextBlock Opacity="0.65" Text="Opt-in value durations and brush animation" />
+                                        <TextBlock FontSize="18" FontWeight="SemiBold" Text="过渡动画" />
+                                        <TextBlock Opacity="0.65" Text="按需挂载数值时长过渡与画刷渐变动画" />
                                     </StackPanel>
                                     <Button Grid.Column="1"
                                             VerticalAlignment="Center"
                                             Command="{Binding ToggleTransitionValueCommand}"
-                                            Content="Change value" />
+                                            Content="切换数值" />
                                     <Button Grid.Column="2"
                                             VerticalAlignment="Center"
                                             Command="{Binding ToggleAnimatedBrushCommand}"
-                                            Content="Change brush" />
+                                            Content="切换画刷" />
                                 </Grid>
                                 <WrapPanel HorizontalAlignment="Center" ItemWidth="150" ItemHeight="250">
                                     <StackPanel HorizontalAlignment="Center" Spacing="8">
                                         <controls:Thermometer Width="76"
                                                               Height="190"
                                                               Value="{Binding TransitionValue}" />
-                                        <TextBlock HorizontalAlignment="Center" FontWeight="SemiBold" Text="Default (off)" />
+                                        <TextBlock HorizontalAlignment="Center" FontWeight="SemiBold" Text="默认（无动画）" />
                                     </StackPanel>
                                     <StackPanel HorizontalAlignment="Center" Spacing="8">
                                         <controls:Thermometer Width="76" Height="190" Value="{Binding TransitionValue}">
@@ -342,7 +342,7 @@
                                                 </Transitions>
                                             </controls:Thermometer.Transitions>
                                         </controls:Thermometer>
-                                        <TextBlock HorizontalAlignment="Center" FontWeight="SemiBold" Text="Value 250ms" />
+                                        <TextBlock HorizontalAlignment="Center" FontWeight="SemiBold" Text="数值 250ms" />
                                     </StackPanel>
                                     <StackPanel HorizontalAlignment="Center" Spacing="8">
                                         <controls:Thermometer Width="76" Height="190" Value="{Binding TransitionValue}">
@@ -352,7 +352,7 @@
                                                 </Transitions>
                                             </controls:Thermometer.Transitions>
                                         </controls:Thermometer>
-                                        <TextBlock HorizontalAlignment="Center" FontWeight="SemiBold" Text="Value 1s" />
+                                        <TextBlock HorizontalAlignment="Center" FontWeight="SemiBold" Text="数值 1s" />
                                     </StackPanel>
                                     <StackPanel HorizontalAlignment="Center" Spacing="8">
                                         <controls:Thermometer Width="76"
@@ -365,7 +365,7 @@
                                                 </Transitions>
                                             </controls:Thermometer.Transitions>
                                         </controls:Thermometer>
-                                        <TextBlock HorizontalAlignment="Center" FontWeight="SemiBold" Text="Brush 400ms" />
+                                        <TextBlock HorizontalAlignment="Center" FontWeight="SemiBold" Text="画刷 400ms" />
                                     </StackPanel>
                                 </WrapPanel>
                             </StackPanel>

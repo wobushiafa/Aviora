@@ -13,36 +13,36 @@
         <DataTemplate x:Key="TrendToolTipTemplate" x:DataType="controls:IChartDataPoint">
             <StackPanel Spacing="3">
                 <TextBlock FontWeight="SemiBold" Text="{Binding Label}" />
-                <TextBlock Opacity="0.72" Text="{Binding Value, StringFormat='Value: {0:F1}'}" />
+                <TextBlock Opacity="0.72" Text="{Binding Value, StringFormat='数值：{0:F1}'}" />
             </StackPanel>
         </DataTemplate>
     </UserControl.Resources>
 
     <Grid RowDefinitions="Auto,Auto,*" RowSpacing="12">
         <StackPanel Spacing="4">
-            <TextBlock FontSize="24" FontWeight="SemiBold" Text="Charts" />
+            <TextBlock FontSize="24" FontWeight="SemiBold" Text="图表 (Charts)" />
             <TextBlock Opacity="0.65"
-                       Text="Data, axes, thresholds, interaction, animation, and tooltips"
+                       Text="涵盖柱状图、折线图、多轴组合图、阈值线、交互选中、动画与悬停提示"
                        TextWrapping="Wrap" />
         </StackPanel>
 
         <WrapPanel Grid.Row="1" Orientation="Horizontal">
-            <CheckBox Margin="0,0,16,0" Content="Grid" IsChecked="{Binding ShowGridLines}" />
-            <CheckBox Margin="0,0,16,0" Content="Threshold labels" IsChecked="{Binding ShowThresholdLabels}" />
-            <CheckBox Margin="0,0,16,0" Content="Tooltips" IsChecked="{Binding IsToolTipEnabled}" />
-            <CheckBox Content="Animation" IsChecked="{Binding IsAnimationEnabled}" />
+            <CheckBox Margin="0,0,16,0" Content="网格线" IsChecked="{Binding ShowGridLines}" />
+            <CheckBox Margin="0,0,16,0" Content="阈值标签" IsChecked="{Binding ShowThresholdLabels}" />
+            <CheckBox Margin="0,0,16,0" Content="悬停提示" IsChecked="{Binding IsToolTipEnabled}" />
+            <CheckBox Content="开启动画" IsChecked="{Binding IsAnimationEnabled}" />
         </WrapPanel>
 
         <TabControl Grid.Row="2">
-            <TabItem Header="Columns">
+            <TabItem Header="柱状图">
                 <ScrollViewer HorizontalScrollBarVisibility="Disabled">
                     <StackPanel Margin="4,18,4,24" Spacing="18">
                         <controls:AvioraCard HorizontalAlignment="Stretch">
                             <StackPanel Spacing="10">
                                 <Grid ColumnDefinitions="*,Auto">
                                     <StackPanel Spacing="3">
-                                        <TextBlock FontSize="18" FontWeight="SemiBold" Text="Rich data, thresholds, and selection" />
-                                        <TextBlock Opacity="0.65" Text="ItemsSource, per-item brushes, full-height tracks, commands, and two-way selection" />
+                                        <TextBlock FontSize="18" FontWeight="SemiBold" Text="富数据、阈值线与交互选中" />
+                                        <TextBlock Opacity="0.65" Text="支持 ItemsSource、单项自定义画刷、满高底轨、点击命令与双向选中" />
                                     </StackPanel>
                                     <TextBlock Grid.Column="1"
                                                VerticalAlignment="Center"
@@ -87,8 +87,8 @@
 
                         <controls:AvioraCard HorizontalAlignment="Stretch">
                             <StackPanel Spacing="10">
-                                <TextBlock FontSize="18" FontWeight="SemiBold" Text="Simple values and reversed severity" />
-                                <TextBlock Opacity="0.65" Text="Values with external labels; lower values cross progressively more severe thresholds" />
+                                <TextBlock FontSize="18" FontWeight="SemiBold" Text="简写数值与反向严重度阈值" />
+                                <TextBlock Opacity="0.65" Text="Values 搭配外部标签；数值越低触发越高等级告警阈值" />
                                 <controls:ColumnChart Height="280"
                                                       Values="{Binding WeeklyValues}"
                                                       XAxisLabelsSource="{Binding WeeklyLabels}"
@@ -111,16 +111,16 @@
                 </ScrollViewer>
             </TabItem>
 
-            <TabItem Header="Lines">
+            <TabItem Header="折线图">
                 <ScrollViewer HorizontalScrollBarVisibility="Disabled">
                     <StackPanel Margin="4,18,4,24" Spacing="18">
                         <controls:AvioraCard HorizontalAlignment="Stretch">
                             <StackPanel Spacing="10">
                                 <Grid ColumnDefinitions="*,Auto">
                                     <StackPanel Spacing="3">
-                                        <TextBlock FontSize="18" FontWeight="SemiBold" Text="Animated smooth trend" />
+                                        <TextBlock FontSize="18" FontWeight="SemiBold" Text="动态平滑趋势图" />
                                         <TextBlock Opacity="0.65"
-                                                   Text="Smooth interpolation, area fill, point styling, selected point, and custom Tooltip template"
+                                                   Text="平滑插值曲线、面积填充、节点样式、选中高亮与自定义提示模板"
                                                    TextWrapping="Wrap" />
                                     </StackPanel>
                                     <StackPanel Grid.Column="1"
@@ -128,9 +128,9 @@
                                                 Orientation="Horizontal"
                                                 Spacing="8">
                                         <Button Command="{Binding UpdateTrendCommand}"
-                                                Content="Update data" />
+                                                Content="刷新数据" />
                                         <Button Command="{Binding AddRandomTrendPointCommand}"
-                                                Content="Add random point" />
+                                                Content="追加随机点" />
                                     </StackPanel>
                                 </Grid>
                                 <controls:LineChart Height="310"
@@ -171,9 +171,9 @@
 
                         <controls:AvioraCard HorizontalAlignment="Stretch">
                             <StackPanel Spacing="10">
-                                <TextBlock FontSize="18" FontWeight="SemiBold" Text="Multi-series comparison" />
+                                <TextBlock FontSize="18" FontWeight="SemiBold" Text="多系列对比" />
                                 <TextBlock Opacity="0.65"
-                                           Text="Built-in interactive legend (click to toggle), dashed series, vertical crosshair, and shared tooltip"
+                                           Text="内置可交互图例（点击显隐系列）、虚线系列、垂直十字准星与共享类目提示"
                                            TextWrapping="Wrap" />
                                 <controls:LineChart Height="290"
                                                     Series="{Binding ComparisonSeries}"
@@ -206,13 +206,13 @@
                 </ScrollViewer>
             </TabItem>
 
-            <TabItem Header="Axes &amp; states">
+            <TabItem Header="坐标轴与状态">
                 <ScrollViewer HorizontalScrollBarVisibility="Disabled">
                     <StackPanel Margin="4,18,4,24" Spacing="18">
                         <controls:AvioraCard HorizontalAlignment="Stretch">
                             <StackPanel Spacing="10">
-                                <TextBlock FontSize="18" FontWeight="SemiBold" Text="Fixed range, negative values, and label density" />
-                                <TextBlock Opacity="0.65" Text="Manual range, zero baseline, custom Y-axis formatting, and interval category labels" />
+                                <TextBlock FontSize="18" FontWeight="SemiBold" Text="固定范围、正负值与标签间隔" />
+                                <TextBlock Opacity="0.65" Text="手动指定上下限、零基准线、自定义 Y 轴格式化与间隔显示类目标签" />
                                 <controls:ColumnChart Height="290"
                                                       Values="{Binding VarianceValues}"
                                                       XAxisLabelsSource="{Binding VarianceLabels}"
@@ -236,9 +236,9 @@
 
                         <controls:AvioraCard HorizontalAlignment="Stretch">
                             <StackPanel Spacing="12">
-                                <TextBlock FontSize="18" FontWeight="SemiBold" Text="Y-axis glyph alignment" />
+                                <TextBlock FontSize="18" FontWeight="SemiBold" Text="Y 轴字形垂直对齐校验" />
                                 <TextBlock Opacity="0.65"
-                                           Text="The visible center of every label should sit on its grid line at 10, 16, and 24 px font sizes"
+                                           Text="在 10、16、24 px 字号下，刻度文字视觉中心均精准对齐网格线"
                                            TextWrapping="Wrap" />
                                 <Grid ColumnDefinitions="*,*,*" ColumnSpacing="14">
                                     <StackPanel Spacing="6">
@@ -305,13 +305,13 @@
                         <Grid ColumnDefinitions="*,*" ColumnSpacing="18">
                             <controls:AvioraCard HorizontalAlignment="Stretch">
                                 <StackPanel Spacing="10">
-                                    <TextBlock FontSize="18" FontWeight="SemiBold" Text="Empty state" />
-                                    <TextBlock Opacity="0.65" Text="Custom message, text color, and size" />
+                                    <TextBlock FontSize="18" FontWeight="SemiBold" Text="空数据状态" />
+                                    <TextBlock Opacity="0.65" Text="支持自定义空态文案、颜色与字号" />
                                     <controls:ColumnChart Height="210"
                                                           Values="{Binding EmptyValues}"
                                                           AutoRange="True"
                                                           ShowEmptyText="True"
-                                                          EmptyText="Waiting for telemetry"
+                                                          EmptyText="暂无监控数据"
                                                           EmptyTextFontSize="14"
                                                           ShowGridLines="False" />
                                 </StackPanel>
@@ -319,8 +319,8 @@
 
                             <controls:AvioraCard Grid.Column="1" HorizontalAlignment="Stretch">
                                 <StackPanel Spacing="10">
-                                    <TextBlock FontSize="18" FontWeight="SemiBold" Text="Minimal plot" />
-                                    <TextBlock Opacity="0.65" Text="Axes, labels, grid, points, and Tooltip can all be disabled" />
+                                    <TextBlock FontSize="18" FontWeight="SemiBold" Text="极简迷你图" />
+                                    <TextBlock Opacity="0.65" Text="坐标轴、标签、网格、节点与提示均可按需关闭" />
                                     <controls:LineChart Height="210"
                                                         Values="{Binding WeeklyValues}"
                                                         Minimum="0"
@@ -340,15 +340,15 @@
                 </ScrollViewer>
             </TabItem>
 
-            <TabItem Header="Customization &amp; Perf">
+            <TabItem Header="高级定制与性能">
                 <ScrollViewer HorizontalScrollBarVisibility="Disabled">
                     <StackPanel Margin="4,18,4,24" Spacing="18">
                         <controls:AvioraCard HorizontalAlignment="Stretch">
                             <StackPanel Spacing="12">
                                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
                                     <StackPanel Spacing="3">
-                                        <TextBlock FontSize="18" FontWeight="SemiBold" Text="Multi-series columns (Grouped / Stacked / 100%)" />
-                                        <TextBlock Opacity="0.65" Text="Click legend items to toggle series visibility; switch layout modes dynamically." TextWrapping="Wrap" />
+                                        <TextBlock FontSize="18" FontWeight="SemiBold" Text="多系列柱状图（分组 / 堆叠 / 百分比堆叠）" />
+                                        <TextBlock Opacity="0.65" Text="点击图例可动态显隐系列，并支持实时切换柱状图布局模式。" TextWrapping="Wrap" />
                                     </StackPanel>
                                     <ComboBox Grid.Column="1"
                                               VerticalAlignment="Center"
@@ -381,8 +381,8 @@
                             <StackPanel Spacing="12">
                                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
                                     <StackPanel Spacing="3">
-                                        <TextBlock FontSize="18" FontWeight="SemiBold" Text="Interpolation &amp; overshoot control" />
-                                        <TextBlock Opacity="0.65" Text="Compare MonotoneSmooth (zero overshoot) against Catmull-Rom Smooth and Step modes." TextWrapping="Wrap" />
+                                        <TextBlock FontSize="18" FontWeight="SemiBold" Text="插值算法与过冲控制" />
+                                        <TextBlock Opacity="0.65" Text="对比 MonotoneSmooth（无过冲）、Catmull-Rom 平滑曲线与阶梯模式。" TextWrapping="Wrap" />
                                     </StackPanel>
                                     <ComboBox Grid.Column="1"
                                               VerticalAlignment="Center"
@@ -391,7 +391,7 @@
                                 </Grid>
 
                                 <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="12">
-                                    <TextBlock VerticalAlignment="Center" Text="Smooth tension" />
+                                    <TextBlock VerticalAlignment="Center" Text="曲线张力" />
                                     <Slider Grid.Column="1" Minimum="0" Maximum="1.8" Value="{Binding LineTension}" />
                                     <TextBlock Grid.Column="2" MinWidth="36" VerticalAlignment="Center"
                                                Text="{Binding LineTension, StringFormat={}{0:0.00}}" />
@@ -424,8 +424,8 @@
                             <StackPanel Spacing="12">
                                 <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="8">
                                     <StackPanel Spacing="3">
-                                        <TextBlock FontSize="18" FontWeight="SemiBold" Text="5,000-point telemetry (Downsampling + Zoom &amp; Pan)" />
-                                        <TextBlock Opacity="0.65" Text="Mouse wheel to zoom at cursor, drag to pan, double-click plot or click Reset zoom." TextWrapping="Wrap" />
+                                        <TextBlock FontSize="18" FontWeight="SemiBold" Text="5,000 点大数据渲染（抽样降维 + 缩放平移）" />
+                                        <TextBlock Opacity="0.65" Text="支持光标处滚轮缩放、拖拽平移，双击绘图区或点击按钮重置视图。" TextWrapping="Wrap" />
                                     </StackPanel>
                                     <ComboBox Grid.Column="1"
                                               VerticalAlignment="Center"
@@ -434,11 +434,11 @@
                                     <Button Grid.Column="2"
                                             VerticalAlignment="Center"
                                             Command="{Binding RegenerateLargeDatasetCommand}"
-                                            Content="New 5,000 pts" />
+                                            Content="重新生成 5,000 点" />
                                     <Button Grid.Column="3"
                                             VerticalAlignment="Center"
                                             Command="{Binding ResetLargeChartZoomCommand}"
-                                            Content="Reset zoom" />
+                                            Content="重置缩放" />
                                 </Grid>
 
                                 <controls:LineChart Height="260"
@@ -466,15 +466,15 @@
                 </ScrollViewer>
             </TabItem>
 
-            <TabItem Header="Combo &amp; Multi-Axis">
+            <TabItem Header="组合与多轴">
                 <ScrollViewer HorizontalScrollBarVisibility="Disabled">
                     <StackPanel Margin="4,18,4,24" Spacing="18">
                         <controls:AvioraCard HorizontalAlignment="Stretch">
                             <StackPanel Spacing="12">
                                 <StackPanel Spacing="3">
-                                    <TextBlock FontSize="18" FontWeight="SemiBold" Text="Combo chart with dual Y-axes" />
+                                    <TextBlock FontSize="18" FontWeight="SemiBold" Text="双 Y 轴组合图表" />
                                     <TextBlock Opacity="0.65"
-                                               Text="CartesianChart mixing ColumnChartSeries (left currency axis, auto-measured width) and LineChartSeries (right percentage axis), shared tooltips, and Shift+drag box zoom."
+                                               Text="CartesianChart 混合柱状系列（左侧金额轴，自动测宽）与折线系列（右侧毛利率轴），支持共享提示与 Shift+拖拽框选缩放。"
                                                TextWrapping="Wrap" />
                                 </StackPanel>
 
@@ -489,13 +489,13 @@
                                                          IsZoomEnabled="True"
                                                          IsPanEnabled="True">
                                     <controls:CartesianChart.YAxes>
-                                        <controls:ChartAxis Title="Revenue ($)"
+                                        <controls:ChartAxis Title="营收 (¥)"
                                                             Position="Left"
                                                             AutoRange="True"
                                                             IncludeZero="True"
                                                             LabelFormatter="{Binding CurrencyAxisFormatter}" />
                                         <controls:ChartAxis Key="Margin"
-                                                            Title="Margin (%)"
+                                                            Title="毛利率 (%)"
                                                             Position="Right"
                                                             Minimum="0"
                                                             Maximum="45"
@@ -504,10 +504,10 @@
                                                             LabelFormatter="{Binding PercentAxisFormatter}" />
                                     </controls:CartesianChart.YAxes>
                                     <controls:CartesianChart.Series>
-                                        <controls:ColumnChartSeries Title="Revenue"
+                                        <controls:ColumnChartSeries Title="营收"
                                                                     Values="{Binding ComboRevenueValues}"
                                                                     Brush="#0F766E" />
-                                        <controls:LineChartSeries Title="Gross Margin %"
+                                        <controls:LineChartSeries Title="毛利率 %"
                                                                   YAxisKey="Margin"
                                                                   Values="{Binding ComboMarginValues}"
                                                                   LineBrush="#D97706"

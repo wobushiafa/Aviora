@@ -14,30 +14,30 @@
         Height="720"
         MinWidth="720"
         MinHeight="520"
-        Title="Aviora Controls">
+        Title="Aviora 控件示例">
 
     <Window.DataTemplates>
         <DataTemplate DataType="vm:DrawerDemoViewModel" x:DataType="vm:DrawerDemoViewModel">
             <Border Background="{DynamicResource AvioraSurfaceBrush}">
                 <Grid RowDefinitions="Auto,*,Auto" RowSpacing="24">
                     <StackPanel Spacing="6">
-                        <TextBlock FontSize="20" FontWeight="SemiBold" Text="Profile settings" />
-                        <TextBlock Opacity="0.65" Text="Presented by IDrawerService" />
+                        <TextBlock FontSize="20" FontWeight="SemiBold" Text="个人资料设置" />
+                        <TextBlock Opacity="0.65" Text="通过 IDrawerService 弹出展示" />
                     </StackPanel>
                     <StackPanel Grid.Row="1" Spacing="16">
                         <StackPanel Spacing="6">
-                            <TextBlock Text="Display name" />
+                            <TextBlock Text="显示名称" />
                             <TextBox Text="{Binding DisplayName}" />
                         </StackPanel>
-                        <CheckBox Content="Enable notifications" IsChecked="{Binding NotificationsEnabled}" />
+                        <CheckBox Content="启用消息通知" IsChecked="{Binding NotificationsEnabled}" />
                     </StackPanel>
                     <StackPanel Grid.Row="2"
                                 HorizontalAlignment="Right"
                                 IsVisible="{Binding ShowFooterActions}"
                                 Orientation="Horizontal"
                                 Spacing="8">
-                        <Button Command="{Binding CancelCommand}" Content="Cancel" />
-                        <Button Command="{Binding SaveCommand}" Content="Save" />
+                        <Button Command="{Binding CancelCommand}" Content="取消" />
+                        <Button Command="{Binding SaveCommand}" Content="保存" />
                     </StackPanel>
                 </Grid>
             </Border>
@@ -47,16 +47,16 @@
             <Border Background="{DynamicResource AvioraSurfaceBrush}" Padding="24">
                 <Grid RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="20">
                     <StackPanel Spacing="5">
-                        <TextBlock FontSize="20" FontWeight="SemiBold" Text="Edit profile" />
-                        <TextBlock Opacity="0.65" Text="Update the account details below." />
+                        <TextBlock FontSize="20" FontWeight="SemiBold" Text="编辑个人资料" />
+                        <TextBlock Opacity="0.65" Text="在下方更新您的账户信息。" />
                     </StackPanel>
                     <StackPanel Grid.Row="1" Spacing="14">
                         <StackPanel Spacing="6">
-                            <TextBlock Text="Display name" />
+                            <TextBlock Text="显示名称" />
                             <TextBox Text="{Binding DisplayName}" />
                         </StackPanel>
                         <StackPanel Spacing="6">
-                            <TextBlock Text="Email" />
+                            <TextBlock Text="电子邮箱" />
                             <TextBox Text="{Binding Email}" />
                         </StackPanel>
                     </StackPanel>
@@ -65,15 +65,15 @@
                             Background="{DynamicResource SystemControlBackgroundChromeMediumLowBrush}"
                             CornerRadius="4">
                         <StackPanel Spacing="8">
-                            <TextBlock FontWeight="SemiBold" Text="Nested dialog" />
+                            <TextBlock FontWeight="SemiBold" Text="嵌套子对话框" />
                             <TextBlock FontSize="12"
                                        Opacity="0.7"
-                                       Text="Open a child dialog above this profile dialog, then return here." />
+                                       Text="在当前资料弹窗之上继续打开子弹窗，关闭后自动恢复父弹窗。" />
                             <StackPanel Orientation="Horizontal" Spacing="8">
                                 <Button Command="{Binding OpenNavigatedChildDialogCommand}"
-                                        Content="Single-layer child" />
+                                        Content="单层切换子弹窗" />
                                 <Button Command="{Binding OpenStackedChildDialogCommand}"
-                                        Content="Stacked child" />
+                                        Content="多层堆叠子弹窗" />
                             </StackPanel>
                             <TextBlock FontSize="12"
                                        Opacity="0.7"
@@ -84,8 +84,8 @@
                                 HorizontalAlignment="Right"
                                 Orientation="Horizontal"
                                 Spacing="8">
-                        <Button Command="{Binding CancelCommand}" Content="Cancel" />
-                        <Button Command="{Binding SaveCommand}" Content="Save" />
+                        <Button Command="{Binding CancelCommand}" Content="取消" />
+                        <Button Command="{Binding SaveCommand}" Content="保存" />
                     </StackPanel>
                 </Grid>
             </Border>
@@ -94,16 +94,16 @@
         <DataTemplate DataType="vm:ConfirmationDialogViewModel" x:DataType="vm:ConfirmationDialogViewModel">
             <Border Background="{DynamicResource AvioraSurfaceBrush}" Padding="24">
                 <Grid RowDefinitions="Auto,Auto,Auto" RowSpacing="18" Width="360">
-                    <TextBlock FontSize="20" FontWeight="SemiBold" Text="Confirm action" />
+                    <TextBlock FontSize="20" FontWeight="SemiBold" Text="操作确认" />
                     <TextBlock Grid.Row="1"
-                               Text="Continue with this operation?"
+                               Text="确定要继续执行此操作吗？"
                                TextWrapping="Wrap" />
                     <StackPanel Grid.Row="2"
                                 HorizontalAlignment="Right"
                                 Orientation="Horizontal"
                                 Spacing="8">
-                        <Button Command="{Binding CancelCommand}" Content="Cancel" />
-                        <Button Command="{Binding ConfirmCommand}" Content="Confirm" />
+                        <Button Command="{Binding CancelCommand}" Content="取消" />
+                        <Button Command="{Binding ConfirmCommand}" Content="确认" />
                     </StackPanel>
                 </Grid>
             </Border>
@@ -121,7 +121,7 @@
                     <Grid RowDefinitions="Auto,Auto,*,Auto">
                         <StackPanel Spacing="3">
                             <TextBlock FontSize="22" FontWeight="SemiBold" Text="Aviora" />
-                            <TextBlock FontSize="12" Opacity="0.62" Text="Control Gallery 0.8" />
+                            <TextBlock FontSize="12" Opacity="0.62" Text="控件示例库 0.8" />
                         </StackPanel>
 
                         <TextBlock Grid.Row="1"
@@ -129,7 +129,7 @@
                                    FontSize="11"
                                    FontWeight="SemiBold"
                                    Opacity="0.55"
-                                   Text="CONTROLS" />
+                                   Text="控件列表" />
 
                         <ListBox Grid.Row="2"
                                  ItemsSource="{Binding Pages}"
@@ -199,7 +199,7 @@
                                     </StackPanel>
                                     <Button Grid.Column="2"
                                             Command="{Binding HeroPage.CloseFullscreenCommand}"
-                                            Content="Close fullscreen"
+                                            Content="退出全屏"
                                             Padding="16,10"
                                             Background="#26FFFFFF"
                                             Foreground="White"
@@ -240,7 +240,7 @@
                                                VerticalAlignment="Center"
                                                FontSize="13"
                                                Foreground="#B3FFFFFF"
-                                               Text="Tip: Press Escape or click outside the card to dismiss with a reverse Hero flight." />
+                                               Text="提示：按 Esc 或点击卡片外部空白区域，即可通过反向 Hero 动画退回。" />
                                 </Grid>
                             </Grid>
                         </Border>

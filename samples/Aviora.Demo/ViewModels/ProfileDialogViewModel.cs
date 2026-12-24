@@ -11,13 +11,13 @@ public partial class ProfileDialogViewModel(
     IDialogService dialogService) : ViewModelBase
 {
     [ObservableProperty]
-    private string _displayName = "Aviora user";
+    private string _displayName = "Aviora 用户";
 
     [ObservableProperty]
     private string _email = "user@example.com";
 
     [ObservableProperty]
-    private string _nestedDialogStatus = "No child dialog result yet";
+    private string _nestedDialogStatus = "暂无子对话框返回结果";
 
     [RelayCommand]
     private Task OpenNavigatedChildDialogAsync() =>
@@ -37,8 +37,8 @@ public partial class ProfileDialogViewModel(
         });
 
         NestedDialogStatus = result.GetValue<bool>()
-            ? $"{presentationMode} child confirmed; parent dialog restored"
-            : $"Child dialog closed: {result.Reason}";
+            ? $"{presentationMode} 模式子对话框已确认，父对话框已恢复"
+            : $"子对话框已关闭：{result.Reason}";
     }
 
     [RelayCommand]

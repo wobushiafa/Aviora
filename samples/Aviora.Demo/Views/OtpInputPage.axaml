@@ -1,0 +1,176 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:aviora="https://github.com/wobushiafa/Aviora"
+             xmlns:vm="using:Aviora.Demo.ViewModels"
+             x:Class="Aviora.Demo.Views.OtpInputPage"
+             x:DataType="vm:OtpInputPageViewModel"
+             mc:Ignorable="d"
+             d:DesignWidth="820"
+             d:DesignHeight="700">
+  <Grid RowDefinitions="Auto,*" RowSpacing="20">
+    <StackPanel Spacing="4">
+      <TextBlock FontSize="24" FontWeight="SemiBold" Text="验证码输入框 (OtpInput)" />
+      <TextBlock Opacity="0.65"
+                 TextWrapping="Wrap"
+                 Text="分段式验证码 / PIN 码输入组件，支持校验状态、密码遮罩、分组分隔符、多尺寸、智能粘贴以及输入完成命令。" />
+    </StackPanel>
+
+    <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel Margin="0,0,4,24" Spacing="18">
+        <!-- Interactive verification flow -->
+        <aviora:AvioraCard>
+          <StackPanel Spacing="14">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+              <StackPanel Spacing="3">
+                <TextBlock FontSize="18" FontWeight="SemiBold" Text="实时校验流程" />
+                <TextBlock Opacity="0.65" Text="{Binding VerifyFeedback}" TextWrapping="Wrap" />
+              </StackPanel>
+              <Button Grid.Column="1"
+                      VerticalAlignment="Center"
+                      Command="{Binding ResetVerifyCommand}"
+                      Content="清空" />
+            </Grid>
+
+            <aviora:OtpInput Value="{Binding VerifyCode}"
+                             Status="{Binding VerifyStatus}"
+                             Separator="—"
+                             SeparatorInterval="3"
+                             CompletedCommand="{Binding VerifyOtpCommand}" />
+          </StackPanel>
+        </aviora:AvioraCard>
+
+        <!-- Password mode & Alphanumeric -->
+        <aviora:AvioraCard>
+          <StackPanel Spacing="16">
+            <StackPanel Spacing="3">
+              <TextBlock FontSize="18" FontWeight="SemiBold" Text="密码遮罩与自定义字符模式" />
+              <TextBlock Opacity="0.65"
+                         Text="支持 PIN 码掩码（IsPassword）、自定义掩码符号、大写字母数字邀请码及分组分隔符。" />
+            </StackPanel>
+
+            <Grid ColumnDefinitions="*,*" ColumnSpacing="24">
+              <StackPanel Spacing="8">
+                <TextBlock FontWeight="Medium" Text="密码模式 PIN（掩码 ●，禁止复制明文）" />
+                <aviora:OtpInput Value="{Binding PasswordCode}"
+                                 IsPassword="True"
+                                 Length="6"
+                                 SlotSpacing="8" />
+                <TextBlock FontSize="12" Opacity="0.65" Text="{Binding PasswordCode, StringFormat=当前绑定值：{0}}" />
+              </StackPanel>
+
+              <StackPanel Grid.Column="1" Spacing="8">
+                <TextBlock FontWeight="Medium" Text="字母数字邀请码（自动大写，2-2-2 分组）" />
+                <aviora:OtpInput Value="{Binding AlphaCode}"
+                                 Length="6"
+                                 InputMode="AlphaNumeric"
+                                 CharacterCasing="Upper"
+                                 Separator="-"
+                                 SeparatorInterval="2" />
+                <TextBlock FontSize="12" Opacity="0.65" Text="{Binding AlphaCode, StringFormat=当前绑定值：{0}}" />
+              </StackPanel>
+            </Grid>
+          </StackPanel>
+        </aviora:AvioraCard>
+
+        <!-- Statuses & Sizes -->
+        <aviora:AvioraCard>
+          <StackPanel Spacing="16">
+            <TextBlock FontSize="18" FontWeight="SemiBold" Text="校验状态与尺寸" />
+
+            <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="24" RowSpacing="14">
+              <StackPanel Spacing="6">
+                <TextBlock FontSize="12" Opacity="0.7" Text="成功 (Success)" />
+                <aviora:OtpInput Length="4" Value="2026" Status="Success" />
+              </StackPanel>
+              <StackPanel Grid.Column="1" Spacing="6">
+                <TextBlock FontSize="12" Opacity="0.7" Text="警告 (Warning)" />
+                <aviora:OtpInput Length="4" Value="981" Status="Warning" PlaceholderChar="·" />
+              </StackPanel>
+              <StackPanel Grid.Row="1" Spacing="6">
+                <TextBlock FontSize="12" Opacity="0.7" Text="错误 (Error)" />
+                <aviora:OtpInput Length="4" Value="0000" Status="Error" />
+              </StackPanel>
+              <StackPanel Grid.Row="1" Grid.Column="1" Spacing="6">
+                <TextBlock FontSize="12" Opacity="0.7" Text="禁用 / 只读" />
+                <StackPanel Orientation="Horizontal" Spacing="16">
+                  <aviora:OtpInput Length="4" Value="1234" Size="Small" IsEnabled="False" />
+                  <aviora:OtpInput Length="4" Value="5678" Size="Small" IsReadOnly="True" />
+                </StackPanel>
+              </StackPanel>
+            </Grid>
+
+            <StackPanel Spacing="10">
+              <TextBlock FontSize="12" Opacity="0.7" Text="尺寸规格（Small / Medium / Large）" />
+              <WrapPanel Orientation="Horizontal">
+                <aviora:OtpInput Margin="0,0,20,8" Length="4" Value="12" Size="Small" />
+                <aviora:OtpInput Margin="0,0,20,8" Length="4" Value="123" Size="Medium" />
+                <aviora:OtpInput Margin="0,0,0,8" Length="4" Value="1234" Size="Large" />
+              </WrapPanel>
+            </StackPanel>
+          </StackPanel>
+        </aviora:AvioraCard>
+
+        <!-- Playground -->
+        <aviora:AvioraCard>
+          <StackPanel Spacing="16">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+              <StackPanel Spacing="3">
+                <TextBlock FontSize="18" FontWeight="SemiBold" Text="交互演练场" />
+                <TextBlock Opacity="0.65" Text="动态调节位数、尺寸、校验状态、掩码与间距，支持直接 Ctrl+V 智能粘贴。" />
+              </StackPanel>
+              <Button Grid.Column="1"
+                      VerticalAlignment="Center"
+                      Command="{Binding ClearPlaygroundCommand}"
+                      Content="清空" />
+            </Grid>
+
+            <WrapPanel Orientation="Horizontal">
+              <StackPanel Margin="0,0,16,8" Spacing="4">
+                <TextBlock FontSize="12" Opacity="0.7" Text="长度" />
+                <NumericUpDown Width="105" Minimum="3" Maximum="8" FormatString="0" Value="{Binding PlaygroundLength}" />
+              </StackPanel>
+              <StackPanel Margin="0,0,16,8" Spacing="4">
+                <TextBlock FontSize="12" Opacity="0.7" Text="尺寸" />
+                <ComboBox MinWidth="110" ItemsSource="{Binding Sizes}" SelectedItem="{Binding PlaygroundSize}" />
+              </StackPanel>
+              <StackPanel Margin="0,0,16,8" Spacing="4">
+                <TextBlock FontSize="12" Opacity="0.7" Text="状态" />
+                <ComboBox MinWidth="110" ItemsSource="{Binding Statuses}" SelectedItem="{Binding PlaygroundStatus}" />
+              </StackPanel>
+              <StackPanel Margin="0,0,16,8" Spacing="4">
+                <TextBlock FontSize="12" Opacity="0.7" Text="输入模式" />
+                <ComboBox MinWidth="130" ItemsSource="{Binding InputModes}" SelectedItem="{Binding PlaygroundInputMode}" />
+              </StackPanel>
+            </WrapPanel>
+
+            <WrapPanel Orientation="Horizontal">
+              <CheckBox Margin="0,0,18,0" Content="密码遮罩" IsChecked="{Binding PlaygroundIsPassword}" />
+              <CheckBox Margin="0,0,18,0" Content="只读模式" IsChecked="{Binding PlaygroundIsReadOnly}" />
+            </WrapPanel>
+
+            <aviora:OtpInput Value="{Binding PlaygroundValue}"
+                             Length="{Binding PlaygroundLength}"
+                             Size="{Binding PlaygroundSize}"
+                             Status="{Binding PlaygroundStatus}"
+                             InputMode="{Binding PlaygroundInputMode}"
+                             IsPassword="{Binding PlaygroundIsPassword}"
+                             IsReadOnly="{Binding PlaygroundIsReadOnly}"
+                             SlotSpacing="{Binding PlaygroundSpacing}"
+                             PlaceholderChar="{Binding PlaygroundPlaceholder}"
+                             Separator="{Binding PlaygroundSeparator}"
+                             SeparatorInterval="{Binding PlaygroundSeparatorInterval}"
+                             CompletedCommand="{Binding PlaygroundCompletedCommand}" />
+
+            <Border Padding="12,9"
+                    Background="{DynamicResource SystemControlBackgroundChromeMediumLowBrush}"
+                    CornerRadius="4">
+              <TextBlock FontSize="12" Opacity="0.75" Text="{Binding PlaygroundEventLog}" />
+            </Border>
+          </StackPanel>
+        </aviora:AvioraCard>
+      </StackPanel>
+    </ScrollViewer>
+  </Grid>
+</UserControl>

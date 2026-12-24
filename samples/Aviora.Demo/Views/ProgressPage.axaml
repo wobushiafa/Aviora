@@ -11,8 +11,8 @@
              d:DesignHeight="620">
   <Grid RowDefinitions="Auto,*" RowSpacing="20">
     <StackPanel Spacing="4">
-      <TextBlock FontSize="24" FontWeight="SemiBold" Text="Progress" />
-      <TextBlock Opacity="0.65" Text="Determinate and indeterminate progress indicators" />
+      <TextBlock FontSize="24" FontWeight="SemiBold" Text="进度指示 (ProgressRing)" />
+      <TextBlock Opacity="0.65" Text="支持确定值与不确定态的环形进度指示器" />
     </StackPanel>
 
     <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
@@ -20,8 +20,8 @@
         <controls:AvioraCard>
           <StackPanel Spacing="20">
             <StackPanel Spacing="3">
-              <TextBlock FontSize="18" FontWeight="SemiBold" Text="Progress ring" />
-              <TextBlock Opacity="0.65" Text="Values use the inherited RangeBase API" />
+              <TextBlock FontSize="18" FontWeight="SemiBold" Text="环形进度 (ProgressRing)" />
+              <TextBlock Opacity="0.65" Text="直接复用继承自 RangeBase 的数值 API" />
             </StackPanel>
             <WrapPanel HorizontalAlignment="Center" ItemWidth="150" ItemHeight="110">
               <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="12">
@@ -38,7 +38,7 @@
               </StackPanel>
               <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="12">
                 <controls:ProgressRing Width="52" Height="52" IsIndeterminate="True" />
-                <TextBlock HorizontalAlignment="Center" FontWeight="SemiBold" Text="Indeterminate" />
+                <TextBlock HorizontalAlignment="Center" FontWeight="SemiBold" Text="不确定态" />
               </StackPanel>
             </WrapPanel>
           </StackPanel>
@@ -47,8 +47,8 @@
         <controls:AvioraCard>
           <StackPanel Spacing="20">
             <StackPanel Spacing="3">
-              <TextBlock FontSize="18" FontWeight="SemiBold" Text="Appearance" />
-              <TextBlock Opacity="0.65" Text="Track, indicator, thickness, size, and animation timing" />
+              <TextBlock FontSize="18" FontWeight="SemiBold" Text="外观定制" />
+              <TextBlock Opacity="0.65" Text="支持自定义轨道、进度画笔、线宽、尺寸与动画周期" />
             </StackPanel>
             <StackPanel HorizontalAlignment="Center" Orientation="Horizontal" Spacing="36">
               <controls:ProgressRing Width="72"

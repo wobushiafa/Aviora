@@ -11,23 +11,23 @@
              d:DesignHeight="640">
   <Grid RowDefinitions="Auto,*" RowSpacing="20">
     <StackPanel Spacing="4">
-      <TextBlock FontSize="24" FontWeight="SemiBold" Text="Dialog" />
-      <TextBlock Opacity="0.65" Text="Queued and multi-level modal presentation through IDialogService" />
+      <TextBlock FontSize="24" FontWeight="SemiBold" Text="对话框 (Dialog)" />
+      <TextBlock Opacity="0.65" Text="通过 IDialogService 实现队列调度与多级嵌套模态对话框" />
     </StackPanel>
 
     <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
       <StackPanel Margin="0,0,4,24" Spacing="18">
         <controls:AvioraCard>
           <Grid RowDefinitions="Auto,Auto,Auto" RowSpacing="14">
-            <TextBlock FontSize="18" FontWeight="SemiBold" Text="Open dialog" />
+            <TextBlock FontSize="18" FontWeight="SemiBold" Text="打开对话框" />
             <Grid Grid.Row="1" ColumnDefinitions="*,*" ColumnSpacing="10">
               <Button HorizontalContentAlignment="Center"
                       Command="{Binding OpenProfileDialogCommand}"
-                      Content="Edit profile" />
+                      Content="编辑个人资料" />
               <Button Grid.Column="1"
                       HorizontalContentAlignment="Center"
                       Command="{Binding OpenConfirmationCommand}"
-                      Content="Confirm action" />
+                      Content="操作确认框" />
             </Grid>
             <Border Grid.Row="2"
                     Padding="12,9"
@@ -41,10 +41,10 @@
         <controls:AvioraCard>
           <Grid ColumnDefinitions="*,*" ColumnSpacing="24">
             <StackPanel Spacing="14">
-              <TextBlock FontSize="18" FontWeight="SemiBold" Text="Surface" />
+              <TextBlock FontSize="18" FontWeight="SemiBold" Text="面板尺寸" />
               <StackPanel Spacing="6">
                 <Grid ColumnDefinitions="*,Auto">
-                  <TextBlock VerticalAlignment="Center" Text="Width" />
+                  <TextBlock VerticalAlignment="Center" Text="宽度" />
                   <TextBlock Grid.Column="1"
                              Opacity="0.65"
                              Text="{Binding DialogWidth, StringFormat={}{0:0} px}" />
@@ -57,14 +57,14 @@
             </StackPanel>
 
             <StackPanel Grid.Column="1" Spacing="10">
-              <TextBlock FontSize="18" FontWeight="SemiBold" Text="Behavior" />
-              <ToggleSwitch Content="Light dismiss"
+              <TextBlock FontSize="18" FontWeight="SemiBold" Text="交互行为" />
+              <ToggleSwitch Content="点击遮罩关闭"
                             IsChecked="{Binding IsLightDismissEnabled}" />
-              <ToggleSwitch Content="Escape key"
+              <ToggleSwitch Content="按 Esc 键关闭"
                             IsChecked="{Binding IsEscapeKeyEnabled}" />
-              <ToggleSwitch Content="Background overlay"
+              <ToggleSwitch Content="显示背景遮罩"
                             IsChecked="{Binding IsOverlayVisible}" />
-              <ToggleSwitch Content="Scale and fade animation"
+              <ToggleSwitch Content="缩放与淡变动画"
                             IsChecked="{Binding IsAnimationEnabled}" />
             </StackPanel>
           </Grid>

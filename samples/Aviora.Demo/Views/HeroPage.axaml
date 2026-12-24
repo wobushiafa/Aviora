@@ -163,7 +163,7 @@
         </Button>
         <StackPanel VerticalAlignment="Center" Spacing="2">
           <TextBlock FontSize="15" FontWeight="SemiBold" Text="Aviora Studio" />
-          <TextBlock FontSize="12" Opacity="0.65" Text="Click avatar or button to expand" />
+          <TextBlock FontSize="12" Opacity="0.65" Text="点击头像或按钮展开" />
         </StackPanel>
       </StackPanel>
     </DataTemplate>
@@ -195,14 +195,14 @@
           <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="4">
             <TextBlock FontSize="18" FontWeight="SemiBold" Text="Aviora Studio" />
             <TextBlock Opacity="0.7"
-                       Text="The circular avatar smoothly morphs its bounds, corner radius (28 -> 12), and content snapshot into the expanded card."
+                       Text="圆形头像会平滑变形其边界、圆角半径（28 → 12）与内容快照，过渡为展开卡片。"
                        TextWrapping="Wrap" />
           </StackPanel>
 
           <Button Grid.Column="2"
                   VerticalAlignment="Center"
                   Command="{Binding Owner.ToggleProfileCommand}"
-                  Content="Collapse" />
+                  Content="收起" />
         </Grid>
       </Border>
     </DataTemplate>
@@ -211,8 +211,8 @@
   <Grid RowDefinitions="Auto,*" RowSpacing="20">
     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
       <StackPanel Spacing="4">
-        <TextBlock FontSize="24" FontWeight="SemiBold" Text="Hero" />
-        <TextBlock Opacity="0.65" Text="Shared-element transitions with smooth enter/exit content &amp; fullscreen overlay fades" />
+        <TextBlock FontSize="24" FontWeight="SemiBold" Text="共享元素 (Hero)" />
+        <TextBlock Opacity="0.65" Text="支持进出场内容淡入淡出与全屏浮层过渡的共享元素动画" />
       </StackPanel>
 
       <StackPanel Grid.Column="1"
@@ -220,14 +220,14 @@
                   Orientation="Horizontal"
                   Spacing="12">
         <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-          <TextBlock VerticalAlignment="Center" FontSize="12" Opacity="0.7" Text="Mode" />
+          <TextBlock VerticalAlignment="Center" FontSize="12" Opacity="0.7" Text="飞行轨迹" />
           <ComboBox ItemsSource="{Binding FlightModes}"
                     SelectedItem="{Binding SelectedFlightMode}"
                     MinWidth="96" />
         </StackPanel>
 
         <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-          <TextBlock VerticalAlignment="Center" FontSize="12" Opacity="0.7" Text="Duration" />
+          <TextBlock VerticalAlignment="Center" FontSize="12" Opacity="0.7" Text="动画时长" />
           <Slider Width="110"
                   Minimum="150"
                   Maximum="1000"
@@ -241,7 +241,7 @@
                      Text="{Binding DurationLabel}" />
         </StackPanel>
 
-        <CheckBox Content="Animate"
+        <CheckBox Content="启用动画"
                   IsChecked="{Binding IsAnimationEnabled}"
                   VerticalAlignment="Center" />
       </StackPanel>
@@ -253,8 +253,8 @@
         <controls:AvioraCard>
           <StackPanel Spacing="16">
             <StackPanel Spacing="3">
-              <TextBlock FontSize="18" FontWeight="SemiBold" Text="Fullscreen enter &amp; exit" />
-              <TextBlock Opacity="0.65" Text="Click any card to expand across the entire window with HeroOverlay; press Escape, click outside, or click Close to fly back." />
+              <TextBlock FontSize="18" FontWeight="SemiBold" Text="全屏展开与收起" />
+              <TextBlock Opacity="0.65" Text="点击任意卡片通过 HeroOverlay 展开至整个窗口；按 Esc、点击遮罩外部或点击关闭即可平滑飞回。" />
             </StackPanel>
 
             <ItemsControl ItemsSource="{Binding FullscreenItems}">
@@ -301,7 +301,7 @@
                               <TextBlock FontSize="10"
                                          FontWeight="SemiBold"
                                          Foreground="White"
-                                         Text="FULLSCREEN" />
+                                         Text="全屏" />
                             </Border>
                           </Grid>
 
@@ -330,12 +330,12 @@
           <StackPanel Spacing="16">
             <Grid ColumnDefinitions="*,Auto">
               <StackPanel Spacing="3">
-                <TextBlock FontSize="18" FontWeight="SemiBold" Text="Gallery to detail" />
-                <TextBlock Opacity="0.65" Text="Uses HeroTransitionControl so surrounding content cross-fades smoothly on both enter and exit." />
+                <TextBlock FontSize="18" FontWeight="SemiBold" Text="画廊与详情切换" />
+                <TextBlock Opacity="0.65" Text="使用 HeroTransitionControl 让周围内容在进入与返回时平滑交叉淡变。" />
               </StackPanel>
               <Button Grid.Column="1"
                       Command="{Binding ClearSelectionCommand}"
-                      Content="Back to gallery"
+                      Content="返回画廊"
                       IsVisible="{Binding SelectedItem, Converter={x:Static ObjectConverters.IsNotNull}}"
                       VerticalAlignment="Center" />
             </Grid>
@@ -352,12 +352,12 @@
           <StackPanel Spacing="16">
             <Grid ColumnDefinitions="*,Auto">
               <StackPanel Spacing="3">
-                <TextBlock FontSize="18" FontWeight="SemiBold" Text="Shape &amp; corner radius morphing" />
-                <TextBlock Opacity="0.65" Text="Toggle between a circular avatar badge (CornerRadius 28) and an expanded profile card (CornerRadius 12)." />
+                <TextBlock FontSize="18" FontWeight="SemiBold" Text="形状与圆角变形" />
+                <TextBlock Opacity="0.65" Text="在圆形头像徽标（圆角 28）与展开资料卡片（圆角 12）之间平滑切换。" />
               </StackPanel>
               <Button Grid.Column="1"
                       Command="{Binding ToggleProfileCommand}"
-                      Content="Toggle layout"
+                      Content="切换布局"
                       VerticalAlignment="Center" />
             </Grid>
 

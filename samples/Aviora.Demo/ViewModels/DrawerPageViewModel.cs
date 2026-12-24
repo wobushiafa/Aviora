@@ -4,12 +4,12 @@ using CommunityToolkit.Mvvm.Input;
 
 namespace Aviora.Demo.ViewModels;
 
-public partial class DrawerPageViewModel(IDrawerService drawerService) : DemoPageViewModel("Drawer")
+public partial class DrawerPageViewModel(IDrawerService drawerService) : DemoPageViewModel("抽屉")
 {
     public IReadOnlyList<DrawerDisplayMode> DisplayModes { get; } = Enum.GetValues<DrawerDisplayMode>();
 
     [ObservableProperty]
-    private string _drawerStatus = "No drawer result yet";
+    private string _drawerStatus = "暂无抽屉返回结果";
 
     [ObservableProperty]
     private DrawerDisplayMode _displayMode = DrawerDisplayMode.Overlay;
@@ -60,7 +60,7 @@ public partial class DrawerPageViewModel(IDrawerService drawerService) : DemoPag
         });
 
         DrawerStatus = result.Value is string name
-            ? $"{placement} returned: {name}"
-            : $"{placement} closed: {result.Reason}";
+            ? $"{placement} 抽屉已保存返回：{name}"
+            : $"{placement} 抽屉已关闭：{result.Reason}";
     }
 }

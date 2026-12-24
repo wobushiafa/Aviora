@@ -11,8 +11,8 @@
              d:DesignHeight="640">
     <Grid RowDefinitions="Auto,*" RowSpacing="20">
         <StackPanel Spacing="4">
-            <TextBlock FontSize="24" FontWeight="SemiBold" Text="Drawer" />
-            <TextBlock Opacity="0.65" Text="Edge presentation through IDrawerService" />
+            <TextBlock FontSize="24" FontWeight="SemiBold" Text="抽屉 (Drawer)" />
+            <TextBlock Opacity="0.65" Text="通过 IDrawerService 从窗口边缘滑出的抽屉浮层" />
         </StackPanel>
 
         <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
@@ -20,9 +20,9 @@
                 <controls:AvioraCard>
                     <Grid RowDefinitions="Auto,Auto,Auto" RowSpacing="14">
                         <StackPanel Spacing="4">
-                            <TextBlock FontSize="18" FontWeight="SemiBold" Text="Open from an edge" />
+                            <TextBlock FontSize="18" FontWeight="SemiBold" Text="从窗口边缘打开" />
                             <TextBlock Opacity="0.65"
-                                       Text="Each command is invoked by the ViewModel and awaits a DrawerResult." />
+                                       Text="每个按钮均由 ViewModel 发起调用，并异步等待返回的 DrawerResult。" />
                         </StackPanel>
 
                         <Grid Grid.Row="1"
@@ -32,20 +32,20 @@
                               RowSpacing="10">
                             <Button HorizontalContentAlignment="Center"
                                     Command="{Binding OpenLeftDrawerCommand}"
-                                    Content="Open left" />
+                                    Content="左侧打开" />
                             <Button Grid.Column="1"
                                     HorizontalContentAlignment="Center"
                                     Command="{Binding OpenTopDrawerCommand}"
-                                    Content="Open top" />
+                                    Content="顶部打开" />
                             <Button Grid.Row="1"
                                     HorizontalContentAlignment="Center"
                                     Command="{Binding OpenRightDrawerCommand}"
-                                    Content="Open right" />
+                                    Content="右侧打开" />
                             <Button Grid.Row="1"
                                     Grid.Column="1"
                                     HorizontalContentAlignment="Center"
                                     Command="{Binding OpenBottomDrawerCommand}"
-                                    Content="Open bottom" />
+                                    Content="底部打开" />
                         </Grid>
 
                         <Border Grid.Row="2"
@@ -60,15 +60,15 @@
                 <controls:AvioraCard>
                     <Grid ColumnDefinitions="*,*" ColumnSpacing="24">
                         <StackPanel Spacing="14">
-                            <TextBlock FontSize="18" FontWeight="SemiBold" Text="Presentation" />
+                            <TextBlock FontSize="18" FontWeight="SemiBold" Text="展示外观" />
                             <StackPanel Spacing="6">
-                                <TextBlock Text="Display mode" />
+                                <TextBlock Text="显示模式" />
                                 <ComboBox ItemsSource="{Binding DisplayModes}"
                                           SelectedItem="{Binding DisplayMode}" />
                             </StackPanel>
                             <StackPanel Spacing="6">
                                 <Grid ColumnDefinitions="*,Auto">
-                                    <TextBlock VerticalAlignment="Center" Text="Drawer size" />
+                                    <TextBlock VerticalAlignment="Center" Text="抽屉尺寸" />
                                     <TextBlock Grid.Column="1"
                                                Opacity="0.65"
                                                Text="{Binding DrawerSize, StringFormat={}{0:0} px}" />
@@ -81,16 +81,16 @@
                         </StackPanel>
 
                         <StackPanel Grid.Column="1" Spacing="10">
-                            <TextBlock FontSize="18" FontWeight="SemiBold" Text="Behavior" />
-                            <ToggleSwitch Content="Light dismiss"
+                            <TextBlock FontSize="18" FontWeight="SemiBold" Text="交互行为" />
+                            <ToggleSwitch Content="点击遮罩关闭"
                                           IsChecked="{Binding IsLightDismissEnabled}" />
-                            <ToggleSwitch Content="Escape key"
+                            <ToggleSwitch Content="按 Esc 键关闭"
                                           IsChecked="{Binding IsEscapeKeyEnabled}" />
-                            <ToggleSwitch Content="Background overlay"
+                            <ToggleSwitch Content="显示背景遮罩"
                                           IsChecked="{Binding IsOverlayVisible}" />
-                            <ToggleSwitch Content="Slide and fade animation"
+                            <ToggleSwitch Content="滑入与淡变动画"
                                           IsChecked="{Binding IsAnimationEnabled}" />
-                            <ToggleSwitch Content="Content footer actions"
+                            <ToggleSwitch Content="显示底部操作栏"
                                           IsChecked="{Binding ShowFooterActions}" />
                         </StackPanel>
                     </Grid>
@@ -98,10 +98,10 @@
 
                 <controls:AvioraCard>
                     <StackPanel Spacing="10">
-                        <TextBlock FontSize="18" FontWeight="SemiBold" Text="Customizable surface" />
+                        <TextBlock FontSize="18" FontWeight="SemiBold" Text="高度可定制表面" />
                         <TextBlock Opacity="0.65"
                                    TextWrapping="Wrap"
-                                   Text="The host exposes overlay brush, pane background, border, padding, corner radius, shadow, slide and fade durations, easing, placement, display mode, dismissal behavior, content template, HostId routing, cancellation, focus restoration, and open/close events. Footer actions belong to the supplied content template and can be omitted." />
+                                   Text="宿主支持自定义遮罩画刷、面板背景、边框、内边距、圆角、阴影、滑入/淡变时长、缓动函数、弹出方向、显示模式、关闭策略、内容模板、HostId 路由、取消令牌、焦点恢复以及开关事件。底部操作栏由内容模板提供，可按需省略。" />
                     </StackPanel>
                 </controls:AvioraCard>
             </StackPanel>

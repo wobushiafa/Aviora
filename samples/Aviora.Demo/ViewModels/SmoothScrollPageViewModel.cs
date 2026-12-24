@@ -63,7 +63,7 @@ public sealed partial class SmoothScrollPageViewModel : DemoPageViewModel
     private bool _autoHorizontalOnGallery = true;
 
     public SmoothScrollPageViewModel()
-        : base("SmoothScroll")
+        : base("平滑滚动")
     {
         EasingOptions =
         [
@@ -79,18 +79,18 @@ public sealed partial class SmoothScrollPageViewModel : DemoPageViewModel
         SampleRows = Enumerable.Range(1, 36)
             .Select(i => new SmoothScrollRowItem(
                 i,
-                $"Smooth scroll item #{i:00}",
+                $"平滑滚动列表项 #{i:00}",
                 i % 3 == 0
-                    ? "Adjustable step size, damping, and easing curve."
-                    : "Works on ScrollViewer, ListBox, TreeView, and ItemsControl.",
+                    ? "支持自定义步长、阻尼系数与缓动曲线。"
+                    : "适用于 ScrollViewer、ListBox、TreeView 与 ItemsControl。",
                 palette[(i - 1) % palette.Length]))
             .ToArray();
 
         GalleryItems = Enumerable.Range(1, 16)
             .Select(i => new SmoothScrollGalleryItem(
-                $"CARD {i:00}",
-                $"Horizon {i:00}",
-                "Hold Shift or turn on AutoHorizontalWhenVerticalDisabled.",
+                $"卡片 {i:00}",
+                $"横向视图 {i:00}",
+                "按住 Shift 滚轮滚动，或开启垂直禁用时自动横向滚动。",
                 palette[(i - 1) % palette.Length]))
             .ToArray();
     }

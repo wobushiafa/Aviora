@@ -32,6 +32,9 @@ public partial class MainWindowViewModel : ViewModelBase
             new ThermometerPageViewModel(),
             new BackdropBlurPageViewModel(),
             new SmoothScrollPageViewModel(),
+            new TextInputPageViewModel(),
+            new OtpInputPageViewModel(),
+            new BadgePageViewModel(),
             new LoadingPageViewModel(loadingService),
             new ProgressPageViewModel(),
             HeroPage,
@@ -49,7 +52,7 @@ public partial class MainWindowViewModel : ViewModelBase
 
     public IReadOnlyList<DemoPageViewModel> Pages { get; }
 
-    public string ThemeToggleLabel => IsDarkTheme ? "Switch to Light" : "Switch to Dark";
+    public string ThemeToggleLabel => IsDarkTheme ? "切换浅色主题" : "切换深色主题";
 
     partial void OnIsDarkThemeChanged(bool value)
     {

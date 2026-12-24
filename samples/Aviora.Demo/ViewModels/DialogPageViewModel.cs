@@ -4,10 +4,10 @@ using CommunityToolkit.Mvvm.Input;
 
 namespace Aviora.Demo.ViewModels;
 
-public partial class DialogPageViewModel(IDialogService dialogService) : DemoPageViewModel("Dialog")
+public partial class DialogPageViewModel(IDialogService dialogService) : DemoPageViewModel("对话框")
 {
     [ObservableProperty]
-    private string _dialogStatus = "No dialog result yet";
+    private string _dialogStatus = "暂无对话框返回结果";
 
     [ObservableProperty]
     private bool _isLightDismissEnabled;
@@ -38,8 +38,8 @@ public partial class DialogPageViewModel(IDialogService dialogService) : DemoPag
         });
 
         DialogStatus = result.Value is ProfileDialogResult profile
-            ? $"Saved {profile.DisplayName} ({profile.Email})"
-            : $"Profile dialog closed: {result.Reason}";
+            ? $"已保存：{profile.DisplayName} ({profile.Email})"
+            : $"个人资料对话框已关闭：{result.Reason}";
     }
 
     [RelayCommand]
@@ -49,7 +49,7 @@ public partial class DialogPageViewModel(IDialogService dialogService) : DemoPag
             session => new ConfirmationDialogViewModel(session));
 
         DialogStatus = result.GetValue<bool>()
-            ? "Action confirmed"
-            : $"Confirmation closed: {result.Reason}";
+            ? "操作已确认"
+            : $"确认对话框已关闭：{result.Reason}";
     }
 }

@@ -7,7 +7,7 @@ namespace Aviora.Demo.ViewModels;
 public partial class DrawerDemoViewModel(IDrawerSession session) : ViewModelBase
 {
     [ObservableProperty]
-    private string _displayName = "Aviora user";
+    private string _displayName = "Aviora 用户";
 
     [ObservableProperty]
     private bool _notificationsEnabled = true;

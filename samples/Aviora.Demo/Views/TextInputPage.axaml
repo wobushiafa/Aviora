@@ -1,0 +1,184 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:aviora="https://github.com/wobushiafa/Aviora"
+             xmlns:vm="using:Aviora.Demo.ViewModels"
+             x:Class="Aviora.Demo.Views.TextInputPage"
+             x:DataType="vm:TextInputPageViewModel"
+             mc:Ignorable="d"
+             d:DesignWidth="820"
+             d:DesignHeight="680">
+  <Grid RowDefinitions="Auto,*" RowSpacing="20">
+    <StackPanel Spacing="4">
+      <TextBlock FontSize="24" FontWeight="SemiBold" Text="文本输入限制 (TextInputAssist)" />
+      <TextBlock Opacity="0.65"
+                 TextWrapping="Wrap"
+                 Text="通过附加属性为任意 TextBox 提供纯数字、指定小数精度、上下限范围、纯英文、字母数字、十六进制及自定义正则/策略限制。" />
+    </StackPanel>
+
+    <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
+      <StackPanel Margin="0,0,4,24" Spacing="18">
+        <aviora:AvioraCard>
+          <StackPanel Spacing="16">
+            <StackPanel Spacing="3">
+              <TextBlock FontSize="18" FontWeight="SemiBold" Text="数值与精度预设" />
+              <TextBlock Opacity="0.65"
+                         TextWrapping="Wrap"
+                         Text="支持全角数字/小数点自动归一化、粘贴内容净化、输入中间态容错，以及按 Enter / 失焦自动截断夹紧。" />
+            </StackPanel>
+
+            <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="18" RowSpacing="14">
+              <StackPanel Spacing="6">
+                <TextBlock FontWeight="Medium" Text="纯数字（6 位编码，保留前导零）" />
+                <TextBox Text="{Binding DigitsCode}"
+                         MaxLength="6"
+                         PlaceholderText="例如 004289"
+                         aviora:TextInputAssist.Mode="DigitsOnly" />
+              </StackPanel>
+
+              <StackPanel Grid.Column="1" Spacing="6">
+                <TextBlock FontWeight="Medium" Text="整数范围（10 ~ 100，回车或失焦自动限制）" />
+                <TextBox Text="{Binding IntegerRangeText}"
+                         PlaceholderText="10 - 100"
+                         aviora:TextInputAssist.Mode="Integer"
+                         aviora:TextInputAssist.Minimum="10"
+                         aviora:TextInputAssist.Maximum="100" />
+              </StackPanel>
+
+              <StackPanel Grid.Row="1" Spacing="6">
+                <TextBlock FontWeight="Medium" Text="定长小数（2 位小数，0 ~ 9999.99，自动补零）" />
+                <TextBox Text="{Binding PriceText}"
+                         PlaceholderText="0.00 - 9999.99"
+                         aviora:TextInputAssist.Mode="Decimal"
+                         aviora:TextInputAssist.DecimalPlaces="2"
+                         aviora:TextInputAssist.Minimum="0"
+                         aviora:TextInputAssist.Maximum="9999.99"
+                         aviora:TextInputAssist.PadDecimalPlaces="True" />
+              </StackPanel>
+
+              <StackPanel Grid.Row="1" Grid.Column="1" Spacing="6">
+                <TextBlock FontWeight="Medium" Text="有符号小数（-50.0 ~ 120.0，1 位小数）" />
+                <TextBox Text="{Binding TemperatureText}"
+                         PlaceholderText="-50.0 至 120.0"
+                         aviora:TextInputAssist.Mode="Decimal"
+                         aviora:TextInputAssist.DecimalPlaces="1"
+                         aviora:TextInputAssist.Minimum="-50"
+                         aviora:TextInputAssist.Maximum="120" />
+              </StackPanel>
+            </Grid>
+          </StackPanel>
+        </aviora:AvioraCard>
+
+        <aviora:AvioraCard>
+          <StackPanel Spacing="16">
+            <StackPanel Spacing="3">
+              <TextBlock FontSize="18" FontWeight="SemiBold" Text="文本、大小写与字符集" />
+              <TextBlock Opacity="0.65"
+                         TextWrapping="Wrap"
+                         Text="可将内置字符类与自动大小写转换、额外允许字符及十六进制校验自由组合。" />
+            </StackPanel>
+
+            <Grid ColumnDefinitions="*,*,*" ColumnSpacing="16">
+              <StackPanel Spacing="6">
+                <TextBlock FontWeight="Medium" Text="纯英文（自动大写）" />
+                <TextBox Text="{Binding LettersOnlyText}"
+                         PlaceholderText="仅限 A-Z"
+                         aviora:TextInputAssist.Mode="LettersOnly"
+                         aviora:TextInputAssist.CharacterCasing="Upper" />
+              </StackPanel>
+
+              <StackPanel Grid.Column="1" Spacing="6">
+                <TextBlock FontWeight="Medium" Text="字母数字 + '_' / '-'（自动小写）" />
+                <TextBox Text="{Binding IdentifierText}"
+                         PlaceholderText="例如 hero_card_01"
+                         aviora:TextInputAssist.Mode="AlphaNumeric"
+                         aviora:TextInputAssist.AllowedCharacters="_-"
+                         aviora:TextInputAssist.CharacterCasing="Lower" />
+              </StackPanel>
+
+              <StackPanel Grid.Column="2" Spacing="6">
+                <TextBlock FontWeight="Medium" Text="十六进制色值（6 位，自动大写）" />
+                <TextBox Text="{Binding HexColorText}"
+                         MaxLength="6"
+                         PlaceholderText="RRGGBB"
+                         aviora:TextInputAssist.Mode="Hex"
+                         aviora:TextInputAssist.CharacterCasing="Upper" />
+              </StackPanel>
+            </Grid>
+          </StackPanel>
+        </aviora:AvioraCard>
+
+        <aviora:AvioraCard>
+          <StackPanel Spacing="16">
+            <StackPanel Spacing="3">
+              <TextBlock FontSize="18" FontWeight="SemiBold" Text="交互演练场" />
+              <TextBlock Opacity="0.65"
+                         TextWrapping="Wrap"
+                         Text="动态切换模式、小数位数、大小写与夹紧触发时机，实时观察 InputRejected 过滤反馈。" />
+            </StackPanel>
+
+            <WrapPanel Orientation="Horizontal">
+              <StackPanel Margin="0,0,16,8" Spacing="4">
+                <TextBlock FontSize="12" Opacity="0.7" Text="输入模式" />
+                <ComboBox MinWidth="130"
+                          ItemsSource="{Binding Modes}"
+                          SelectedItem="{Binding PlaygroundMode}" />
+              </StackPanel>
+              <StackPanel Margin="0,0,16,8" Spacing="4">
+                <TextBlock FontSize="12" Opacity="0.7" Text="大小写转换" />
+                <ComboBox MinWidth="110"
+                          ItemsSource="{Binding Casings}"
+                          SelectedItem="{Binding PlaygroundCasing}" />
+              </StackPanel>
+              <StackPanel Margin="0,0,16,8" Spacing="4">
+                <TextBlock FontSize="12" Opacity="0.7" Text="夹紧时机" />
+                <ComboBox MinWidth="150"
+                          ItemsSource="{Binding CoerceTriggers}"
+                          SelectedItem="{Binding PlaygroundCoerceTrigger}" />
+              </StackPanel>
+              <StackPanel Margin="0,0,16,8" Spacing="4">
+                <TextBlock FontSize="12" Opacity="0.7" Text="小数位数" />
+                <NumericUpDown Width="110"
+                               Minimum="0"
+                               Maximum="6"
+                               FormatString="0"
+                               Value="{Binding PlaygroundDecimalPlaces}" />
+              </StackPanel>
+            </WrapPanel>
+
+            <WrapPanel Orientation="Horizontal">
+              <CheckBox Margin="0,0,18,0"
+                        Content="自动补足小数位"
+                        IsChecked="{Binding PlaygroundPadDecimals}" />
+              <CheckBox Margin="0,0,18,0"
+                        Content="允许空格"
+                        IsChecked="{Binding PlaygroundAllowWhitespace}" />
+              <CheckBox Content="全角字符归一化"
+                        IsChecked="{Binding PlaygroundNormalizeFullWidth}" />
+            </WrapPanel>
+
+            <TextBox Name="PlaygroundTextBox"
+                     Text="{Binding PlaygroundText}"
+                     PlaceholderText="在此输入或粘贴测试内容（可尝试输入全角 １２３．４５ 或字母）..."
+                     aviora:TextInputAssist.Mode="{Binding PlaygroundMode}"
+                     aviora:TextInputAssist.CharacterCasing="{Binding PlaygroundCasing}"
+                     aviora:TextInputAssist.CoerceTrigger="{Binding PlaygroundCoerceTrigger}"
+                     aviora:TextInputAssist.DecimalPlaces="{Binding PlaygroundDecimalPlaces}"
+                     aviora:TextInputAssist.Minimum="{Binding PlaygroundMinimum}"
+                     aviora:TextInputAssist.Maximum="{Binding PlaygroundMaximum}"
+                     aviora:TextInputAssist.PadDecimalPlaces="{Binding PlaygroundPadDecimals}"
+                     aviora:TextInputAssist.AllowWhitespace="{Binding PlaygroundAllowWhitespace}"
+                     aviora:TextInputAssist.NormalizeFullWidth="{Binding PlaygroundNormalizeFullWidth}" />
+
+            <Border Padding="12,9"
+                    Background="{DynamicResource SystemControlBackgroundChromeMediumLowBrush}"
+                    CornerRadius="4">
+              <TextBlock FontSize="12" Opacity="0.75" Text="{Binding RejectionStatus}" />
+            </Border>
+          </StackPanel>
+        </aviora:AvioraCard>
+      </StackPanel>
+    </ScrollViewer>
+  </Grid>
+</UserControl>

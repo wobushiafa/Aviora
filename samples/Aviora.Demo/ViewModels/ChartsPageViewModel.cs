@@ -36,7 +36,7 @@ public partial class ChartsPageViewModel : DemoPageViewModel
     private int _selectedLineIndex = -1;
 
     [ObservableProperty]
-    private string _interactionStatus = "Select a column or point";
+    private string _interactionStatus = "点击柱体或数据点查看交互结果";
 
     [ObservableProperty]
     private ColumnSeriesLayoutMode _selectedColumnLayoutMode = ColumnSeriesLayoutMode.Grouped;
@@ -60,7 +60,7 @@ public partial class ChartsPageViewModel : DemoPageViewModel
     private double _zoomEndRatio = 1.0;
 
     public ChartsPageViewModel()
-        : base("Charts")
+        : base("图表")
     {
         _animatedTrend = [];
         _largeDataset = GenerateLargeDataset(5000);
@@ -74,46 +74,46 @@ public partial class ChartsPageViewModel : DemoPageViewModel
 
     public IReadOnlyList<IChartDataPoint> MonthlySales { get; } =
     [
-        new ChartDataPoint { Key = "Jan", Label = "Jan", Value = 42, ToolTip = "January sales: 42" },
-        new ChartDataPoint { Key = "Feb", Label = "Feb", Value = 56, ToolTip = "February sales: 56" },
+        new ChartDataPoint { Key = "Jan", Label = "1月", Value = 42, ToolTip = "1月销售额：42" },
+        new ChartDataPoint { Key = "Feb", Label = "2月", Value = 56, ToolTip = "2月销售额：56" },
         new ChartDataPoint
         {
             Key = "Mar",
-            Label = "Mar",
+            Label = "3月",
             Value = 49,
             Brush = Brushes.MediumPurple,
             ColumnBackgroundBrush = new SolidColorBrush(Color.Parse("#F3E8FF")),
-            ToolTip = "March uses per-item brushes",
+            ToolTip = "3月使用了单项自定义画刷",
         },
-        new ChartDataPoint { Key = "Apr", Label = "Apr", Value = 71, ToolTip = "April sales: 71" },
-        new ChartDataPoint { Key = "May", Label = "May", Value = 64, ToolTip = "May sales: 64" },
-        new ChartDataPoint { Key = "Jun", Label = "Jun", Value = 83, ToolTip = "June sales: 83" },
+        new ChartDataPoint { Key = "Apr", Label = "4月", Value = 71, ToolTip = "4月销售额：71" },
+        new ChartDataPoint { Key = "May", Label = "5月", Value = 64, ToolTip = "5月销售额：64" },
+        new ChartDataPoint { Key = "Jun", Label = "6月", Value = 83, ToolTip = "6月销售额：83" },
     ];
 
     public IReadOnlyList<ChartThreshold> MonthlySalesThresholds { get; } =
     [
-        new ChartThreshold { Label = "Baseline", Value = 40, Brush = Brushes.SeaGreen },
+        new ChartThreshold { Label = "基线", Value = 40, Brush = Brushes.SeaGreen },
         new ChartThreshold
         {
-            Label = "Target",
+            Label = "目标",
             Value = 65,
             Brush = Brushes.DarkOrange,
             LabelBrush = Brushes.SaddleBrown,
         },
-        new ChartThreshold { Label = "Stretch", Value = 80, Brush = Brushes.Crimson },
+        new ChartThreshold { Label = "冲刺", Value = 80, Brush = Brushes.Crimson },
     ];
 
     public IReadOnlyList<double> WeeklyValues { get; } = [24, 38, 31, 46, 40, 54, 48];
 
-    public IReadOnlyList<string> WeeklyLabels { get; } = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+    public IReadOnlyList<string> WeeklyLabels { get; } = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
 
-    public IReadOnlyList<string> ComparisonLabels { get; } = ["Jan", "Feb", "Mar", "Apr", "May", "Jun"];
+    public IReadOnlyList<string> ComparisonLabels { get; } = ["1月", "2月", "3月", "4月", "5月", "6月"];
 
     public IReadOnlyList<LineChartSeries> ComparisonSeries { get; } =
     [
         new LineChartSeries
         {
-            Title = "Revenue",
+            Title = "营收",
             Values = [38, 46, 52, 61, 68, 78],
             LineBrush = new SolidColorBrush(Color.Parse("#2563EB")),
             AreaFillBrush = new SolidColorBrush(Color.Parse("#302563EB")),
@@ -122,7 +122,7 @@ public partial class ChartsPageViewModel : DemoPageViewModel
         },
         new LineChartSeries
         {
-            Title = "Orders",
+            Title = "订单",
             Values = [31, 39, 36, 51, 57, 66],
             LineBrush = new SolidColorBrush(Color.Parse("#0F766E")),
             AreaFillBrush = new SolidColorBrush(Color.Parse("#300F766E")),
@@ -131,7 +131,7 @@ public partial class ChartsPageViewModel : DemoPageViewModel
         },
         new LineChartSeries
         {
-            Title = "Forecast",
+            Title = "预测",
             Values = [42, 44, 49, 56, 64, 72],
             LineBrush = new SolidColorBrush(Color.Parse("#D97706")),
             AreaFillBrush = new SolidColorBrush(Color.Parse("#20D97706")),
@@ -147,7 +147,7 @@ public partial class ChartsPageViewModel : DemoPageViewModel
 
     public IReadOnlyList<double> ComboMarginValues { get; } = [22.5, 25.0, 23.8, 28.4, 31.2, 34.0];
 
-    public Func<double, string> CurrencyAxisFormatter { get; } = value => $"${value:N0}";
+    public Func<double, string> CurrencyAxisFormatter { get; } = value => $"¥{value:N0}";
 
     public Func<double, string> PercentAxisFormatter { get; } = value => $"{value:0.#}%";
 
@@ -155,19 +155,19 @@ public partial class ChartsPageViewModel : DemoPageViewModel
     [
         new ColumnChartSeries
         {
-            Title = "Cloud",
+            Title = "云服务",
             Values = [34, 48, 41, 59, 64, 72],
             Brush = new SolidColorBrush(Color.Parse("#0F766E")),
         },
         new ColumnChartSeries
         {
-            Title = "Desktop",
+            Title = "桌面端",
             Values = [28, 32, 37, 42, 39, 45],
             Brush = new SolidColorBrush(Color.Parse("#2563EB")),
         },
         new ColumnChartSeries
         {
-            Title = "Services",
+            Title = "增值服务",
             Values = [15, 19, 24, 22, 29, 34],
             Brush = new SolidColorBrush(Color.Parse("#D97706")),
         },
@@ -177,26 +177,26 @@ public partial class ChartsPageViewModel : DemoPageViewModel
 
     public IReadOnlyList<ChartThreshold> WeeklyScoreThresholds { get; } =
     [
-        new ChartThreshold { Label = "Critical", Value = 30, Brush = Brushes.Crimson },
-        new ChartThreshold { Label = "Watch", Value = 42, Brush = Brushes.DarkOrange },
-        new ChartThreshold { Label = "Healthy", Value = 50, Brush = Brushes.SeaGreen },
+        new ChartThreshold { Label = "严重", Value = 30, Brush = Brushes.Crimson },
+        new ChartThreshold { Label = "关注", Value = 42, Brush = Brushes.DarkOrange },
+        new ChartThreshold { Label = "健康", Value = 50, Brush = Brushes.SeaGreen },
     ];
 
     public IReadOnlyList<double> VarianceValues { get; } = [-24, 12, -8, 31, 18, -15, 27, 36, -5, 22];
 
     public IReadOnlyList<string> VarianceLabels { get; } =
-        ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct"];
+        ["1月", "2月", "3月", "4月", "5月", "6月", "7月", "8月", "9月", "10月"];
 
     public IReadOnlyList<double> EmptyValues { get; } = [];
 
     public IReadOnlyList<string> PerformanceAxisLabels { get; } =
-        ["0", "Needs work", "On track", "Strong", "100"];
+        ["0", "待改进", "达标", "优秀", "100"];
 
     public Func<double, string> VarianceAxisFormatter { get; } =
         value => value == 0 ? "0" : $"{value:+0;-0}k";
 
     public Func<IChartDataPoint, string> TrendToolTipFormatter { get; } =
-        item => $"{item.Label} performance: {item.Value:0.0}";
+        item => $"{item.Label} 表现：{item.Value:0.0}";
 
     [RelayCommand]
     private void UpdateTrend()
@@ -215,7 +215,7 @@ public partial class ChartsPageViewModel : DemoPageViewModel
             Key = $"Q{pointNumber}",
             Label = $"Q{pointNumber}",
             Value = value,
-            ToolTip = $"Randomly added point: {value:0.0}",
+            ToolTip = $"随机追加节点：{value:0.0}",
         });
     }
 
@@ -238,7 +238,7 @@ public partial class ChartsPageViewModel : DemoPageViewModel
     {
         if (item != null)
         {
-            InteractionStatus = $"ItemClickCommand: {item.Label} = {item.Value:0.##}";
+            InteractionStatus = $"点击命令：{item.Label} = {item.Value:0.##}";
         }
     }
 
@@ -246,7 +246,7 @@ public partial class ChartsPageViewModel : DemoPageViewModel
     {
         if (value != null)
         {
-            InteractionStatus = $"SelectedItem: {value.Label} = {value.Value:0.##}";
+            InteractionStatus = $"当前选中：{value.Label} = {value.Value:0.##}";
         }
     }
 

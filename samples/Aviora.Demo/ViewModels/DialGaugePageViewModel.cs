@@ -77,40 +77,40 @@ public partial class DialGaugePageViewModel : DemoPageViewModel
     private IBrush _transitionNeedleBrush = BlueNeedleBrush;
 
     public DialGaugePageViewModel()
-        : base("Gauges")
+        : base("仪表盘")
     {
         BrushOptions =
         [
-            new("Teal", Brush("#0F766E")),
-            new("Green", Brush("#16A34A")),
-            new("Cyan", Brush("#0891B2")),
-            new("Blue", Brush("#2563EB")),
-            new("Violet", Brush("#7C3AED")),
-            new("Pink", Brush("#DB2777")),
-            new("Orange", Brush("#F97316")),
-            new("Amber", Brush("#F59E0B")),
-            new("Red", Brush("#EF4444")),
-            new("Gray", Brush("#64748B")),
-            new("Ink", Brush("#1E293B")),
+            new("青绿", Brush("#0F766E")),
+            new("绿色", Brush("#16A34A")),
+            new("青色", Brush("#0891B2")),
+            new("蓝色", Brush("#2563EB")),
+            new("紫色", Brush("#7C3AED")),
+            new("粉色", Brush("#DB2777")),
+            new("橙色", Brush("#F97316")),
+            new("琥珀", Brush("#F59E0B")),
+            new("红色", Brush("#EF4444")),
+            new("灰色", Brush("#64748B")),
+            new("墨黑", Brush("#1E293B")),
         ];
         LabelOptions =
         [
-            new("Integer", "0", null),
-            new("Decimal", "0.0", null),
-            new("Percentage", null, value => $"{value:0}%"),
-            new("Temperature", null, value => $"{value:0} °C"),
+            new("整数", "0", null),
+            new("小数", "0.0", null),
+            new("百分比", null, value => $"{value:0}%"),
+            new("温度", null, value => $"{value:0} °C"),
         ];
         FontFamilyOptions =
         [
-            new("Default", FontFamily.Default),
+            new("默认", FontFamily.Default),
             new("Inter", new FontFamily("Inter")),
-            new("Monospace", new FontFamily("Consolas")),
+            new("等宽字体", new FontFamily("Consolas")),
         ];
         FontWeightOptions =
         [
-            new("Normal", FontWeight.Normal),
-            new("SemiBold", FontWeight.SemiBold),
-            new("Bold", FontWeight.Bold),
+            new("常规", FontWeight.Normal),
+            new("中粗", FontWeight.SemiBold),
+            new("粗体", FontWeight.Bold),
         ];
 
         _selectedLabelOption = LabelOptions[0];

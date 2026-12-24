@@ -43,12 +43,12 @@
 
     <Grid RowDefinitions="Auto,*" RowSpacing="16">
         <StackPanel Spacing="4">
-            <TextBlock FontSize="24" FontWeight="SemiBold" Text="Gauges" />
-            <TextBlock Opacity="0.65" Text="Radial and angle gauges with shared range, scale, and brush conventions" />
+            <TextBlock FontSize="24" FontWeight="SemiBold" Text="仪表盘 (Gauges)" />
+            <TextBlock Opacity="0.65" Text="表盘与角度仪表，共享统一的量程、刻度与画刷体系" />
         </StackPanel>
 
         <TabControl Grid.Row="1">
-            <TabItem Header="Playground">
+            <TabItem Header="交互演练">
                 <ScrollViewer HorizontalScrollBarVisibility="Disabled">
                     <Grid Margin="0,16,4,24"
                           RowDefinitions="Auto,Auto"
@@ -56,7 +56,7 @@
                         <controls:AvioraCard HorizontalAlignment="Stretch" VerticalAlignment="Top">
                             <Grid RowDefinitions="Auto,Auto,Auto" RowSpacing="14">
                                 <Grid ColumnDefinitions="*,Auto">
-                                    <TextBlock FontSize="18" FontWeight="SemiBold" Text="Preview" />
+                                    <TextBlock FontSize="18" FontWeight="SemiBold" Text="实时预览" />
                                     <TextBlock Grid.Column="1"
                                                FontSize="18"
                                                FontWeight="SemiBold"
@@ -119,48 +119,48 @@
                         <StackPanel Grid.Row="1" Spacing="18">
                             <controls:AvioraCard HorizontalAlignment="Stretch">
                                 <StackPanel Spacing="12">
-                                    <TextBlock FontSize="16" FontWeight="SemiBold" Text="Range and ticks" />
+                                    <TextBlock FontSize="16" FontWeight="SemiBold" Text="量程与刻度" />
                                     <Grid ColumnDefinitions="*,*,*" ColumnSpacing="10">
                                         <StackPanel Spacing="5">
-                                            <TextBlock FontSize="12" Opacity="0.65" Text="Minimum" />
+                                            <TextBlock FontSize="12" Opacity="0.65" Text="最小值" />
                                             <NumericUpDown Minimum="-1000"
                                                            Maximum="1000"
                                                            Value="{Binding Minimum}" />
                                         </StackPanel>
                                         <StackPanel Grid.Column="1" Spacing="5">
-                                            <TextBlock FontSize="12" Opacity="0.65" Text="Maximum" />
+                                            <TextBlock FontSize="12" Opacity="0.65" Text="最大值" />
                                             <NumericUpDown Minimum="-1000"
                                                            Maximum="1000"
                                                            Value="{Binding Maximum}" />
                                         </StackPanel>
                                         <StackPanel Grid.Column="2" Spacing="5">
-                                            <TextBlock FontSize="12" Opacity="0.65" Text="Value" />
+                                            <TextBlock FontSize="12" Opacity="0.65" Text="当前值" />
                                             <NumericUpDown Minimum="-1000"
                                                            Maximum="1000"
                                                            Value="{Binding Value}" />
                                         </StackPanel>
                                     </Grid>
                                     <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
-                                        <CheckBox Content="Show ticks" IsChecked="{Binding ShowTicks}" />
+                                        <CheckBox Content="显示刻度线" IsChecked="{Binding ShowTicks}" />
                                         <CheckBox Grid.Column="1"
-                                                  Content="Show labels"
+                                                  Content="显示刻度标签"
                                                   IsChecked="{Binding ShowTickLabels}" />
                                     </Grid>
                                     <Grid ColumnDefinitions="*,*,*" ColumnSpacing="10">
                                         <StackPanel Spacing="5">
-                                            <TextBlock FontSize="12" Opacity="0.65" Text="Tick count" />
+                                            <TextBlock FontSize="12" Opacity="0.65" Text="刻度数量" />
                                             <NumericUpDown Minimum="0"
                                                            Maximum="200"
                                                            Value="{Binding TickCount}" />
                                         </StackPanel>
                                         <StackPanel Grid.Column="1" Spacing="5">
-                                            <TextBlock FontSize="12" Opacity="0.65" Text="Label interval" />
+                                            <TextBlock FontSize="12" Opacity="0.65" Text="标签间隔" />
                                             <NumericUpDown Minimum="1"
                                                            Maximum="50"
                                                            Value="{Binding TickLabelInterval}" />
                                         </StackPanel>
                                         <StackPanel Grid.Column="2" Spacing="5">
-                                            <TextBlock FontSize="12" Opacity="0.65" Text="Tick colors" />
+                                            <TextBlock FontSize="12" Opacity="0.65" Text="刻度配色模式" />
                                             <ComboBox ItemsSource="{Binding TickColorModes}"
                                                       SelectedItem="{Binding TickColorMode}" />
                                         </StackPanel>
@@ -170,16 +170,16 @@
 
                             <controls:AvioraCard HorizontalAlignment="Stretch">
                                 <StackPanel Spacing="12">
-                                    <TextBlock FontSize="16" FontWeight="SemiBold" Text="Label typography" />
+                                    <TextBlock FontSize="16" FontWeight="SemiBold" Text="标签字体与格式" />
                                     <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
                                         <StackPanel Spacing="5">
-                                            <TextBlock FontSize="12" Opacity="0.65" Text="Formatting" />
+                                            <TextBlock FontSize="12" Opacity="0.65" Text="数值格式" />
                                             <ComboBox ItemTemplate="{StaticResource LabelOptionTemplate}"
                                                       ItemsSource="{Binding LabelOptions}"
                                                       SelectedItem="{Binding SelectedLabelOption}" />
                                         </StackPanel>
                                         <StackPanel Grid.Column="1" Spacing="5">
-                                            <TextBlock FontSize="12" Opacity="0.65" Text="Font size" />
+                                            <TextBlock FontSize="12" Opacity="0.65" Text="字号" />
                                             <NumericUpDown Minimum="6"
                                                            Maximum="24"
                                                            Value="{Binding TickLabelFontSize}" />
@@ -187,13 +187,13 @@
                                     </Grid>
                                     <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
                                         <StackPanel Spacing="5">
-                                            <TextBlock FontSize="12" Opacity="0.65" Text="Font family" />
+                                            <TextBlock FontSize="12" Opacity="0.65" Text="字体" />
                                             <ComboBox ItemTemplate="{StaticResource FontFamilyOptionTemplate}"
                                                       ItemsSource="{Binding FontFamilyOptions}"
                                                       SelectedItem="{Binding SelectedFontFamily}" />
                                         </StackPanel>
                                         <StackPanel Grid.Column="1" Spacing="5">
-                                            <TextBlock FontSize="12" Opacity="0.65" Text="Font weight" />
+                                            <TextBlock FontSize="12" Opacity="0.65" Text="字重" />
                                             <ComboBox ItemTemplate="{StaticResource FontWeightOptionTemplate}"
                                                       ItemsSource="{Binding FontWeightOptions}"
                                                       SelectedItem="{Binding SelectedFontWeight}" />
@@ -204,49 +204,49 @@
 
                             <controls:AvioraCard HorizontalAlignment="Stretch">
                                 <StackPanel Spacing="12">
-                                    <TextBlock FontSize="16" FontWeight="SemiBold" Text="Brushes" />
+                                    <TextBlock FontSize="16" FontWeight="SemiBold" Text="画刷配色" />
                                     <Grid ColumnDefinitions="*,*"
                                           RowDefinitions="Auto,Auto,Auto,Auto"
                                           ColumnSpacing="10"
                                           RowSpacing="10">
                                         <StackPanel Spacing="5">
-                                            <TextBlock FontSize="12" Opacity="0.65" Text="Ticks" />
+                                            <TextBlock FontSize="12" Opacity="0.65" Text="刻度线" />
                                             <ComboBox ItemTemplate="{StaticResource BrushOptionTemplate}"
                                                       ItemsSource="{Binding BrushOptions}"
                                                       SelectedItem="{Binding SelectedTickBrush}" />
                                         </StackPanel>
                                         <StackPanel Grid.Column="1" Spacing="5">
-                                            <TextBlock FontSize="12" Opacity="0.65" Text="Labels" />
+                                            <TextBlock FontSize="12" Opacity="0.65" Text="刻度标签" />
                                             <ComboBox ItemTemplate="{StaticResource BrushOptionTemplate}"
                                                       ItemsSource="{Binding BrushOptions}"
                                                       SelectedItem="{Binding SelectedTickLabelBrush}" />
                                         </StackPanel>
                                         <StackPanel Grid.Row="1" Spacing="5">
-                                            <TextBlock FontSize="12" Opacity="0.65" Text="Low range" />
+                                            <TextBlock FontSize="12" Opacity="0.65" Text="低区段" />
                                             <ComboBox ItemTemplate="{StaticResource BrushOptionTemplate}"
                                                       ItemsSource="{Binding BrushOptions}"
                                                       SelectedItem="{Binding SelectedLowRangeBrush}" />
                                         </StackPanel>
                                         <StackPanel Grid.Row="1" Grid.Column="1" Spacing="5">
-                                            <TextBlock FontSize="12" Opacity="0.65" Text="Medium range" />
+                                            <TextBlock FontSize="12" Opacity="0.65" Text="中区段" />
                                             <ComboBox ItemTemplate="{StaticResource BrushOptionTemplate}"
                                                       ItemsSource="{Binding BrushOptions}"
                                                       SelectedItem="{Binding SelectedMediumRangeBrush}" />
                                         </StackPanel>
                                         <StackPanel Grid.Row="2" Spacing="5">
-                                            <TextBlock FontSize="12" Opacity="0.65" Text="High range" />
+                                            <TextBlock FontSize="12" Opacity="0.65" Text="高区段" />
                                             <ComboBox ItemTemplate="{StaticResource BrushOptionTemplate}"
                                                       ItemsSource="{Binding BrushOptions}"
                                                       SelectedItem="{Binding SelectedHighRangeBrush}" />
                                         </StackPanel>
                                         <StackPanel Grid.Row="2" Grid.Column="1" Spacing="5">
-                                            <TextBlock FontSize="12" Opacity="0.65" Text="Needle" />
+                                            <TextBlock FontSize="12" Opacity="0.65" Text="指针" />
                                             <ComboBox ItemTemplate="{StaticResource BrushOptionTemplate}"
                                                       ItemsSource="{Binding BrushOptions}"
                                                       SelectedItem="{Binding SelectedNeedleBrush}" />
                                         </StackPanel>
                                         <StackPanel Grid.Row="3" Spacing="5">
-                                            <TextBlock FontSize="12" Opacity="0.65" Text="Pivot" />
+                                            <TextBlock FontSize="12" Opacity="0.65" Text="中心轴点" />
                                             <ComboBox ItemTemplate="{StaticResource BrushOptionTemplate}"
                                                       ItemsSource="{Binding BrushOptions}"
                                                       SelectedItem="{Binding SelectedPivotBrush}" />
@@ -259,21 +259,21 @@
                 </ScrollViewer>
             </TabItem>
 
-            <TabItem Header="Appearance">
+            <TabItem Header="外观样式">
                 <ScrollViewer HorizontalScrollBarVisibility="Disabled">
                     <Grid Margin="0,16,4,24"
                           RowDefinitions="Auto,Auto,Auto,Auto"
                           RowSpacing="18">
                         <controls:AvioraCard HorizontalAlignment="Stretch" VerticalAlignment="Top">
                             <StackPanel Spacing="10">
-                                <TextBlock FontSize="16" FontWeight="SemiBold" Text="Uniform + gradient" />
+                                <TextBlock FontSize="16" FontWeight="SemiBold" Text="纯色与渐变" />
                                 <controls:DialGauge Height="210"
                                                     Value="72"
                                                     TickBrush="{StaticResource SpectrumBrush}"
                                                     TickLabelBrush="#7C3AED"
                                                     NeedleBrush="#F97316"
                                                     PivotBrush="#C2410C" />
-                                <TextBlock HorizontalAlignment="Center" Opacity="0.65" Text="Any Avalonia IBrush" />
+                                <TextBlock HorizontalAlignment="Center" Opacity="0.65" Text="支持任意 Avalonia IBrush" />
                             </StackPanel>
                         </controls:AvioraCard>
 
@@ -281,7 +281,7 @@
                                              HorizontalAlignment="Stretch"
                                              VerticalAlignment="Top">
                             <StackPanel Spacing="10">
-                                <TextBlock FontSize="16" FontWeight="SemiBold" Text="Range colors" />
+                                <TextBlock FontSize="16" FontWeight="SemiBold" Text="区间分段着色" />
                                 <controls:DialGauge Height="210"
                                                     Value="84"
                                                     TickColorMode="Range"
@@ -290,7 +290,7 @@
                                                     HighRangeBrush="#F43F5E"
                                                     NeedleBrush="#3B82F6"
                                                     PivotBrush="#4338CA" />
-                                <TextBlock HorizontalAlignment="Center" Opacity="0.65" Text="Low / medium / high brushes" />
+                                <TextBlock HorizontalAlignment="Center" Opacity="0.65" Text="低 / 中 / 高区段自定义画刷" />
                             </StackPanel>
                         </controls:AvioraCard>
 
@@ -305,7 +305,7 @@
                                                         ShowTickLabels="False"
                                                         TickBrush="#7C3AED"
                                                         NeedleBrush="#DB2777" />
-                                    <TextBlock HorizontalAlignment="Center" Text="No labels" />
+                                    <TextBlock HorizontalAlignment="Center" Text="无刻度标签" />
                                 </StackPanel>
                                 <StackPanel Grid.Column="1" HorizontalAlignment="Center" Spacing="8">
                                     <controls:DialGauge Width="180"
@@ -314,7 +314,7 @@
                                                         ShowTicks="False"
                                                         NeedleBrush="#0891B2"
                                                         PivotBrush="#164E63" />
-                                    <TextBlock HorizontalAlignment="Center" Text="Needle only" />
+                                    <TextBlock HorizontalAlignment="Center" Text="仅显示指针" />
                                 </StackPanel>
                             </Grid>
                         </controls:AvioraCard>
@@ -335,7 +335,7 @@
                                                         TickLabelFontWeight="Bold"
                                                         TickBrush="#16A34A"
                                                         NeedleBrush="#EF4444" />
-                                    <TextBlock HorizontalAlignment="Center" Text="Default size" />
+                                    <TextBlock HorizontalAlignment="Center" Text="默认尺寸" />
                                 </StackPanel>
                                 <StackPanel Grid.Column="1" HorizontalAlignment="Center" Spacing="8">
                                     <controls:DialGauge Width="150"
@@ -348,7 +348,7 @@
                                                         TickLabelFormat="0.00"
                                                         TickBrush="#F97316"
                                                         NeedleBrush="#2563EB" />
-                                    <TextBlock HorizontalAlignment="Center" Text="Compact range" />
+                                    <TextBlock HorizontalAlignment="Center" Text="紧凑量程" />
                                 </StackPanel>
                             </Grid>
                         </controls:AvioraCard>
@@ -356,7 +356,7 @@
                 </ScrollViewer>
             </TabItem>
 
-            <TabItem Header="Transitions">
+            <TabItem Header="过渡动画">
                 <ScrollViewer HorizontalScrollBarVisibility="Disabled">
                     <controls:AvioraCard Margin="0,16,4,24"
                                          HorizontalAlignment="Stretch"
@@ -365,7 +365,7 @@
                               RowSpacing="14">
                             <TextBlock FontSize="18"
                                        FontWeight="SemiBold"
-                                       Text="Opt-in transitions" />
+                                       Text="按需开启过渡动画" />
 
                             <StackPanel Grid.Row="1" HorizontalAlignment="Center" Spacing="8">
                                 <controls:DialGauge Width="300"
@@ -375,7 +375,7 @@
                                                     TickLabelBrush="#0E7490"
                                                     NeedleBrush="{Binding TransitionNeedleBrush}"
                                                     PivotBrush="#164E63" />
-                                <TextBlock HorizontalAlignment="Center" Text="Immediate (default)" />
+                                <TextBlock HorizontalAlignment="Center" Text="立即生效（默认）" />
                             </StackPanel>
 
                             <StackPanel Grid.Row="2"
@@ -397,7 +397,7 @@
                                         </Transitions>
                                     </controls:DialGauge.Transitions>
                                 </controls:DialGauge>
-                                <TextBlock HorizontalAlignment="Center" Text="Value + needle transition" />
+                                <TextBlock HorizontalAlignment="Center" Text="数值与指针平滑过渡" />
                             </StackPanel>
 
                             <StackPanel Grid.Row="3"
@@ -405,23 +405,23 @@
                                         Orientation="Horizontal"
                                         Spacing="8">
                                 <Button Command="{Binding ToggleTransitionValueCommand}"
-                                        Content="Change value" />
+                                        Content="切换数值" />
                                 <Button Command="{Binding ToggleTransitionNeedleCommand}"
-                                        Content="Change needle" />
+                                        Content="切换指针颜色" />
                             </StackPanel>
                         </Grid>
                     </controls:AvioraCard>
                 </ScrollViewer>
             </TabItem>
 
-            <TabItem Header="Zones &amp; Content">
+            <TabItem Header="区段与中心插槽">
                 <ScrollViewer HorizontalScrollBarVisibility="Disabled">
                     <controls:AvioraCard Margin="0,16,4,24" HorizontalAlignment="Stretch">
                         <StackPanel Spacing="16">
                             <StackPanel Spacing="3">
-                                <TextBlock FontSize="18" FontWeight="SemiBold" Text="Custom angles, GaugeZone bands &amp; center slot" />
+                                <TextBlock FontSize="18" FontWeight="SemiBold" Text="自定义角度、GaugeZone 区段与中心内容插槽" />
                                 <TextBlock Opacity="0.65"
-                                           Text="DialGauge inherits RangeBase in 0.8.0 and supports arbitrary StartAngle/SweepAngle, GaugeZone segments, ActiveArcBrush, and centered XAML content."
+                                           Text="DialGauge 继承自 RangeBase，支持任意 StartAngle/SweepAngle、GaugeZone 色带、ActiveArcBrush 与居中自定义 XAML 内容。"
                                            TextWrapping="Wrap" />
                             </StackPanel>
 
@@ -449,7 +449,7 @@
                                     <TextBlock HorizontalAlignment="Center"
                                                FontSize="11"
                                                Opacity="0.65"
-                                               Text="System load" />
+                                               Text="系统负载" />
                                 </StackPanel>
                             </controls:DialGauge>
 

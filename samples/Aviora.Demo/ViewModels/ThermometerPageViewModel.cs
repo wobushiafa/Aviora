@@ -47,14 +47,14 @@ public partial class ThermometerPageViewModel : DemoPageViewModel
     private IBrush _animatedBrush = CoolBrush;
 
     public ThermometerPageViewModel()
-        : base("Thermometer")
+        : base("温度计")
     {
         RangeOptions =
         [
-            new ThermometerRangeOption("Temperature", -20, 120),
-            new ThermometerRangeOption("Percentage", 0, 100),
-            new ThermometerRangeOption("Pressure", 0, 250),
-            new ThermometerRangeOption("Bipolar", -100, 100),
+            new ThermometerRangeOption("温度 (-20 ~ 120)", -20, 120),
+            new ThermometerRangeOption("百分比 (0 ~ 100)", 0, 100),
+            new ThermometerRangeOption("压强 (0 ~ 250)", 0, 250),
+            new ThermometerRangeOption("双极性 (-100 ~ 100)", -100, 100),
         ];
         _selectedRange = RangeOptions[0];
     }

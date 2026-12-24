@@ -9,10 +9,10 @@ public partial class LoadingPageViewModel : DemoPageViewModel
     private readonly ILoadingService _loadingService;
 
     [ObservableProperty]
-    private string _operationStatus = "Ready";
+    private string _operationStatus = "就绪";
 
     public LoadingPageViewModel(ILoadingService loadingService)
-        : base("Loading")
+        : base("加载指示")
     {
         _loadingService = loadingService;
     }
@@ -20,22 +20,22 @@ public partial class LoadingPageViewModel : DemoPageViewModel
     [RelayCommand]
     private async Task RunGlobalLoadingAsync()
     {
-        OperationStatus = "Refreshing";
+        OperationStatus = "正在刷新";
         await _loadingService.RunAsync(
             async cancellationToken => await Task.Delay(1600, cancellationToken),
-            new LoadingRequest("Refreshing workspace"));
-        OperationStatus = "Completed";
+            new LoadingRequest("正在刷新工作区"));
+        OperationStatus = "已完成";
     }
 
     [RelayCommand]
     private async Task RunConcurrentLoadingAsync()
     {
-        OperationStatus = "Running two operations";
-        using (ILoadingSession first = _loadingService.Show(new LoadingRequest("Loading account data")))
+        OperationStatus = "正在并发执行两个任务";
+        using (ILoadingSession first = _loadingService.Show(new LoadingRequest("正在加载账户数据")))
         {
             Task firstOperation = Task.Delay(1800);
             await Task.Delay(300);
-            using (ILoadingSession second = _loadingService.Show(new LoadingRequest("Synchronizing notifications")))
+            using (ILoadingSession second = _loadingService.Show(new LoadingRequest("正在同步通知消息")))
             {
                 await Task.Delay(800);
             }
@@ -43,6 +43,6 @@ public partial class LoadingPageViewModel : DemoPageViewModel
             await firstOperation;
         }
 
-        OperationStatus = "Both completed";
+        OperationStatus = "两个任务均已完成";
     }
 }
