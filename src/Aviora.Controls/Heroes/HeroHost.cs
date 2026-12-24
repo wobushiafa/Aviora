@@ -255,8 +255,16 @@ public class HeroHost : ContentControl
     }
 
     /// <inheritdoc />
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        LayoutUpdated += OnHostLayoutUpdated;
+    }
+
+    /// <inheritdoc />
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
+        LayoutUpdated -= OnHostLayoutUpdated;
         _animationFrameRequested = false;
         CancelAllFlights();
         ClearDepartures();
@@ -312,13 +320,24 @@ public class HeroHost : ContentControl
             return;
         }
 
+        // Never measure or start a flight synchronously inside BoundsProperty.Changed / ArrangeCore,
+        // because newly inserted or newly visible ancestors (e.g. Margin/Padding wrappers) have not
+        // yet written their final Bounds. Wait for LayoutUpdated / Render after the layout pass settles.
         for (int i = 0; i < _pendingArrivals.Count; i++)
         {
             if (ReferenceEquals(_pendingArrivals[i].Participant, participant))
             {
-                ProcessPendingArrivals();
+                ScheduleArrivalProcessing(DispatcherPriority.Render);
                 return;
             }
+        }
+    }
+
+    private void OnHostLayoutUpdated(object? sender, EventArgs e)
+    {
+        if (_pendingArrivals.Count > 0)
+        {
+            ProcessPendingArrivals();
         }
     }
 
@@ -530,9 +549,37 @@ public class HeroHost : ContentControl
                 continue;
             }
 
-            if (!participant.TryGetCurrentBoundsInHost(this, out Rect destBounds))
+            if (HeroParticipantHelpers.HasPendingLayoutInAncestorChain(participant.Control, this) ||
+                !participant.TryGetCurrentBoundsInHost(this, out Rect destBounds))
             {
-                if (arrival.RetryCount < 2)
+                if (arrival.RetryCount < 4)
+                {
+                    retryLater.Add(arrival with { RetryCount = arrival.RetryCount + 1 });
+                }
+                else if (arrival.HasPendingHide)
+                {
+                    participant.EndFlightPlaceholderHide();
+                }
+
+                continue;
+            }
+
+            if (_departures.Remove(tag, out DepartureRecord? departure))
+            {
+                if (arrival.HasPendingHide)
+                {
+                    participant.EndFlightPlaceholderHide();
+                }
+
+                departure.StopExpiry();
+                StartFlight(departure, participant, destBounds);
+                continue;
+            }
+
+            IHeroParticipant? peer = FindVisiblePeer(participant, tag);
+            if (peer is not null && HeroParticipantHelpers.HasPendingLayoutInAncestorChain(peer.Control, this))
+            {
+                if (arrival.RetryCount < 4)
                 {
                     retryLater.Add(arrival with { RetryCount = arrival.RetryCount + 1 });
                 }
@@ -549,14 +596,6 @@ public class HeroHost : ContentControl
                 participant.EndFlightPlaceholderHide();
             }
 
-            if (_departures.Remove(tag, out DepartureRecord? departure))
-            {
-                departure.StopExpiry();
-                StartFlight(departure, participant, destBounds);
-                continue;
-            }
-
-            IHeroParticipant? peer = FindVisiblePeer(participant, tag);
             if (peer is not null && peer.TryGetCurrentBoundsInHost(this, out Rect peerBounds))
             {
                 DepartureRecord peerDeparture = new(
@@ -575,7 +614,7 @@ public class HeroHost : ContentControl
         if (retryLater.Count > 0)
         {
             _pendingArrivals.AddRange(retryLater);
-            ScheduleArrivalProcessing(DispatcherPriority.Loaded);
+            ScheduleArrivalProcessing(DispatcherPriority.Render);
         }
     }
 
@@ -1180,6 +1219,10 @@ public class HeroHost : ContentControl
             {
                 Source = _flightDestSnapshot,
                 Stretch = Stretch.Fill,
+                // Match the initial compositor fade value (0.0) when cross-fading with sourceImage so
+                // Visual.SynchronizeCompositionProperties does not overwrite CompositionVisual.Opacity
+                // and cancel the GPU fade-in animation during the shuttle's first layout pass.
+                Opacity = sourceImage is not null ? 0.0 : 1.0,
             };
             RenderOptions.SetBitmapInterpolationMode(destImage, BitmapInterpolationMode.MediumQuality);
             container.Children.Add(destImage);
@@ -1217,6 +1260,7 @@ public class HeroHost : ContentControl
             CornerRadius = destinationCornerRadius,
             ClipToBounds = true,
             IsHitTestVisible = false,
+            RenderTransformOrigin = RelativePoint.TopLeft,
             Child = shuttleContent,
         };
         Canvas.SetLeft(shuttle, 0);

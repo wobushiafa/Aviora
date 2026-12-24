@@ -16,7 +16,8 @@ namespace Aviora.Controls;
 internal readonly record struct SavedCompositionTransform(
     Vector3D CenterPoint,
     Vector3D Translation,
-    Vector3D Scale);
+    Vector3D Scale,
+    IDisposable? RenderTransformOriginOverride);
 
 internal interface IHeroParticipant
 {
@@ -103,10 +104,32 @@ internal static class HeroParticipantHelpers
         return false;
     }
 
+    public static bool HasPendingLayoutInAncestorChain(Control control, Visual host)
+    {
+        Visual? current = control;
+        while (current is not null)
+        {
+            if (current is Layoutable layoutable && (!layoutable.IsMeasureValid || !layoutable.IsArrangeValid))
+            {
+                return true;
+            }
+
+            if (ReferenceEquals(current, host))
+            {
+                break;
+            }
+
+            current = current.GetVisualParent();
+        }
+
+        return false;
+    }
+
     public static void RestoreCompositionTransform(CompositionVisual visual, in SavedCompositionTransform saved)
     {
         visual.StopAnimation(OverlayCompositionAnimator.TranslationPropertyName);
         visual.StopAnimation(OverlayCompositionAnimator.ScalePropertyName);
+        saved.RenderTransformOriginOverride?.Dispose();
         visual.CenterPoint = saved.CenterPoint;
         OverlayCompositionAnimator.SetTranslationForced(visual, saved.Translation);
         OverlayCompositionAnimator.SetScaleForced(visual, saved.Scale);
@@ -306,7 +329,11 @@ internal sealed class AttachedHeroParticipant : IHeroParticipant
             return saved;
         }
 
-        return new SavedCompositionTransform(visual.CenterPoint, visual.Translation, visual.Scale);
+        IDisposable? originOverride = _control.SetValue(
+            Visual.RenderTransformOriginProperty,
+            RelativePoint.TopLeft,
+            BindingPriority.Animation);
+        return new SavedCompositionTransform(visual.CenterPoint, visual.Translation, visual.Scale, originOverride);
     }
 
     public bool BeginCoordinatedDeparture(HeroDepartureSession session, out TimeSpan directFlightDuration)
@@ -477,8 +504,13 @@ internal sealed class AttachedHeroParticipant : IHeroParticipant
             return;
         }
 
-        if (_control.IsEffectivelyVisible && TryGetCurrentBoundsInHost(_host, out _))
+        if (_control.IsEffectivelyVisible)
         {
+            if (!HeroParticipantHelpers.HasPendingLayoutInAncestorChain(_control, _host))
+            {
+                TryGetCurrentBoundsInHost(_host, out _);
+            }
+
             _host.NotifyHeroLaidOut(this);
         }
 

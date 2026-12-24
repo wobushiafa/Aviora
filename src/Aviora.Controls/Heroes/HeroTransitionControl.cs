@@ -198,8 +198,11 @@ public class HeroTransitionControl : ContentControl
         if (OverlayCompositionAnimator.TryGetVisual(_outgoingImage, out CompositionVisual? outgoingVisual) &&
             OverlayCompositionAnimator.TryGetVisual(_presenter, out CompositionVisual? presenterVisual))
         {
+            // Match each control's managed Opacity to the animation start value so subsequent
+            // Visual.SynchronizeCompositionProperties calls during incoming-content layout
+            // short-circuit instead of cancelling the running compositor opacity animation.
             _outgoingImage.SetCurrentValue(Visual.OpacityProperty, 1.0);
-            _presenter.SetCurrentValue(Visual.OpacityProperty, 1.0);
+            _presenter.SetCurrentValue(Visual.OpacityProperty, newContent is null ? 1.0 : 0.0);
             StartCompositionTransition(outgoingVisual!, presenterVisual!, outgoingSize, newContent is null);
             return;
         }

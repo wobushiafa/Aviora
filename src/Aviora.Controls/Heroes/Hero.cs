@@ -252,7 +252,11 @@ public class Hero : ContentControl, IHeroParticipant
             return saved;
         }
 
-        return new SavedCompositionTransform(visual.CenterPoint, visual.Translation, visual.Scale);
+        IDisposable? originOverride = SetValue(
+            RenderTransformOriginProperty,
+            RelativePoint.TopLeft,
+            BindingPriority.Animation);
+        return new SavedCompositionTransform(visual.CenterPoint, visual.Translation, visual.Scale, originOverride);
     }
 
     bool IHeroParticipant.BeginCoordinatedDeparture(HeroDepartureSession session, out TimeSpan directFlightDuration)
@@ -437,8 +441,13 @@ public class Hero : ContentControl, IHeroParticipant
             return;
         }
 
-        if (IsEffectivelyVisible && TryGetCurrentBoundsInHost(_host, out _))
+        if (IsEffectivelyVisible)
         {
+            if (!HeroParticipantHelpers.HasPendingLayoutInAncestorChain(this, _host))
+            {
+                TryGetCurrentBoundsInHost(_host, out _);
+            }
+
             _host.NotifyHeroLaidOut(this);
         }
 

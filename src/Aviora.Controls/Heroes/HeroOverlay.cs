@@ -358,6 +358,9 @@ public class HeroOverlay : ContentControl
         Easing easing = TransitionEasing ?? DefaultEasing;
         TimeSpan fadeDuration = TransitionDuration;
 
+        // Keep managed Visual.Opacity aligned with the animation start value so layout-triggered
+        // SynchronizeCompositionProperties calls do not overwrite and cancel the GPU fade.
+        _backdrop?.SetCurrentValue(Visual.OpacityProperty, (double)from);
         OverlayCompositionAnimator.AnimateOpacity(backdropVisual, from, to, fadeDuration, easing);
 
         if (keepPresenterOpaque)
@@ -368,6 +371,7 @@ public class HeroOverlay : ContentControl
         }
         else
         {
+            _presenter?.SetCurrentValue(Visual.OpacityProperty, (double)from);
             OverlayCompositionAnimator.AnimateOpacity(presenterVisual, from, to, fadeDuration, easing);
         }
 

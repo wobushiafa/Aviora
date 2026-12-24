@@ -1948,6 +1948,158 @@ public class HeroTests
         }
     }
 
+    [AvaloniaFact]
+    public void First_open_fullscreen_hero_inside_margined_panel_uses_settled_post_layout_bounds()
+    {
+        Hero sourceHero = CreateSizedHero("fs-margin", 20, 30, 120, 80, Brushes.Teal);
+        Hero overlayHero = new()
+        {
+            Tag = "fs-margin",
+            CornerRadius = new CornerRadius(20),
+            Content = new Border { Background = Brushes.Teal, CornerRadius = new CornerRadius(20) },
+        };
+
+        Panel marginedPanel = new()
+        {
+            Margin = new Thickness(40),
+            Children = { overlayHero },
+        };
+
+        HeroOverlay overlay = new()
+        {
+            TransitionDuration = TimeSpan.FromMilliseconds(220),
+            Content = marginedPanel,
+        };
+
+        Grid root = new();
+        root.Children.Add(CreateCanvasWithChild(sourceHero));
+        root.Children.Add(overlay);
+
+        HeroHost host = new() { Duration = TimeSpan.FromMilliseconds(220), Content = root };
+        Window window = new() { Width = 600, Height = 400, Content = host };
+
+        List<HeroFlightEventArgs> started = [];
+        host.HeroFlightStarted += (_, args) => started.Add(args);
+
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            // Very first open: marginedPanel and overlayHero have never been laid out before!
+            overlay.IsOpen = true;
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Single(started);
+            Assert.True(overlayHero.TryGetCurrentBoundsInHost(host, out Rect settledBounds));
+            Assert.Equal(40, settledBounds.X, 1);
+            Assert.Equal(40, settledBounds.Y, 1);
+            Assert.Equal(settledBounds, started[0].DestinationBounds);
+        }
+        finally
+        {
+            host.CancelAllFlights();
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public void Morphing_hero_inside_fresh_padded_ancestor_uses_settled_bounds_and_keeps_shuttle_center_point()
+    {
+        Hero compactHero = new()
+        {
+            Tag = "profile-avatar",
+            Width = 56,
+            Height = 56,
+            CornerRadius = new CornerRadius(28),
+            Content = new Border { Background = Brushes.Teal, CornerRadius = new CornerRadius(28) },
+        };
+
+        StackPanel compactView = new()
+        {
+            Orientation = Orientation.Horizontal,
+            Children = { compactHero },
+        };
+
+        HeroTransitionControl transition = new()
+        {
+            VerticalAlignment = VerticalAlignment.Top,
+            TransitionDuration = TimeSpan.FromMilliseconds(180),
+            TransitionMode = HeroContentTransitionMode.Fade,
+            Content = compactView,
+        };
+
+        HeroHost host = new()
+        {
+            Duration = TimeSpan.FromMilliseconds(320),
+            Content = new Border { Padding = new Thickness(24), Child = transition },
+        };
+        Window window = new() { Width = 600, Height = 400, Content = host };
+
+        List<HeroFlightEventArgs> started = [];
+        host.HeroFlightStarted += (_, args) => started.Add(args);
+
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            Hero expandedHero = new()
+            {
+                Tag = "profile-avatar",
+                Width = 112,
+                Height = 96,
+                CornerRadius = new CornerRadius(12),
+                Content = new Border { Background = Brushes.Teal, CornerRadius = new CornerRadius(12) },
+            };
+            Grid expandedGrid = new()
+            {
+                ColumnDefinitions = ColumnDefinitions.Parse("Auto,*"),
+                Children = { expandedHero },
+            };
+            Border expandedCard = new()
+            {
+                Padding = new Thickness(16),
+                CornerRadius = new CornerRadius(12),
+                Child = expandedGrid,
+            };
+
+            transition.Content = expandedCard;
+            Dispatcher.UIThread.RunJobs();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+
+            Assert.Single(started);
+            Assert.True(expandedHero.TryGetCurrentBoundsInHost(host, out Rect settledBounds));
+            Assert.Equal(new Rect(24, 24, 56, 56), started[0].SourceBounds);
+            Assert.Equal(new Rect(40, 40, 112, 96), settledBounds);
+            Assert.Equal(settledBounds, started[0].DestinationBounds);
+
+            Canvas overlayLayer = host.GetTemplateDescendants()
+                .OfType<Canvas>()
+                .Single(c => c.Name == HeroHost.OverlayLayerPartName);
+            Border shuttle = Assert.IsType<Border>(Assert.Single(overlayLayer.Children));
+            Assert.Equal(RelativePoint.TopLeft, shuttle.RenderTransformOrigin);
+            CompositionVisual? shuttleVisual = ElementComposition.GetElementVisual(shuttle);
+            if (shuttleVisual is not null)
+            {
+                Assert.Equal(new Vector3D(0, 0, 0), shuttleVisual.CenterPoint);
+            }
+
+            // Ensure dest snapshot Image starts at Opacity 0.0 so layout composition sync never cancels its fade-in.
+            Panel shuttleContent = Assert.IsType<Panel>(shuttle.Child);
+            Assert.Equal(2, shuttleContent.Children.Count);
+            Image sourceImg = Assert.IsType<Image>(shuttleContent.Children[0]);
+            Image destImg = Assert.IsType<Image>(shuttleContent.Children[1]);
+            Assert.Equal(1.0, sourceImg.Opacity);
+            Assert.Equal(0.0, destImg.Opacity);
+        }
+        finally
+        {
+            host.CancelAllFlights();
+            window.Close();
+        }
+    }
+
     private sealed class SimpleSubject<T>(T initial) : IObservable<T>
     {
         private readonly List<IObserver<T>> _observers = [];
