@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Animation.Easings;
 using Avalonia.Controls;
 using Avalonia.Controls.Metadata;
 using Avalonia.Controls.Presenters;
@@ -58,6 +59,25 @@ public class AvioraHost : ContentControl
     public static readonly StyledProperty<bool> IsHeroEnabledProperty =
         AvaloniaProperty.Register<AvioraHost, bool>(nameof(IsHeroEnabled), true);
 
+    /// <summary>Defines the <see cref="HeroDuration"/> property.</summary>
+    public static readonly StyledProperty<TimeSpan> HeroDurationProperty =
+        AvaloniaProperty.Register<AvioraHost, TimeSpan>(
+            nameof(HeroDuration),
+            TimeSpan.FromMilliseconds(320),
+            validate: value => value >= TimeSpan.Zero);
+
+    /// <summary>Defines the <see cref="HeroFlightMode"/> property.</summary>
+    public static readonly StyledProperty<HeroFlightMode> HeroFlightModeProperty =
+        AvaloniaProperty.Register<AvioraHost, HeroFlightMode>(nameof(HeroFlightMode), HeroFlightMode.Arc);
+
+    /// <summary>Defines the <see cref="HeroShuttleMode"/> property.</summary>
+    public static readonly StyledProperty<HeroShuttleMode> HeroShuttleModeProperty =
+        AvaloniaProperty.Register<AvioraHost, HeroShuttleMode>(nameof(HeroShuttleMode), HeroShuttleMode.Snapshot);
+
+    /// <summary>Defines the <see cref="HeroEasing"/> property.</summary>
+    public static readonly StyledProperty<Easing?> HeroEasingProperty =
+        AvaloniaProperty.Register<AvioraHost, Easing?>(nameof(HeroEasing));
+
     /// <summary>Defines the <see cref="IsDrawerEnabled"/> property.</summary>
     public static readonly StyledProperty<bool> IsDrawerEnabledProperty =
         AvaloniaProperty.Register<AvioraHost, bool>(nameof(IsDrawerEnabled), true);
@@ -104,6 +124,10 @@ public class AvioraHost : ContentControl
         ToastServiceProperty.Changed.AddClassHandler<AvioraHost>((host, _) => host.SynchronizeHosts());
         LoadingServiceProperty.Changed.AddClassHandler<AvioraHost>((host, _) => host.SynchronizeHosts());
         IsHeroEnabledProperty.Changed.AddClassHandler<AvioraHost>((host, _) => host.SynchronizeHosts());
+        HeroDurationProperty.Changed.AddClassHandler<AvioraHost>((host, _) => host.ApplyHeroDuration());
+        HeroFlightModeProperty.Changed.AddClassHandler<AvioraHost>((host, _) => host.ApplyHeroFlightMode());
+        HeroShuttleModeProperty.Changed.AddClassHandler<AvioraHost>((host, _) => host.ApplyHeroShuttleMode());
+        HeroEasingProperty.Changed.AddClassHandler<AvioraHost>((host, _) => host.ApplyHeroEasing());
         IsDrawerEnabledProperty.Changed.AddClassHandler<AvioraHost>((host, _) => host.SynchronizeHosts());
         IsDialogEnabledProperty.Changed.AddClassHandler<AvioraHost>((host, _) => host.SynchronizeHosts());
         IsLoadingEnabledProperty.Changed.AddClassHandler<AvioraHost>((host, _) => host.SynchronizeHosts());
@@ -151,6 +175,34 @@ public class AvioraHost : ContentControl
     {
         get => GetValue(IsHeroEnabledProperty);
         set => SetValue(IsHeroEnabledProperty, value);
+    }
+
+    /// <summary>Gets or sets the default flight duration forwarded to the embedded <see cref="HeroHost"/>.</summary>
+    public TimeSpan HeroDuration
+    {
+        get => GetValue(HeroDurationProperty);
+        set => SetValue(HeroDurationProperty, value);
+    }
+
+    /// <summary>Gets or sets the default flight interpolation mode forwarded to the embedded <see cref="HeroHost"/>.</summary>
+    public HeroFlightMode HeroFlightMode
+    {
+        get => GetValue(HeroFlightModeProperty);
+        set => SetValue(HeroFlightModeProperty, value);
+    }
+
+    /// <summary>Gets or sets the default shuttle rendering mode forwarded to the embedded <see cref="HeroHost"/>.</summary>
+    public HeroShuttleMode HeroShuttleMode
+    {
+        get => GetValue(HeroShuttleModeProperty);
+        set => SetValue(HeroShuttleModeProperty, value);
+    }
+
+    /// <summary>Gets or sets an optional default easing override forwarded to the embedded <see cref="HeroHost"/>.</summary>
+    public Easing? HeroEasing
+    {
+        get => GetValue(HeroEasingProperty);
+        set => SetValue(HeroEasingProperty, value);
     }
 
     /// <summary>Gets or sets whether the drawer presentation layer is enabled and attached.</summary>
@@ -290,7 +342,77 @@ public class AvioraHost : ContentControl
         _templateToastHost = e.NameScope.Find<ToastHost>(ToastHostPartName);
         _contentPresenter = e.NameScope.Find<ContentPresenter>(ContentPresenterPartName);
 
+        SynchronizeHeroHostProperties();
         SynchronizeHosts();
+    }
+
+    private void SynchronizeHeroHostProperties()
+    {
+        if (_templateHeroHost is null)
+        {
+            return;
+        }
+
+        if (IsSet(HeroDurationProperty))
+        {
+            ApplyHeroDuration();
+        }
+
+        if (IsSet(HeroFlightModeProperty))
+        {
+            ApplyHeroFlightMode();
+        }
+
+        if (IsSet(HeroShuttleModeProperty))
+        {
+            ApplyHeroShuttleMode();
+        }
+
+        if (IsSet(HeroEasingProperty))
+        {
+            ApplyHeroEasing();
+        }
+    }
+
+    private void ApplyHeroDuration()
+    {
+        if (_templateHeroHost is not null)
+        {
+            _templateHeroHost.Duration = HeroDuration;
+        }
+    }
+
+    private void ApplyHeroFlightMode()
+    {
+        if (_templateHeroHost is not null)
+        {
+            _templateHeroHost.FlightMode = HeroFlightMode;
+        }
+    }
+
+    private void ApplyHeroShuttleMode()
+    {
+        if (_templateHeroHost is not null)
+        {
+            _templateHeroHost.ShuttleMode = HeroShuttleMode;
+        }
+    }
+
+    private void ApplyHeroEasing()
+    {
+        if (_templateHeroHost is null)
+        {
+            return;
+        }
+
+        if (HeroEasing is { } easing)
+        {
+            _templateHeroHost.Easing = easing;
+        }
+        else
+        {
+            _templateHeroHost.ClearValue(HeroHost.EasingProperty);
+        }
     }
 
     /// <inheritdoc />

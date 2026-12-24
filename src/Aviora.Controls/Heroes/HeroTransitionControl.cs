@@ -4,10 +4,10 @@ using Avalonia.Animation.Easings;
 using Avalonia.Controls;
 using Avalonia.Controls.Metadata;
 using Avalonia.Controls.Primitives;
+using Avalonia.Data;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Rendering.Composition;
-using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Aviora.Controls.Presentation;
 
@@ -61,7 +61,7 @@ public class HeroTransitionControl : ContentControl
     private readonly TranslateTransform _outTranslate = new(0, 0);
     private readonly TranslateTransform _inTranslate = new(0, 0);
     private RenderTargetBitmap? _outgoingBitmap;
-    private DispatcherTimer? _completionTimer;
+    private IDisposable? _completionSchedule;
     private bool _isTransitioning;
     private bool _frameRequested;
     private long _startTimestamp;
@@ -284,17 +284,15 @@ public class HeroTransitionControl : ContentControl
             }
         }
 
-        DispatcherTimer timer = new() { Interval = duration };
-        timer.Tick += (_, _) =>
+        IDisposable? schedule = null;
+        schedule = CompositionCompletionClock.Schedule(this, duration, () =>
         {
-            timer.Stop();
-            if (ReferenceEquals(_completionTimer, timer))
+            if (ReferenceEquals(_completionSchedule, schedule))
             {
                 StopTransition();
             }
-        };
-        _completionTimer = timer;
-        timer.Start();
+        });
+        _completionSchedule = schedule;
     }
 
     private void RequestNextFrame()
@@ -413,8 +411,8 @@ public class HeroTransitionControl : ContentControl
     {
         _isTransitioning = false;
         PseudoClasses.Set(":transitioning", false);
-        _completionTimer?.Stop();
-        _completionTimer = null;
+        _completionSchedule?.Dispose();
+        _completionSchedule = null;
 
         if (_presenter is not null)
         {
@@ -445,18 +443,25 @@ public class HeroTransitionControl : ContentControl
 
     private RenderTargetBitmap? CaptureOutgoingSnapshot(Control presenter)
     {
-        List<(Hero Hero, double SavedOpacity)>? hiddenHeroes = null;
+        List<IDisposable>? hideOverrides = null;
 
         HeroHost? host = this.FindAncestorOfType<HeroHost>();
         if (host is { IsAnimationEnabled: true })
         {
-            foreach (Hero hero in presenter.GetVisualDescendants().OfType<Hero>())
+            List<IHeroParticipant> participants = [];
+            HeroParticipantHelpers.CollectParticipantsInScope(presenter, host, participants);
+            for (int i = 0; i < participants.Count; i++)
             {
-                if (hero.IsHeroEnabled && hero.IsEffectivelyVisible && hero.Tag is not null)
+                IHeroParticipant participant = participants[i];
+                if (participant.IsHeroEnabled &&
+                    participant.Control.IsEffectivelyVisible &&
+                    participant.EffectiveKey is not null)
                 {
-                    hiddenHeroes ??= [];
-                    hiddenHeroes.Add((hero, hero.Opacity));
-                    hero.SetCurrentValue(Visual.OpacityProperty, 0.0);
+                    hideOverrides ??= [];
+                    if (participant.Control.SetValue(Visual.OpacityProperty, 0.0, BindingPriority.Animation) is { } hideOverride)
+                    {
+                        hideOverrides.Add(hideOverride);
+                    }
                 }
             }
         }
@@ -467,11 +472,11 @@ public class HeroTransitionControl : ContentControl
         }
         finally
         {
-            if (hiddenHeroes is not null)
+            if (hideOverrides is not null)
             {
-                foreach ((Hero hero, double savedOpacity) in hiddenHeroes)
+                for (int i = 0; i < hideOverrides.Count; i++)
                 {
-                    hero.SetCurrentValue(Visual.OpacityProperty, savedOpacity);
+                    hideOverrides[i].Dispose();
                 }
             }
         }

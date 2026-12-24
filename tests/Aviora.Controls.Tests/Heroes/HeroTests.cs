@@ -5,9 +5,11 @@ using Avalonia.Animation.Easings;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
+using Avalonia.Data;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
@@ -1412,6 +1414,564 @@ public class HeroTests
         finally
         {
             window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public void HeroDepartureSession_coordinates_direct_exit_in_custom_container_without_HeroOverlay()
+    {
+        Hero cardHero = CreateSizedHero("custom-session", 20, 20, 120, 80, Brushes.OrangeRed);
+        Hero modalHero = CreateSizedHero("custom-session", 40, 40, 460, 280, Brushes.Teal);
+        cardHero.ShuttleMode = HeroShuttleMode.Direct;
+        modalHero.ShuttleMode = HeroShuttleMode.Direct;
+
+        Border customModal = new()
+        {
+            Background = Brushes.Black,
+            Child = CreateCanvasWithChild(modalHero),
+        };
+
+        Grid root = new();
+        root.Children.Add(CreateCanvasWithChild(cardHero));
+        root.Children.Add(customModal);
+
+        HeroHost host = new()
+        {
+            Duration = TimeSpan.FromMilliseconds(240),
+            Content = root,
+        };
+        Window window = new() { Width = 600, Height = 400, Content = host };
+
+        HeroFlightEventArgs? completedArgs = null;
+        host.HeroFlightCompleted += (_, args) => completedArgs = args;
+
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            host.CancelAllFlights();
+            completedArgs = null;
+
+            using HeroDepartureSession session = host.BeginCoordinatedDeparture(customModal);
+
+            Assert.True(session.HasDirectFlights);
+            Assert.Equal(TimeSpan.FromMilliseconds(240), session.MaxDirectFlightDuration);
+            Assert.Same(modalHero, Assert.Single(session.DirectFlightControls));
+            Assert.False(session.IsCompleted);
+            Assert.Equal(1, host.ActiveFlightCount);
+            Assert.True(modalHero.IsDirectFlightActive);
+            Assert.True(modalHero.IsInFlight);
+            Assert.Equal(0.0, cardHero.Opacity);
+            Assert.True(cardHero.IsInFlight);
+
+            customModal.IsVisible = false;
+            session.Complete();
+
+            Assert.True(session.IsCompleted);
+            Assert.Equal(0, host.ActiveFlightCount);
+            Assert.False(modalHero.IsDirectFlightActive);
+            Assert.False(modalHero.IsInFlight);
+            Assert.Equal(1.0, cardHero.Opacity);
+            Assert.False(cardHero.IsInFlight);
+            Assert.NotNull(completedArgs);
+            Assert.False(completedArgs!.IsCancelled);
+            Assert.Equal(HeroShuttleMode.Direct, completedArgs.ShuttleMode);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task HeroOverlay_direct_exit_fades_non_hero_chrome_siblings_and_restores_on_close()
+    {
+        Hero sourceHero = CreateSizedHero("chrome-direct", 20, 20, 120, 80, Brushes.OrangeRed);
+        Hero overlayHero = CreateSizedHero("chrome-direct", 40, 40, 440, 260, Brushes.Teal);
+        sourceHero.ShuttleMode = HeroShuttleMode.Direct;
+        overlayHero.ShuttleMode = HeroShuttleMode.Direct;
+
+        Border topToolbar = new()
+        {
+            Background = Brushes.White,
+            Height = 40,
+            VerticalAlignment = VerticalAlignment.Top,
+            Opacity = 0.85,
+        };
+        Button closeButton = new()
+        {
+            Content = "Close",
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Top,
+        };
+
+        Grid overlayContent = new();
+        overlayContent.Children.Add(CreateCanvasWithChild(overlayHero));
+        overlayContent.Children.Add(topToolbar);
+        overlayContent.Children.Add(closeButton);
+
+        HeroOverlay overlay = new()
+        {
+            IsAnimationEnabled = true,
+            TransitionDuration = TimeSpan.FromMilliseconds(60),
+            Content = overlayContent,
+        };
+
+        Grid root = new();
+        root.Children.Add(CreateCanvasWithChild(sourceHero));
+        root.Children.Add(overlay);
+
+        HeroHost host = new()
+        {
+            Duration = TimeSpan.FromMilliseconds(60),
+            Content = root,
+        };
+        Window window = new() { Width = 600, Height = 400, Content = host };
+
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            overlay.IsOpen = true;
+            await Task.Delay(140);
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            Assert.True(overlay.IsVisible);
+
+            overlay.IsOpen = false;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(1, host.ActiveFlightCount);
+            Assert.Equal(1.0, overlayHero.Opacity);
+
+            await Task.Delay(160);
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+
+            Assert.False(overlay.IsVisible);
+            Assert.Equal(0, host.ActiveFlightCount);
+            Assert.Equal(0.85, topToolbar.Opacity);
+            Assert.Equal(1.0, closeButton.Opacity);
+            Assert.Equal(0.85f, ElementComposition.GetElementVisual(topToolbar)!.Opacity, 2);
+            Assert.Equal(1.0f, ElementComposition.GetElementVisual(closeButton)!.Opacity, 2);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public void HeroOverlay_closes_on_Escape_without_focusable_content_and_suppresses_background_tab_navigation()
+    {
+        Button backgroundButton = new() { Content = "Background Action" };
+        StackPanel backgroundPanel = new() { Children = { backgroundButton } };
+        KeyboardNavigation.SetTabNavigation(backgroundPanel, KeyboardNavigationMode.Continue);
+
+        HeroOverlay overlay = new()
+        {
+            IsAnimationEnabled = false,
+            IsEscapeKeyEnabled = true,
+            Content = new Border { Background = Brushes.Teal, Width = 300, Height = 200 },
+        };
+
+        Grid root = new();
+        root.Children.Add(backgroundPanel);
+        root.Children.Add(overlay);
+
+        Window window = new() { Width = 600, Height = 400, Content = root };
+
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            backgroundButton.Focus();
+
+            overlay.IsOpen = true;
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.True(overlay.IsOpen);
+            Assert.True(overlay.IsVisible);
+            Assert.Equal(KeyboardNavigationMode.None, KeyboardNavigation.GetTabNavigation(backgroundPanel));
+
+            KeyEventArgs escapeArgs = new()
+            {
+                RoutedEvent = InputElement.KeyDownEvent,
+                Key = Key.Escape,
+                Source = backgroundButton,
+            };
+            backgroundButton.RaiseEvent(escapeArgs);
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.True(escapeArgs.Handled);
+            Assert.False(overlay.IsOpen);
+            Assert.False(overlay.IsVisible);
+            Assert.Equal(KeyboardNavigationMode.Continue, KeyboardNavigation.GetTabNavigation(backgroundPanel));
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public void Hero_Key_takes_precedence_over_Tag_and_ignores_application_Tag_changes()
+    {
+        Hero sourceHero = CreateSizedHero("app-tag-a", 10, 20, 80, 60, Brushes.Teal);
+        sourceHero.Key = "shared-hero-key";
+
+        HeroHost host = new()
+        {
+            Duration = TimeSpan.FromMilliseconds(220),
+            Content = CreateCanvasWithChild(sourceHero),
+        };
+        Window window = new() { Width = 600, Height = 400, Content = host };
+
+        List<HeroFlightEventArgs> startedFlights = [];
+        host.HeroFlightStarted += (_, args) => startedFlights.Add(args);
+
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.True(host.IsHeroRegistered("shared-hero-key", sourceHero));
+
+            // Changing Tag while Key is set must not disturb HeroHost registration.
+            sourceHero.Tag = "app-tag-updated";
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(host.IsHeroRegistered("shared-hero-key", sourceHero));
+            Assert.Empty(startedFlights);
+
+            Hero destHero = CreateSizedHero("completely-different-tag", 240, 120, 180, 110, Brushes.Coral);
+            destHero.Key = "shared-hero-key";
+
+            host.Content = CreateCanvasWithChild(destHero);
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Single(startedFlights);
+            Assert.Equal("shared-hero-key", startedFlights[0].Tag);
+            Assert.True(destHero.IsInFlight);
+            Assert.Equal(0.0, destHero.Opacity);
+
+            host.CancelAllFlights();
+            Assert.False(destHero.IsInFlight);
+            Assert.Equal(1.0, destHero.Opacity);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public void Attached_Hero_Key_enables_wrapper_free_snapshot_and_direct_flights_on_plain_controls()
+    {
+        Border sourceBorder = new()
+        {
+            Width = 90,
+            Height = 70,
+            CornerRadius = new CornerRadius(12),
+            Background = Brushes.Teal,
+        };
+        Canvas.SetLeft(sourceBorder, 15);
+        Canvas.SetTop(sourceBorder, 25);
+        Hero.SetKey(sourceBorder, "attached-border");
+
+        HeroHost host = new()
+        {
+            Duration = TimeSpan.FromMilliseconds(220),
+            Content = CreateCanvasWithChild(sourceBorder),
+        };
+        Window window = new() { Width = 600, Height = 400, Content = host };
+
+        List<HeroFlightEventArgs> startedFlights = [];
+        host.HeroFlightStarted += (_, args) => startedFlights.Add(args);
+
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            // Snapshot flight between two plain Borders
+            Border destBorder = new()
+            {
+                Width = 220,
+                Height = 140,
+                CornerRadius = new CornerRadius(20),
+                Background = Brushes.Coral,
+            };
+            Canvas.SetLeft(destBorder, 240);
+            Canvas.SetTop(destBorder, 120);
+            Hero.SetKey(destBorder, "attached-border");
+
+            host.Content = CreateCanvasWithChild(destBorder);
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Single(startedFlights);
+            Assert.Equal("attached-border", startedFlights[0].Tag);
+            Assert.Equal(HeroShuttleMode.Snapshot, startedFlights[0].ShuttleMode);
+            Assert.Equal(1, host.ActiveFlightCount);
+            Assert.Equal(0.0, destBorder.Opacity);
+
+            host.CancelAllFlights();
+            Assert.Equal(0, host.ActiveFlightCount);
+            Assert.Equal(1.0, destBorder.Opacity);
+
+            // Direct mode coordinated departure with plain Border inside HeroOverlay
+            host.ShuttleMode = HeroShuttleMode.Direct;
+            Border cardBorder = new()
+            {
+                Width = 140,
+                Height = 90,
+                CornerRadius = new CornerRadius(12),
+                Background = Brushes.Coral,
+            };
+            Canvas.SetLeft(cardBorder, 20);
+            Canvas.SetTop(cardBorder, 20);
+            Hero.SetKey(cardBorder, "attached-direct-border");
+
+            Border overlayBorder = new()
+            {
+                Width = 420,
+                Height = 260,
+                CornerRadius = new CornerRadius(20),
+                Background = Brushes.SteelBlue,
+            };
+            Canvas.SetLeft(overlayBorder, 50);
+            Canvas.SetTop(overlayBorder, 50);
+            Hero.SetKey(overlayBorder, "attached-direct-border");
+
+            HeroOverlay overlay = new()
+            {
+                TransitionDuration = TimeSpan.FromMilliseconds(220),
+                Content = CreateCanvasWithChild(overlayBorder),
+            };
+
+            Grid combined = new();
+            combined.Children.Add(CreateCanvasWithChild(cardBorder));
+            combined.Children.Add(overlay);
+            host.Content = combined;
+            Dispatcher.UIThread.RunJobs();
+            host.CancelAllFlights();
+
+            overlay.IsOpen = true;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(1, host.ActiveFlightCount);
+            host.CancelAllFlights();
+
+            overlay.IsOpen = false;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(1, host.ActiveFlightCount);
+            Assert.Equal(0.0, cardBorder.Opacity);
+            Assert.Equal(1.0, overlayBorder.Opacity);
+
+            host.CancelAllFlights();
+            Assert.Equal(1.0, cardBorder.Opacity);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public void Placeholder_hide_uses_animation_priority_and_preserves_mid_flight_opacity_binding_updates()
+    {
+        Hero sourceHero = CreateSizedHero("binding-opacity", 10, 20, 80, 60, Brushes.Teal);
+        HeroHost host = new()
+        {
+            Duration = TimeSpan.FromMilliseconds(250),
+            Content = CreateCanvasWithChild(sourceHero),
+        };
+        Window window = new() { Width = 600, Height = 400, Content = host };
+
+        var opacitySubject = new SimpleSubject<double>(0.9);
+
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            Hero destHero = CreateSizedHero("binding-opacity", 240, 120, 180, 100, Brushes.Coral);
+            using IDisposable binding = destHero.Bind(Visual.OpacityProperty, opacitySubject);
+            Assert.Equal(0.9, destHero.Opacity);
+
+            host.Content = CreateCanvasWithChild(destHero);
+            Dispatcher.UIThread.RunJobs();
+
+            Assert.Equal(1, host.ActiveFlightCount);
+            Assert.Equal(0.0, destHero.Opacity);
+
+            // Mutate bound Opacity mid-flight; releasing placeholder hide must reveal 0.45, not stale 0.9.
+            opacitySubject.OnNext(0.45);
+            Assert.Equal(0.0, destHero.Opacity);
+
+            host.CancelAllFlights();
+            Assert.Equal(0.45, destHero.Opacity);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task Direct_flight_preserves_and_restores_existing_compositor_transform()
+    {
+        Hero sourceHero = CreateSizedHero("preserve-xform", 20, 20, 120, 80, Brushes.OrangeRed);
+        Hero overlayHero = CreateSizedHero("preserve-xform", 40, 40, 440, 260, Brushes.Teal);
+        sourceHero.ShuttleMode = HeroShuttleMode.Direct;
+        overlayHero.ShuttleMode = HeroShuttleMode.Direct;
+
+        HeroOverlay overlay = new()
+        {
+            IsAnimationEnabled = true,
+            TransitionDuration = TimeSpan.FromMilliseconds(50),
+            Content = CreateCanvasWithChild(overlayHero),
+        };
+
+        Grid root = new();
+        root.Children.Add(CreateCanvasWithChild(sourceHero));
+        root.Children.Add(overlay);
+
+        HeroHost host = new()
+        {
+            Duration = TimeSpan.FromMilliseconds(50),
+            Content = root,
+        };
+        Window window = new() { Width = 600, Height = 400, Content = host };
+
+        Vector3D customCenter = new(110, 75, 0);
+        Vector3D customTranslation = new(14, -9, 0);
+        Vector3D customScale = new(1.05, 0.95, 1);
+
+        try
+        {
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            overlay.IsOpen = true;
+            await Task.Delay(130);
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+
+            CompositionVisual? overlayVisual = ElementComposition.GetElementVisual(overlayHero);
+            Assert.NotNull(overlayVisual);
+            overlayVisual!.CenterPoint = customCenter;
+            overlayVisual.Translation = customTranslation;
+            overlayVisual.Scale = customScale;
+
+            overlay.IsOpen = false;
+            await Task.Delay(140);
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+
+            Assert.False(overlay.IsVisible);
+            Assert.Equal(customCenter, overlayVisual.CenterPoint);
+            Assert.Equal(customTranslation, overlayVisual.Translation);
+            Assert.Equal(customScale, overlayVisual.Scale);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task HeroHost_resolves_source_properties_symmetrically_reports_cancellation_and_honors_config_options()
+    {
+        Hero sourceHero = CreateSizedHero("sym-card", 20, 20, 120, 80, Brushes.OrangeRed);
+        Hero overlayHero = CreateSizedHero("sym-card", 40, 40, 440, 260, Brushes.Teal);
+        overlayHero.Duration = TimeSpan.FromMilliseconds(95);
+        overlayHero.FlightMode = HeroFlightMode.Linear;
+
+        HeroOverlay overlay = new()
+        {
+            IsAnimationEnabled = true,
+            TransitionDuration = TimeSpan.FromMilliseconds(50),
+            Content = CreateCanvasWithChild(overlayHero),
+        };
+
+        Grid root = new();
+        root.Children.Add(CreateCanvasWithChild(sourceHero));
+        root.Children.Add(overlay);
+
+        HeroHost host = new()
+        {
+            Duration = TimeSpan.FromMilliseconds(320),
+            FlightMode = HeroFlightMode.Arc,
+            MaxSnapshotRenderScaling = 2.0,
+            IsCornerRadiusAnimationEnabled = false,
+            Content = root,
+        };
+        Window window = new() { Width = 600, Height = 400, Content = host };
+
+        List<HeroFlightEventArgs> started = [];
+        List<HeroFlightEventArgs> completed = [];
+        host.HeroFlightStarted += (_, args) => started.Add(args);
+        host.HeroFlightCompleted += (_, args) => completed.Add(args);
+
+        try
+        {
+            Assert.Throws<ArgumentException>(() => host.MaxSnapshotRenderScaling = 0);
+            Assert.Throws<ArgumentException>(() => host.MaxSnapshotRenderScaling = -1);
+            Assert.Throws<ArgumentException>(() => host.MaxSnapshotRenderScaling = double.PositiveInfinity);
+
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            // Enter flight: cancelled explicitly -> IsCancelled == true
+            overlay.IsOpen = true;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Single(started);
+            Assert.Equal(TimeSpan.FromMilliseconds(95), started[0].Duration);
+            Assert.Equal(HeroFlightMode.Linear, started[0].FlightMode);
+
+            host.CancelAllFlights();
+            Assert.Single(completed);
+            Assert.True(completed[0].IsCancelled);
+            Assert.Equal(HeroShuttleMode.Snapshot, completed[0].ShuttleMode);
+
+            // Exit flight: sourceHero has null Duration/FlightMode, overlayHero (source) has 95ms / Linear -> symmetric!
+            overlay.IsOpen = false;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(2, started.Count);
+            Assert.Equal(TimeSpan.FromMilliseconds(95), started[1].Duration);
+            Assert.Equal(HeroFlightMode.Linear, started[1].FlightMode);
+
+            // Natural completion -> IsCancelled == false
+            await Task.Delay(200);
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            Assert.Equal(2, completed.Count);
+            Assert.False(completed[1].IsCancelled);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    private sealed class SimpleSubject<T>(T initial) : IObservable<T>
+    {
+        private readonly List<IObserver<T>> _observers = [];
+        private T _current = initial;
+
+        public IDisposable Subscribe(IObserver<T> observer)
+        {
+            _observers.Add(observer);
+            observer.OnNext(_current);
+            return new Subscription(_observers, observer);
+        }
+
+        public void OnNext(T value)
+        {
+            _current = value;
+            for (int i = 0; i < _observers.Count; i++)
+            {
+                _observers[i].OnNext(value);
+            }
+        }
+
+        private sealed class Subscription(List<IObserver<T>> observers, IObserver<T> observer) : IDisposable
+        {
+            public void Dispose() => observers.Remove(observer);
         }
     }
 }

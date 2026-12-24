@@ -3,10 +3,10 @@ using Avalonia;
 using Avalonia.Animation.Easings;
 using Avalonia.Controls;
 using Avalonia.Controls.Metadata;
-using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Data;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Media.Immutable;
 using Avalonia.Rendering.Composition;
@@ -18,15 +18,13 @@ namespace Aviora.Controls;
 
 /// <summary>
 /// Presents modal or fullscreen content over a page with smooth enter/exit transitions
-/// coordinated with <see cref="HeroHost"/>.
+/// coordinated with <see cref="HeroHost"/> via <see cref="HeroDepartureSession"/>.
 /// </summary>
-[TemplatePart(ContentPresenterPartName, typeof(ContentPresenter))]
 [TemplatePart(BackdropPartName, typeof(Border))]
 [TemplatePart(PresenterPartName, typeof(ContentControl))]
 [PseudoClasses(":open")]
 public class HeroOverlay : ContentControl
 {
-    internal const string ContentPresenterPartName = "PART_ContentPresenter";
     internal const string BackdropPartName = "PART_Backdrop";
     internal const string PresenterPartName = "PART_OverlayPresenter";
 
@@ -67,14 +65,14 @@ public class HeroOverlay : ContentControl
     public static readonly StyledProperty<bool> IsEscapeKeyEnabledProperty =
         AvaloniaProperty.Register<HeroOverlay, bool>(nameof(IsEscapeKeyEnabled), true);
 
-    private ContentPresenter? _contentPresenter;
     private Border? _backdrop;
     private ContentControl? _presenter;
-    private DispatcherTimer? _completionTimer;
-    private readonly List<Hero> _closingHeroes = [];
+    private IDisposable? _completionSchedule;
+    private HeroDepartureSession? _departureSession;
+    private readonly List<FadingChromeEntry> _fadingChromeVisuals = [];
+    private readonly List<(InputElement Element, KeyboardNavigationMode SavedMode)> _suppressedSiblings = [];
+    private TopLevel? _escapeHandlerTopLevel;
     private IInputElement? _previousFocus;
-    private bool _isBackgroundTabNavigationSuppressed;
-    private KeyboardNavigationMode _savedBackgroundTabNavigation;
     private bool _isPresenterTabNavigationOverridden;
     private KeyboardNavigationMode _savedPresenterTabNavigation;
     private bool _isAnimating;
@@ -166,7 +164,6 @@ public class HeroOverlay : ContentControl
 
         base.OnApplyTemplate(e);
 
-        _contentPresenter = e.NameScope.Find<ContentPresenter>(ContentPresenterPartName);
         _backdrop = e.NameScope.Find<Border>(BackdropPartName);
         _presenter = e.NameScope.Find<ContentControl>(PresenterPartName);
 
@@ -176,6 +173,16 @@ public class HeroOverlay : ContentControl
         }
 
         SyncImmediateState(IsOpen, raiseLifecycle: false);
+    }
+
+    /// <inheritdoc />
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        if (IsOpen)
+        {
+            AttachEscapeKeyHandler();
+        }
     }
 
     /// <inheritdoc />
@@ -196,14 +203,16 @@ public class HeroOverlay : ContentControl
         _frameRequested = false;
         _isAnimating = false;
         _keepPresenterOpaque = false;
-        StopCompletionTimer();
+        CancelCompletionSchedule();
+        DetachEscapeKeyHandler();
         RestoreFocusTrapping();
         _previousFocus = null;
         double target = IsOpen ? 1.0 : 0.0;
         _currentProgress = target;
         StopCompositionAnimations(target);
         ApplyProgress(target);
-        EndOverlayCloseForHeroes();
+        RestoreFadingChromeVisuals();
+        EndDepartureSession();
         base.OnDetachedFromVisualTree(e);
     }
 
@@ -216,6 +225,40 @@ public class HeroOverlay : ContentControl
         }
     }
 
+    private void OnTopLevelKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (!e.Handled && IsOpen && IsEscapeKeyEnabled && e.Key == Key.Escape)
+        {
+            SetCurrentValue(IsOpenProperty, false);
+            e.Handled = true;
+        }
+    }
+
+    private void AttachEscapeKeyHandler()
+    {
+        TopLevel? topLevel = TopLevel.GetTopLevel(this);
+        if (ReferenceEquals(_escapeHandlerTopLevel, topLevel))
+        {
+            return;
+        }
+
+        DetachEscapeKeyHandler();
+        if (topLevel is not null)
+        {
+            topLevel.AddHandler(KeyDownEvent, OnTopLevelKeyDown, RoutingStrategies.Bubble, handledEventsToo: false);
+            _escapeHandlerTopLevel = topLevel;
+        }
+    }
+
+    private void DetachEscapeKeyHandler()
+    {
+        if (_escapeHandlerTopLevel is not null)
+        {
+            _escapeHandlerTopLevel.RemoveHandler(KeyDownEvent, OnTopLevelKeyDown);
+            _escapeHandlerTopLevel = null;
+        }
+    }
+
     private void OnIsOpenChanged()
     {
         bool open = IsOpen;
@@ -224,11 +267,16 @@ public class HeroOverlay : ContentControl
         {
             _previousFocus = TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement();
             ApplyFocusTrapping();
+            AttachEscapeKeyHandler();
             OnOpening();
             if (!IsOpen)
             {
                 return;
             }
+        }
+        else
+        {
+            DetachEscapeKeyHandler();
         }
 
         bool canAnimate = IsAnimationEnabled &&
@@ -248,13 +296,14 @@ public class HeroOverlay : ContentControl
             _currentProgress = EvaluateCurrentProgress();
         }
 
-        StopCompletionTimer();
+        CancelCompletionSchedule();
 
         bool hasDirectExitHero = false;
         TimeSpan maxDirectFlightDuration = TimeSpan.Zero;
         if (open)
         {
-            EndOverlayCloseForHeroes();
+            RestoreFadingChromeVisuals();
+            EndDepartureSession();
             SetCurrentValue(IsVisibleProperty, true);
             SetCurrentValue(IsHitTestVisibleProperty, true);
             NotifyOverlayOpenForHeroes();
@@ -263,7 +312,13 @@ public class HeroOverlay : ContentControl
         else
         {
             SetCurrentValue(IsHitTestVisibleProperty, false);
-            hasDirectExitHero = BeginOverlayCloseForHeroes(out maxDirectFlightDuration);
+            _departureSession = HeroDepartureSession.Begin(_presenter);
+            hasDirectExitHero = _departureSession.HasDirectFlights;
+            maxDirectFlightDuration = _departureSession.MaxDirectFlightDuration;
+            if (hasDirectExitHero && _presenter is not null)
+            {
+                CollectFadingChromeVisuals(_presenter, _departureSession.DirectFlightControls);
+            }
         }
 
         _animatingOpen = open;
@@ -309,26 +364,25 @@ public class HeroOverlay : ContentControl
         {
             OverlayCompositionAnimator.StopOpacity(_presenter, 1.0f);
             _presenter?.SetCurrentValue(Visual.OpacityProperty, 1.0);
+            StartChromeCompositionFade(from, fadeDuration, easing);
         }
         else
         {
             OverlayCompositionAnimator.AnimateOpacity(presenterVisual, from, to, fadeDuration, easing);
         }
 
-        DispatcherTimer timer = new() { Interval = completionDuration };
-        timer.Tick += (_, _) =>
+        IDisposable? schedule = null;
+        schedule = CompositionCompletionClock.Schedule(this, completionDuration, () =>
         {
-            timer.Stop();
-            if (!ReferenceEquals(_completionTimer, timer))
+            if (!ReferenceEquals(_completionSchedule, schedule))
             {
                 return;
             }
 
-            _completionTimer = null;
+            _completionSchedule = null;
             CompleteTransition(open, to);
-        };
-        _completionTimer = timer;
-        timer.Start();
+        });
+        _completionSchedule = schedule;
     }
 
     private void CompleteTransition(bool open, double targetProgress)
@@ -343,7 +397,8 @@ public class HeroOverlay : ContentControl
         {
             SetCurrentValue(IsVisibleProperty, false);
             RestoreFocusTrapping();
-            EndOverlayCloseForHeroes();
+            RestoreFadingChromeVisuals();
+            EndDepartureSession();
             RestoreFocus();
             OnClosed();
         }
@@ -365,17 +420,19 @@ public class HeroOverlay : ContentControl
         _isAnimating = false;
         _frameRequested = false;
         _keepPresenterOpaque = false;
-        StopCompletionTimer();
+        CancelCompletionSchedule();
         PseudoClasses.Set(":open", open);
         _currentProgress = open ? 1.0 : 0.0;
         StopCompositionAnimations(_currentProgress);
         ApplyProgress(_currentProgress);
         SetCurrentValue(IsVisibleProperty, open);
         SetCurrentValue(IsHitTestVisibleProperty, open);
+        RestoreFadingChromeVisuals();
         if (open)
         {
-            EndOverlayCloseForHeroes();
+            EndDepartureSession();
             ApplyFocusTrapping();
+            AttachEscapeKeyHandler();
             NotifyOverlayOpenForHeroes();
             if (raiseLifecycle)
             {
@@ -384,8 +441,9 @@ public class HeroOverlay : ContentControl
         }
         else
         {
+            DetachEscapeKeyHandler();
             RestoreFocusTrapping();
-            EndOverlayCloseForHeroes();
+            EndDepartureSession();
             if (raiseLifecycle)
             {
                 RestoreFocus();
@@ -394,10 +452,10 @@ public class HeroOverlay : ContentControl
         }
     }
 
-    private void StopCompletionTimer()
+    private void CancelCompletionSchedule()
     {
-        _completionTimer?.Stop();
-        _completionTimer = null;
+        _completionSchedule?.Dispose();
+        _completionSchedule = null;
     }
 
     private void StopCompositionAnimations(double targetOpacity)
@@ -464,58 +522,101 @@ public class HeroOverlay : ContentControl
         {
             _presenter.SetCurrentValue(Visual.OpacityProperty, keepPresenterOpaque ? 1.0 : progress);
         }
+
+        if (keepPresenterOpaque && _fadingChromeVisuals.Count > 0)
+        {
+            for (int i = 0; i < _fadingChromeVisuals.Count; i++)
+            {
+                FadingChromeEntry entry = _fadingChromeVisuals[i];
+                entry.OpacityOverride?.Dispose();
+                double targetOpacity = Math.Clamp(entry.OriginalOpacity * progress, 0.0, 1.0);
+                entry.OpacityOverride = entry.Visual.SetValue(Visual.OpacityProperty, targetOpacity, BindingPriority.Animation);
+            }
+        }
     }
 
-    private bool BeginOverlayCloseForHeroes(out TimeSpan maxDirectFlightDuration)
+    private void CollectFadingChromeVisuals(Visual root, IReadOnlyList<Control> directFlightControls)
     {
-        maxDirectFlightDuration = TimeSpan.Zero;
-        if (_presenter is null)
-        {
-            return false;
-        }
-
-        bool anyDirectExit = false;
-        foreach (Hero hero in _presenter.GetVisualDescendants().OfType<Hero>())
-        {
-            if (!_closingHeroes.Contains(hero))
-            {
-                _closingHeroes.Add(hero);
-            }
-
-            if (hero.BeginOverlayCloseDeparture(out TimeSpan directFlightDuration))
-            {
-                anyDirectExit = true;
-                if (directFlightDuration > maxDirectFlightDuration)
-                {
-                    maxDirectFlightDuration = directFlightDuration;
-                }
-            }
-        }
-
-        return anyDirectExit;
-    }
-
-    private void EndOverlayCloseForHeroes()
-    {
-        if (_closingHeroes.Count > 0)
-        {
-            List<Hero> heroes = [.. _closingHeroes];
-            _closingHeroes.Clear();
-            for (int i = 0; i < heroes.Count; i++)
-            {
-                heroes[i].EndOverlayCloseDeparture();
-            }
-        }
-
-        if (_presenter is null)
+        RestoreFadingChromeVisuals();
+        if (directFlightControls.Count == 0)
         {
             return;
         }
 
-        foreach (Hero hero in _presenter.GetVisualDescendants().OfType<Hero>())
+        HashSet<Visual> protectedChain = [];
+        HashSet<Visual> directRoots = [];
+
+        for (int i = 0; i < directFlightControls.Count; i++)
         {
-            hero.EndOverlayCloseDeparture();
+            Visual current = directFlightControls[i];
+            directRoots.Add(current);
+
+            Visual? walk = current;
+            while (walk is not null)
+            {
+                protectedChain.Add(walk);
+                if (ReferenceEquals(walk, root))
+                {
+                    break;
+                }
+
+                walk = walk.GetVisualParent();
+            }
         }
+
+        foreach (Visual ancestor in protectedChain)
+        {
+            if (directRoots.Contains(ancestor))
+            {
+                continue;
+            }
+
+            foreach (Visual child in ancestor.GetVisualChildren())
+            {
+                if (!protectedChain.Contains(child) && child.IsVisible)
+                {
+                    _fadingChromeVisuals.Add(new FadingChromeEntry(child, child.Opacity));
+                }
+            }
+        }
+    }
+
+    private void StartChromeCompositionFade(float fromProgress, TimeSpan duration, Easing easing)
+    {
+        for (int i = 0; i < _fadingChromeVisuals.Count; i++)
+        {
+            FadingChromeEntry entry = _fadingChromeVisuals[i];
+            if (OverlayCompositionAnimator.TryGetVisual(entry.Visual, out CompositionVisual? chromeVisual))
+            {
+                float startOpacity = (float)Math.Clamp(entry.OriginalOpacity * fromProgress, 0.0, 1.0);
+                OverlayCompositionAnimator.AnimateOpacity(chromeVisual!, startOpacity, 0.0f, duration, easing);
+            }
+        }
+    }
+
+    private void RestoreFadingChromeVisuals()
+    {
+        if (_fadingChromeVisuals.Count == 0)
+        {
+            return;
+        }
+
+        for (int i = 0; i < _fadingChromeVisuals.Count; i++)
+        {
+            FadingChromeEntry entry = _fadingChromeVisuals[i];
+            entry.OpacityOverride?.Dispose();
+            entry.OpacityOverride = null;
+            OverlayCompositionAnimator.StopOpacity(entry.Visual, (float)Math.Clamp(entry.Visual.Opacity, 0.0, 1.0));
+        }
+
+        _fadingChromeVisuals.Clear();
+    }
+
+    private void EndDepartureSession()
+    {
+        HeroDepartureSession? session = _departureSession;
+        _departureSession = null;
+        session?.Complete();
     }
 
     private void NotifyOverlayOpenForHeroes()
@@ -525,19 +626,27 @@ public class HeroOverlay : ContentControl
             return;
         }
 
-        foreach (Hero hero in _presenter.GetVisualDescendants().OfType<Hero>())
+        List<IHeroParticipant> participants = [];
+        HeroParticipantHelpers.CollectParticipantsInScope(_presenter, filterHost: null, participants);
+        for (int i = 0; i < participants.Count; i++)
         {
-            hero.NotifyAncestorVisibilityChanged();
+            participants[i].NotifyAncestorVisibilityChanged();
         }
     }
 
     private void ApplyFocusTrapping()
     {
-        if (_contentPresenter is not null && !_isBackgroundTabNavigationSuppressed)
+        if (_suppressedSiblings.Count == 0 && this.GetVisualParent() is Visual parent)
         {
-            _savedBackgroundTabNavigation = KeyboardNavigation.GetTabNavigation(_contentPresenter);
-            KeyboardNavigation.SetTabNavigation(_contentPresenter, KeyboardNavigationMode.None);
-            _isBackgroundTabNavigationSuppressed = true;
+            foreach (Visual sibling in parent.GetVisualChildren())
+            {
+                if (!ReferenceEquals(sibling, this) && sibling is InputElement inputSibling)
+                {
+                    KeyboardNavigationMode savedMode = KeyboardNavigation.GetTabNavigation(inputSibling);
+                    _suppressedSiblings.Add((inputSibling, savedMode));
+                    KeyboardNavigation.SetTabNavigation(inputSibling, KeyboardNavigationMode.None);
+                }
+            }
         }
 
         if (_presenter is not null && !_isPresenterTabNavigationOverridden)
@@ -550,13 +659,15 @@ public class HeroOverlay : ContentControl
 
     private void RestoreFocusTrapping()
     {
-        if (_isBackgroundTabNavigationSuppressed)
+        if (_suppressedSiblings.Count > 0)
         {
-            _isBackgroundTabNavigationSuppressed = false;
-            if (_contentPresenter is not null)
+            for (int i = 0; i < _suppressedSiblings.Count; i++)
             {
-                KeyboardNavigation.SetTabNavigation(_contentPresenter, _savedBackgroundTabNavigation);
+                (InputElement element, KeyboardNavigationMode savedMode) = _suppressedSiblings[i];
+                KeyboardNavigation.SetTabNavigation(element, savedMode);
             }
+
+            _suppressedSiblings.Clear();
         }
 
         if (_isPresenterTabNavigationOverridden)
@@ -596,5 +707,14 @@ public class HeroOverlay : ContentControl
         }
 
         _previousFocus = null;
+    }
+
+    private sealed class FadingChromeEntry(Visual visual, double originalOpacity)
+    {
+        public Visual Visual { get; } = visual;
+
+        public double OriginalOpacity { get; } = originalOpacity;
+
+        public IDisposable? OpacityOverride { get; set; }
     }
 }

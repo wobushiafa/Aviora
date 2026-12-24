@@ -12,11 +12,13 @@ using Avalonia.Rendering.Composition;
 using Avalonia.Rendering.Composition.Animations;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Aviora.Controls.Presentation;
 
 namespace Aviora.Controls;
 
 /// <summary>
-/// Hosts content and orchestrates shared-element (hero) transitions between matching <see cref="Hero"/> controls.
+/// Hosts content and orchestrates shared-element (hero) transitions between matching <see cref="Hero"/>
+/// controls or controls annotated with <see cref="Hero.KeyProperty"/>.
 /// </summary>
 [TemplatePart(ContentPresenterPartName, typeof(ContentPresenter))]
 [TemplatePart(OverlayLayerPartName, typeof(Canvas))]
@@ -59,6 +61,17 @@ public class HeroHost : ContentControl
             1280.0,
             validate: value => double.IsFinite(value) && value >= 0);
 
+    /// <summary>Defines the <see cref="MaxSnapshotRenderScaling"/> property.</summary>
+    public static readonly StyledProperty<double> MaxSnapshotRenderScalingProperty =
+        AvaloniaProperty.Register<HeroHost, double>(
+            nameof(MaxSnapshotRenderScaling),
+            double.NaN,
+            validate: value => double.IsNaN(value) || (double.IsFinite(value) && value > 0));
+
+    /// <summary>Defines the <see cref="IsCornerRadiusAnimationEnabled"/> property.</summary>
+    public static readonly StyledProperty<bool?> IsCornerRadiusAnimationEnabledProperty =
+        AvaloniaProperty.Register<HeroHost, bool?>(nameof(IsCornerRadiusAnimationEnabled));
+
     /// <summary>Defines the <see cref="CaptureTimeout"/> property.</summary>
     public static readonly StyledProperty<TimeSpan> CaptureTimeoutProperty =
         AvaloniaProperty.Register<HeroHost, TimeSpan>(
@@ -81,7 +94,7 @@ public class HeroHost : ContentControl
     public static readonly DirectProperty<HeroHost, int> ActiveFlightCountProperty =
         AvaloniaProperty.RegisterDirect<HeroHost, int>(nameof(ActiveFlightCount), host => host.ActiveFlightCount);
 
-    private readonly Dictionary<object, List<Hero>> _heroesByTag = new(EqualityComparer<object>.Default);
+    private readonly Dictionary<object, List<IHeroParticipant>> _heroesByTag = new(EqualityComparer<object>.Default);
     private readonly Dictionary<object, DepartureRecord> _departures = new(EqualityComparer<object>.Default);
     private readonly Dictionary<object, ActiveFlight> _activeFlights = new(EqualityComparer<object>.Default);
     private readonly List<PendingArrival> _pendingArrivals = [];
@@ -145,6 +158,27 @@ public class HeroHost : ContentControl
         set => SetValue(MaxSnapshotSizeProperty, value);
     }
 
+    /// <summary>
+    /// Gets or sets the maximum DPI render scaling used when capturing shuttle snapshots.
+    /// Set to <see cref="double.NaN"/> (the default) to use the adaptive scaling heuristic
+    /// (<c>1.0</c> for large surfaces above 250,000 DIP², otherwise up to <c>1.5</c>).
+    /// </summary>
+    public double MaxSnapshotRenderScaling
+    {
+        get => GetValue(MaxSnapshotRenderScalingProperty);
+        set => SetValue(MaxSnapshotRenderScalingProperty, value);
+    }
+
+    /// <summary>
+    /// Gets or sets whether snapshot shuttles run the per-frame corner-radius interpolation loop.
+    /// Set to <c>null</c> (the default) to apply the automatic size and radius-delta heuristic.
+    /// </summary>
+    public bool? IsCornerRadiusAnimationEnabled
+    {
+        get => GetValue(IsCornerRadiusAnimationEnabledProperty);
+        set => SetValue(IsCornerRadiusAnimationEnabledProperty, value);
+    }
+
     /// <summary>Gets or sets how long a departing hero remains eligible to match an arriving hero.</summary>
     public TimeSpan CaptureTimeout
     {
@@ -174,10 +208,23 @@ public class HeroHost : ContentControl
 
     internal int SnapshotCaptureCount { get; private set; }
 
+    internal PixelSize? LastSnapshotPixelSize { get; private set; }
+
     internal int RegisteredTagCount => _heroesByTag.Count;
 
-    internal bool IsHeroRegistered(object tag, Hero hero) =>
-        _heroesByTag.TryGetValue(tag, out List<Hero>? bucket) && bucket.Contains(hero);
+    internal bool IsHeroRegistered(object tag, Hero hero) => IsHeroRegistered(tag, (IHeroParticipant)hero);
+
+    internal bool IsHeroRegistered(object tag, IHeroParticipant participant) =>
+        _heroesByTag.TryGetValue(tag, out List<IHeroParticipant>? bucket) && bucket.Contains(participant);
+
+    /// <summary>
+    /// Begins a coordinated hero departure session for all hero participants inside <paramref name="scope"/>
+    /// belonging to this host.
+    /// </summary>
+    /// <param name="scope">The closing container or presenter visual.</param>
+    /// <returns>A session whose <see cref="HeroDepartureSession.Complete"/> atomically finishes direct flights.</returns>
+    public HeroDepartureSession BeginCoordinatedDeparture(Visual scope) =>
+        HeroDepartureSession.Begin(scope, this);
 
     /// <summary>
     /// Cancels all active hero flights and restores placeholder visibility.
@@ -192,7 +239,7 @@ public class HeroHost : ContentControl
         List<ActiveFlight> flights = [.. _activeFlights.Values];
         foreach (ActiveFlight flight in flights)
         {
-            CompleteFlight(flight);
+            CompleteFlight(flight, allowDeferredDirectReset: true, isCancelled: true);
         }
     }
 
@@ -218,33 +265,47 @@ public class HeroHost : ContentControl
         base.OnDetachedFromVisualTree(e);
     }
 
-    internal void NotifyHeroArrived(Hero hero, object tag)
+    internal void NotifyHeroArrived(IHeroParticipant participant, object tag)
     {
-        if (!_heroesByTag.TryGetValue(tag, out List<Hero>? bucket))
+        if (!_heroesByTag.TryGetValue(tag, out List<IHeroParticipant>? bucket))
         {
             bucket = [];
             _heroesByTag[tag] = bucket;
         }
 
-        if (!bucket.Contains(hero))
+        if (!bucket.Contains(participant))
         {
-            bucket.Add(hero);
+            bucket.Add(participant);
         }
 
         bool hasPendingHide = false;
-        if (IsAnimationEnabled &&
-            (hero.Duration ?? Duration) > TimeSpan.Zero &&
-            (_departures.ContainsKey(tag) || FindVisiblePeer(hero, tag) is not null))
+        if (IsAnimationEnabled)
         {
-            hero.BeginFlightPlaceholderHide();
-            hasPendingHide = true;
+            IHeroParticipant? sourceCandidate = null;
+            bool hasMatch = false;
+            if (_departures.TryGetValue(tag, out DepartureRecord? departure))
+            {
+                hasMatch = true;
+                sourceCandidate = departure.SourceParticipant;
+            }
+            else if (FindVisiblePeer(participant, tag) is { } peer)
+            {
+                hasMatch = true;
+                sourceCandidate = peer;
+            }
+
+            if (hasMatch && (participant.Duration ?? sourceCandidate?.Duration ?? Duration) > TimeSpan.Zero)
+            {
+                participant.BeginFlightPlaceholderHide();
+                hasPendingHide = true;
+            }
         }
 
-        _pendingArrivals.Add(new PendingArrival(hero, tag, 0, hasPendingHide));
+        _pendingArrivals.Add(new PendingArrival(participant, tag, 0, hasPendingHide));
         ScheduleArrivalProcessing(DispatcherPriority.Render);
     }
 
-    internal void NotifyHeroLaidOut(Hero hero)
+    internal void NotifyHeroLaidOut(IHeroParticipant participant)
     {
         if (_pendingArrivals.Count == 0)
         {
@@ -253,7 +314,7 @@ public class HeroHost : ContentControl
 
         for (int i = 0; i < _pendingArrivals.Count; i++)
         {
-            if (ReferenceEquals(_pendingArrivals[i].Hero, hero))
+            if (ReferenceEquals(_pendingArrivals[i].Participant, participant))
             {
                 ProcessPendingArrivals();
                 return;
@@ -262,30 +323,31 @@ public class HeroHost : ContentControl
     }
 
     internal bool NotifyHeroDeparting(
-        Hero hero,
+        IHeroParticipant participant,
         object tag,
         Rect? lastBoundsInHost,
         double scaling,
-        bool allowDirectSourceFlight = false) =>
-        NotifyHeroDeparting(hero, tag, lastBoundsInHost, scaling, allowDirectSourceFlight, out _);
+        HeroDepartureSession? coordinatedSession = null) =>
+        NotifyHeroDeparting(participant, tag, lastBoundsInHost, scaling, coordinatedSession, out _);
 
     internal bool NotifyHeroDeparting(
-        Hero hero,
+        IHeroParticipant participant,
         object tag,
         Rect? lastBoundsInHost,
         double scaling,
-        bool allowDirectSourceFlight,
+        HeroDepartureSession? coordinatedSession,
         out TimeSpan directFlightDuration)
     {
         directFlightDuration = TimeSpan.Zero;
 
-        // If this hero was the destination of an active flight, interrupt from mid-air bounds.
-        if (_activeFlights.TryGetValue(tag, out ActiveFlight? inFlight) && ReferenceEquals(inFlight.DestinationHero, hero))
+        // If this participant was the destination of an active flight, interrupt from mid-air bounds.
+        if (_activeFlights.TryGetValue(tag, out ActiveFlight? inFlight) &&
+            ReferenceEquals(inFlight.DestinationParticipant, participant))
         {
             (Rect currentBounds, CornerRadius currentCornerRadius) = inFlight.EvaluateCurrentState(Stopwatch.GetTimestamp());
-            object? dataContext = hero.DataContext ?? hero.Content;
-            IDataTemplate? shuttleTemplate = hero.ShuttleTemplate;
-            HeroShuttleMode effectiveMode = hero.ShuttleMode ?? ShuttleMode;
+            object? dataContext = participant.ShuttleDataContext;
+            IDataTemplate? shuttleTemplate = participant.ShuttleTemplate;
+            HeroShuttleMode effectiveMode = participant.ShuttleMode ?? ShuttleMode;
             bool skipSnapshot = effectiveMode == HeroShuttleMode.Direct ||
                 (shuttleTemplate ?? DefaultShuttleTemplate) is not null;
 
@@ -293,7 +355,7 @@ public class HeroHost : ContentControl
                 ? null
                 : CaptureSnapshot(inFlight.ShuttleBorder, currentBounds.Size, scaling);
 
-            CompleteFlight(inFlight);
+            CompleteFlight(inFlight, allowDeferredDirectReset: true, isCancelled: true);
 
             RecordDeparture(new DepartureRecord(
                 tag,
@@ -312,55 +374,56 @@ public class HeroHost : ContentControl
             return false;
         }
 
-        // If a settled visible peer with the same tag is already in the tree (e.g. closing an overlay),
+        // If a settled visible peer with the same key is already in the tree (e.g. closing an overlay),
         // fly directly back to that peer.
-        Hero? settledPeer = FindVisiblePeer(hero, tag);
+        IHeroParticipant? settledPeer = FindVisiblePeer(participant, tag);
         if (settledPeer is not null && settledPeer.TryGetCurrentBoundsInHost(this, out Rect peerBounds))
         {
-            HeroShuttleMode effectiveMode = settledPeer.ShuttleMode ?? hero.ShuttleMode ?? ShuttleMode;
-            bool hasTemplate = (settledPeer.ShuttleTemplate ?? hero.ShuttleTemplate ?? DefaultShuttleTemplate) is not null;
+            HeroShuttleMode effectiveMode = settledPeer.ShuttleMode ?? participant.ShuttleMode ?? ShuttleMode;
+            bool hasTemplate = (settledPeer.ShuttleTemplate ?? participant.ShuttleTemplate ?? DefaultShuttleTemplate) is not null;
             bool willAnimate = IsAnimationEnabled &&
-                (settledPeer.Duration ?? Duration) > TimeSpan.Zero &&
+                (settledPeer.Duration ?? participant.Duration ?? Duration) > TimeSpan.Zero &&
                 _overlayLayer is not null;
             RenderTargetBitmap? sourceSnapshot = !willAnimate || effectiveMode == HeroShuttleMode.Direct || hasTemplate
                 ? null
-                : CaptureSnapshot(hero, bounds.Size, scaling);
+                : CaptureSnapshot(participant.Control, bounds.Size, ResolveSnapshotScaling(scaling, bounds));
 
             DepartureRecord directDeparture = new(
                 tag,
                 bounds,
-                hero.CornerRadius,
+                participant.CornerRadius,
                 scaling,
-                hero,
-                hero.DataContext ?? hero.Content,
-                hero.ShuttleTemplate,
+                participant,
+                participant.ShuttleDataContext,
+                participant.ShuttleTemplate,
                 sourceSnapshot);
             return StartFlight(
                 directDeparture,
                 settledPeer,
                 peerBounds,
                 sourcePeer: null,
-                allowDirectSourceFlight: allowDirectSourceFlight,
+                coordinatedSession: coordinatedSession,
                 directFlightDuration: out directFlightDuration);
         }
 
         RecordDeparture(new DepartureRecord(
             tag,
             bounds,
-            hero.CornerRadius,
+            participant.CornerRadius,
             scaling,
-            hero,
-            hero.DataContext ?? hero.Content,
-            hero.ShuttleTemplate,
+            participant,
+            participant.ShuttleDataContext,
+            participant.ShuttleTemplate,
             null));
         return false;
     }
 
-    internal bool TryGetDirectSourceFlightDuration(Hero directSourceHero, out TimeSpan duration)
+    internal bool TryGetDirectSourceFlightDuration(IHeroParticipant directSourceParticipant, out TimeSpan duration)
     {
         foreach (ActiveFlight flight in _activeFlights.Values)
         {
-            if (flight.IsOverlayCoordinatedDirectExit && ReferenceEquals(flight.DirectAnimatedHero, directSourceHero))
+            if (flight.CoordinatedSession is not null &&
+                ReferenceEquals(flight.DirectAnimatedParticipant, directSourceParticipant))
             {
                 duration = flight.Duration;
                 return true;
@@ -371,12 +434,16 @@ public class HeroHost : ContentControl
         return false;
     }
 
-    internal void CompleteDirectSourceFlight(Hero directSourceHero, bool resetTransformImmediately = true)
+    internal void CompleteCoordinatedDirectFlight(
+        IHeroParticipant directSourceParticipant,
+        bool resetTransformImmediately = true,
+        bool isCancelled = false)
     {
         ActiveFlight? match = null;
         foreach (ActiveFlight flight in _activeFlights.Values)
         {
-            if (flight.IsOverlayCoordinatedDirectExit && ReferenceEquals(flight.DirectAnimatedHero, directSourceHero))
+            if (flight.CoordinatedSession is not null &&
+                ReferenceEquals(flight.DirectAnimatedParticipant, directSourceParticipant))
             {
                 match = flight;
                 break;
@@ -385,15 +452,17 @@ public class HeroHost : ContentControl
 
         if (match is not null)
         {
-            CompleteFlight(match, allowDeferredDirectReset: !resetTransformImmediately);
+            CompleteFlight(match, allowDeferredDirectReset: !resetTransformImmediately, isCancelled: isCancelled);
         }
     }
 
-    internal void UnregisterHero(Hero hero, object? tag = null)
+    internal void UnregisterHero(IHeroParticipant participant, object? tag = null)
     {
         if (tag is not null)
         {
-            if (_heroesByTag.TryGetValue(tag, out List<Hero>? bucket) && bucket.Remove(hero) && bucket.Count == 0)
+            if (_heroesByTag.TryGetValue(tag, out List<IHeroParticipant>? bucket) &&
+                bucket.Remove(participant) &&
+                bucket.Count == 0)
             {
                 _heroesByTag.Remove(tag);
             }
@@ -402,9 +471,9 @@ public class HeroHost : ContentControl
         }
 
         List<object>? emptyTags = null;
-        foreach (KeyValuePair<object, List<Hero>> pair in _heroesByTag)
+        foreach (KeyValuePair<object, List<IHeroParticipant>> pair in _heroesByTag)
         {
-            if (pair.Value.Remove(hero) && pair.Value.Count == 0)
+            if (pair.Value.Remove(participant) && pair.Value.Count == 0)
             {
                 emptyTags ??= [];
                 emptyTags.Add(pair.Key);
@@ -446,20 +515,22 @@ public class HeroHost : ContentControl
 
         foreach (PendingArrival arrival in batch)
         {
-            Hero hero = arrival.Hero;
+            IHeroParticipant participant = arrival.Participant;
             object tag = arrival.Tag;
 
-            if (!hero.IsHeroEnabled || !hero.IsEffectivelyVisible || !Equals(hero.Tag, tag))
+            if (!participant.IsHeroEnabled ||
+                !participant.Control.IsEffectivelyVisible ||
+                !Equals(participant.EffectiveKey, tag))
             {
                 if (arrival.HasPendingHide)
                 {
-                    hero.EndFlightPlaceholderHide();
+                    participant.EndFlightPlaceholderHide();
                 }
 
                 continue;
             }
 
-            if (!hero.TryGetCurrentBoundsInHost(this, out Rect destBounds))
+            if (!participant.TryGetCurrentBoundsInHost(this, out Rect destBounds))
             {
                 if (arrival.RetryCount < 2)
                 {
@@ -467,7 +538,7 @@ public class HeroHost : ContentControl
                 }
                 else if (arrival.HasPendingHide)
                 {
-                    hero.EndFlightPlaceholderHide();
+                    participant.EndFlightPlaceholderHide();
                 }
 
                 continue;
@@ -475,17 +546,17 @@ public class HeroHost : ContentControl
 
             if (arrival.HasPendingHide)
             {
-                hero.EndFlightPlaceholderHide();
+                participant.EndFlightPlaceholderHide();
             }
 
             if (_departures.Remove(tag, out DepartureRecord? departure))
             {
-                departure.StopTimer();
-                StartFlight(departure, hero, destBounds);
+                departure.StopExpiry();
+                StartFlight(departure, participant, destBounds);
                 continue;
             }
 
-            Hero? peer = FindVisiblePeer(hero, tag);
+            IHeroParticipant? peer = FindVisiblePeer(participant, tag);
             if (peer is not null && peer.TryGetCurrentBoundsInHost(this, out Rect peerBounds))
             {
                 DepartureRecord peerDeparture = new(
@@ -494,10 +565,10 @@ public class HeroHost : ContentControl
                     peer.CornerRadius,
                     peer.LastRenderScaling,
                     peer,
-                    peer.DataContext ?? peer.Content,
+                    peer.ShuttleDataContext,
                     peer.ShuttleTemplate,
                     null);
-                StartFlight(peerDeparture, hero, destBounds, sourcePeer: peer);
+                StartFlight(peerDeparture, participant, destBounds, sourcePeer: peer);
             }
         }
 
@@ -514,27 +585,27 @@ public class HeroHost : ContentControl
         {
             if (arrival.HasPendingHide)
             {
-                arrival.Hero.EndFlightPlaceholderHide();
+                arrival.Participant.EndFlightPlaceholderHide();
             }
         }
 
         _pendingArrivals.Clear();
     }
 
-    private Hero? FindVisiblePeer(Hero exclude, object tag)
+    private IHeroParticipant? FindVisiblePeer(IHeroParticipant exclude, object tag)
     {
-        if (!_heroesByTag.TryGetValue(tag, out List<Hero>? bucket))
+        if (!_heroesByTag.TryGetValue(tag, out List<IHeroParticipant>? bucket))
         {
             return null;
         }
 
         for (int i = bucket.Count - 1; i >= 0; i--)
         {
-            Hero candidate = bucket[i];
+            IHeroParticipant candidate = bucket[i];
             if (!ReferenceEquals(candidate, exclude) &&
                 candidate.IsHeroEnabled &&
-                candidate.IsEffectivelyVisible &&
-                Equals(candidate.Tag, tag))
+                candidate.Control.IsEffectivelyVisible &&
+                Equals(candidate.EffectiveKey, tag))
             {
                 return candidate;
             }
@@ -555,18 +626,14 @@ public class HeroHost : ContentControl
         TimeSpan timeout = CaptureTimeout;
         if (timeout > TimeSpan.Zero)
         {
-            DispatcherTimer timer = new() { Interval = timeout };
-            timer.Tick += (_, _) =>
+            record.ExpirySchedule = CompositionCompletionClock.Schedule(this, timeout, () =>
             {
-                timer.Stop();
                 if (_departures.TryGetValue(record.Tag, out DepartureRecord? current) && ReferenceEquals(current, record))
                 {
                     _departures.Remove(record.Tag);
                     record.Dispose();
                 }
-            };
-            record.ExpiryTimer = timer;
-            timer.Start();
+            });
         }
         else
         {
@@ -593,25 +660,26 @@ public class HeroHost : ContentControl
 
     private bool StartFlight(
         DepartureRecord departure,
-        Hero destination,
+        IHeroParticipant destination,
         Rect destBounds,
-        Hero? sourcePeer = null,
-        bool allowDirectSourceFlight = false) =>
-        StartFlight(departure, destination, destBounds, sourcePeer, allowDirectSourceFlight, out _);
+        IHeroParticipant? sourcePeer = null,
+        HeroDepartureSession? coordinatedSession = null) =>
+        StartFlight(departure, destination, destBounds, sourcePeer, coordinatedSession, out _);
 
     private bool StartFlight(
         DepartureRecord departure,
-        Hero destination,
+        IHeroParticipant destination,
         Rect destBounds,
-        Hero? sourcePeer,
-        bool allowDirectSourceFlight,
+        IHeroParticipant? sourcePeer,
+        HeroDepartureSession? coordinatedSession,
         out TimeSpan directFlightDuration)
     {
         directFlightDuration = TimeSpan.Zero;
         object tag = departure.Tag;
-        TimeSpan duration = destination.Duration ?? Duration;
-        HeroFlightMode flightMode = destination.FlightMode ?? FlightMode;
-        Easing easing = destination.Easing ?? Easing ?? DefaultEasing;
+        IHeroParticipant? sourceParticipant = departure.SourceParticipant;
+        TimeSpan duration = destination.Duration ?? sourceParticipant?.Duration ?? Duration;
+        HeroFlightMode flightMode = destination.FlightMode ?? sourceParticipant?.FlightMode ?? FlightMode;
+        Easing easing = destination.Easing ?? sourceParticipant?.Easing ?? Easing ?? DefaultEasing;
 
         if (!IsAnimationEnabled || duration <= TimeSpan.Zero || _overlayLayer is null)
         {
@@ -621,16 +689,25 @@ public class HeroHost : ContentControl
 
         if (_activeFlights.TryGetValue(tag, out ActiveFlight? existingFlight))
         {
-            CompleteFlight(existingFlight);
+            CompleteFlight(existingFlight, allowDeferredDirectReset: true, isCancelled: true);
         }
 
         IDataTemplate? shuttleTemplate = destination.ShuttleTemplate ?? departure.ShuttleTemplate ?? DefaultShuttleTemplate;
-        HeroShuttleMode shuttleMode = destination.ShuttleMode ?? departure.SourceHero?.ShuttleMode ?? ShuttleMode;
+        HeroShuttleMode shuttleMode = destination.ShuttleMode ?? sourceParticipant?.ShuttleMode ?? ShuttleMode;
 
         // Zero-snapshot Direct CompositionVisual mode (ideal for live video & fullscreen views).
         if (shuttleMode == HeroShuttleMode.Direct && shuttleTemplate is null)
         {
-            if (TryStartDirectFlight(departure, destination, destBounds, sourcePeer, duration, flightMode, easing, allowDirectSourceFlight, out bool animatedSource))
+            if (TryStartDirectFlight(
+                departure,
+                destination,
+                destBounds,
+                sourcePeer,
+                duration,
+                flightMode,
+                easing,
+                coordinatedSession,
+                out bool animatedSource))
             {
                 if (animatedSource)
                 {
@@ -641,7 +718,7 @@ public class HeroHost : ContentControl
             }
         }
 
-        object? shuttleData = destination.DataContext ?? destination.Content ?? departure.DataContext;
+        object? shuttleData = destination.ShuttleDataContext ?? departure.DataContext;
         Control? customShuttleContent = shuttleTemplate?.Build(shuttleData);
         if (customShuttleContent is not null)
         {
@@ -653,14 +730,12 @@ public class HeroHost : ContentControl
         if (customShuttleContent is null)
         {
             double hostScaling = TopLevel.GetTopLevel(this)?.RenderScaling ?? departure.RenderScaling;
-            double destArea = destBounds.Width * destBounds.Height;
-            double destScaling = destArea > 250_000 ? 1.0 : Math.Min(hostScaling, 1.5);
-            double sourceArea = departure.BoundsInHost.Width * departure.BoundsInHost.Height;
-            double sourceScaling = sourceArea > 250_000 ? 1.0 : Math.Min(departure.RenderScaling, 1.5);
+            double destScaling = ResolveSnapshotScaling(hostScaling, destBounds);
+            double sourceScaling = ResolveSnapshotScaling(departure.RenderScaling, departure.BoundsInHost);
 
             sourceSnapshot = departure.TakeSnapshot() ??
-                CaptureSnapshot(departure.SourceHero, departure.BoundsInHost.Size, sourceScaling);
-            destSnapshot = CaptureSnapshot(destination, destBounds.Size, destScaling);
+                CaptureSnapshot(sourceParticipant?.Control, departure.BoundsInHost.Size, sourceScaling);
+            destSnapshot = CaptureSnapshot(destination.Control, destBounds.Size, destScaling);
         }
 
         Control shuttleContent;
@@ -677,8 +752,9 @@ public class HeroHost : ContentControl
             _flightDestImage = null;
             try
             {
-                shuttleContent = BuildShuttleVisual(departure.SourceHero, destination, sourceSnapshot)
-                    ?? new Panel();
+                shuttleContent = destination.Control is Hero destinationHero
+                    ? BuildShuttleVisual(sourceParticipant?.Control as Hero, destinationHero, sourceSnapshot) ?? new Panel()
+                    : BuildDefaultShuttleVisual(sourceSnapshot);
                 sourceImage = _flightSourceImage;
                 destImage = _flightDestImage;
             }
@@ -755,6 +831,7 @@ public class HeroHost : ContentControl
             destination.CornerRadius,
             duration,
             flightMode,
+            HeroShuttleMode.Snapshot,
             ArcHeight,
             easing,
             Stopwatch.GetTimestamp(),
@@ -772,8 +849,9 @@ public class HeroHost : ContentControl
             sourcePeer,
             hidDestination: true,
             hidSourcePeer: sourcePeer is not null,
-            directAnimatedHero: null,
-            isOverlayCoordinatedDirectExit: false,
+            directAnimatedParticipant: null,
+            savedDirectTransform: default,
+            coordinatedSession: null,
             needsUiFrameLoop);
 
         RegisterAndScheduleFlight(flight, departure);
@@ -787,42 +865,42 @@ public class HeroHost : ContentControl
 
     private bool TryStartDirectFlight(
         DepartureRecord departure,
-        Hero destination,
+        IHeroParticipant destination,
         Rect destBounds,
-        Hero? sourcePeer,
+        IHeroParticipant? sourcePeer,
         TimeSpan duration,
         HeroFlightMode flightMode,
         Easing easing,
-        bool allowDirectSourceFlight,
+        HeroDepartureSession? coordinatedSession,
         out bool animatedSource)
     {
         animatedSource = false;
 
-        Hero? animatedHero = null;
+        IHeroParticipant? animatedParticipant = null;
         Rect anchorBounds = default;
         bool hideDestination = false;
 
-        if (allowDirectSourceFlight &&
-            departure.SourceHero is { } sourceHero &&
-            ElementComposition.GetElementVisual(sourceHero) is not null)
+        if (coordinatedSession is not null &&
+            departure.SourceParticipant is { } sourceParticipant &&
+            ElementComposition.GetElementVisual(sourceParticipant.Control) is not null)
         {
-            animatedHero = sourceHero;
+            animatedParticipant = sourceParticipant;
             anchorBounds = departure.BoundsInHost;
             hideDestination = true;
             animatedSource = true;
         }
-        else if (ElementComposition.GetElementVisual(destination) is not null)
+        else if (ElementComposition.GetElementVisual(destination.Control) is not null)
         {
-            animatedHero = destination;
+            animatedParticipant = destination;
             anchorBounds = destBounds;
         }
 
-        if (animatedHero is null)
+        if (animatedParticipant is null)
         {
             return false;
         }
 
-        CompositionVisual? targetVisual = ElementComposition.GetElementVisual(animatedHero);
+        CompositionVisual? targetVisual = ElementComposition.GetElementVisual(animatedParticipant.Control);
         if (targetVisual is null)
         {
             return false;
@@ -841,7 +919,8 @@ public class HeroHost : ContentControl
             hidSourcePeer = true;
         }
 
-        animatedHero.IsDirectFlightActive = true;
+        SavedCompositionTransform savedTransform = animatedParticipant.CaptureOrReuseRestTransform(targetVisual);
+        animatedParticipant.IsDirectFlightActive = true;
         StartDirectCompositionAnimations(
             targetVisual,
             departure.BoundsInHost,
@@ -850,6 +929,12 @@ public class HeroHost : ContentControl
             duration,
             flightMode,
             easing);
+
+        HeroDepartureSession? activeCoordinatedSession = animatedSource &&
+            coordinatedSession is not null &&
+            ReferenceEquals(animatedParticipant.ActiveDepartureSession, coordinatedSession)
+            ? coordinatedSession
+            : null;
 
         ActiveFlight flight = new(
             this,
@@ -860,6 +945,7 @@ public class HeroHost : ContentControl
             destination.CornerRadius,
             duration,
             flightMode,
+            HeroShuttleMode.Direct,
             ArcHeight,
             easing,
             Stopwatch.GetTimestamp(),
@@ -877,8 +963,9 @@ public class HeroHost : ContentControl
             sourcePeer,
             hidDestination,
             hidSourcePeer,
-            directAnimatedHero: animatedHero,
-            isOverlayCoordinatedDirectExit: animatedSource && animatedHero.IsHiddenByClosingOverlay,
+            directAnimatedParticipant: animatedParticipant,
+            savedDirectTransform: savedTransform,
+            coordinatedSession: activeCoordinatedSession,
             needsUiFrameLoop: false);
 
         RegisterAndScheduleFlight(flight, departure);
@@ -888,19 +975,15 @@ public class HeroHost : ContentControl
     private void RegisterAndScheduleFlight(ActiveFlight flight, DepartureRecord departure)
     {
         object tag = flight.Tag;
-        if (!flight.IsOverlayCoordinatedDirectExit)
+        if (flight.CoordinatedSession is null)
         {
-            DispatcherTimer completionTimer = new() { Interval = flight.Duration };
-            completionTimer.Tick += (_, _) =>
+            flight.CompletionSchedule = CompositionCompletionClock.Schedule(this, flight.Duration, () =>
             {
-                completionTimer.Stop();
                 if (_activeFlights.TryGetValue(tag, out ActiveFlight? current) && ReferenceEquals(current, flight))
                 {
-                    CompleteFlight(flight);
+                    CompleteFlight(flight, allowDeferredDirectReset: true, isCancelled: false);
                 }
-            };
-            flight.CompletionTimer = completionTimer;
-            completionTimer.Start();
+            });
         }
 
         departure.Dispose();
@@ -910,7 +993,14 @@ public class HeroHost : ContentControl
 
         HeroFlightStarted?.Invoke(
             this,
-            new HeroFlightEventArgs(tag, flight.SourceBounds, flight.DestinationBounds, flight.Duration, flight.FlightMode));
+            new HeroFlightEventArgs(
+                tag,
+                flight.SourceBounds,
+                flight.DestinationBounds,
+                flight.Duration,
+                flight.FlightMode,
+                flight.ShuttleMode,
+                isCancelled: false));
     }
 
     private void StartDirectCompositionAnimations(
@@ -949,21 +1039,45 @@ public class HeroHost : ContentControl
         targetVisual.StopAnimation("Translation");
         targetVisual.StopAnimation("Scale");
         targetVisual.CenterPoint = new Vector3D(0, 0, 0);
-        Presentation.OverlayCompositionAnimator.SetTranslationForced(
+        OverlayCompositionAnimator.SetTranslationForced(
             targetVisual,
             new Vector3D(from.X - anchorBounds.X, from.Y - anchorBounds.Y, 0));
-        Presentation.OverlayCompositionAnimator.SetScaleForced(
+        OverlayCompositionAnimator.SetScaleForced(
             targetVisual,
             new Vector3D(from.Width / baseWidth, from.Height / baseHeight, 1));
         targetVisual.StartAnimation("Translation", translationAnim);
         targetVisual.StartAnimation("Scale", scaleAnim);
     }
 
-    private static bool ShouldAnimateCornerRadius(CornerRadius from, CornerRadius to, Rect destBounds)
+    private double ResolveSnapshotScaling(double renderScaling, Rect bounds)
     {
+        double safeScaling = double.IsFinite(renderScaling) && renderScaling > 0 ? renderScaling : 1.0;
+        double cap = MaxSnapshotRenderScaling;
+        if (double.IsFinite(cap) && cap > 0)
+        {
+            return Math.Min(safeScaling, cap);
+        }
+
+        double area = bounds.Width * bounds.Height;
+        return area > 250_000 ? 1.0 : Math.Min(safeScaling, 1.5);
+    }
+
+    private bool ShouldAnimateCornerRadius(CornerRadius from, CornerRadius to, Rect destBounds)
+    {
+        bool? configured = IsCornerRadiusAnimationEnabled;
+        if (configured == false)
+        {
+            return false;
+        }
+
         double maxDiff = Math.Max(
             Math.Max(Math.Abs(from.TopLeft - to.TopLeft), Math.Abs(from.TopRight - to.TopRight)),
             Math.Max(Math.Abs(from.BottomRight - to.BottomRight), Math.Abs(from.BottomLeft - to.BottomLeft)));
+
+        if (configured == true)
+        {
+            return maxDiff > 0.5;
+        }
 
         return maxDiff > 10.0 && (destBounds.Width * destBounds.Height) < 120_000;
     }
@@ -1003,8 +1117,8 @@ public class HeroHost : ContentControl
         }
 
         shuttleVisual.CenterPoint = new Vector3D(0, 0, 0);
-        Presentation.OverlayCompositionAnimator.SetTranslationForced(shuttleVisual, new Vector3D(from.X, from.Y, 0));
-        Presentation.OverlayCompositionAnimator.SetScaleForced(
+        OverlayCompositionAnimator.SetTranslationForced(shuttleVisual, new Vector3D(from.X, from.Y, 0));
+        OverlayCompositionAnimator.SetScaleForced(
             shuttleVisual,
             new Vector3D(from.Width / baseWidth, from.Height / baseHeight, 1));
         shuttleVisual.StartAnimation("Translation", translationAnim);
@@ -1026,8 +1140,8 @@ public class HeroHost : ContentControl
             sourceFade.InsertKeyFrame(0.55f, 1.0f);
             sourceFade.InsertKeyFrame(1.0f, 0.0f);
 
-            Presentation.OverlayCompositionAnimator.SetOpacityForced(destVisual, 0.0f);
-            Presentation.OverlayCompositionAnimator.SetOpacityForced(sourceVisual, 1.0f);
+            OverlayCompositionAnimator.SetOpacityForced(destVisual, 0.0f);
+            OverlayCompositionAnimator.SetOpacityForced(sourceVisual, 1.0f);
             destVisual.StartAnimation("Opacity", destFade);
             sourceVisual.StartAnimation("Opacity", sourceFade);
         }
@@ -1040,7 +1154,10 @@ public class HeroHost : ContentControl
     protected virtual Control BuildShuttleVisual(
         Hero? sourceHero,
         Hero destinationHero,
-        RenderTargetBitmap? snapshot)
+        RenderTargetBitmap? snapshot) =>
+        BuildDefaultShuttleVisual(snapshot);
+
+    private Control BuildDefaultShuttleVisual(RenderTargetBitmap? snapshot)
     {
         Panel container = new();
         Image? sourceImage = null;
@@ -1208,14 +1325,14 @@ public class HeroHost : ContentControl
         {
             foreach (ActiveFlight flight in completed)
             {
-                CompleteFlight(flight);
+                CompleteFlight(flight, allowDeferredDirectReset: true, isCancelled: false);
             }
         }
 
         RequestNextFrame();
     }
 
-    private void CompleteFlight(ActiveFlight flight, bool allowDeferredDirectReset = true)
+    private void CompleteFlight(ActiveFlight flight, bool allowDeferredDirectReset = true, bool isCancelled = false)
     {
         if (!_activeFlights.Remove(flight.Tag))
         {
@@ -1224,13 +1341,17 @@ public class HeroHost : ContentControl
 
         SetAndRaise(ActiveFlightCountProperty, ref _activeFlightCount, _activeFlights.Count);
         PseudoClasses.Set(":animating", _activeFlights.Count > 0);
+
         bool deferDirectTransformReset = allowDeferredDirectReset &&
-            flight.IsOverlayCoordinatedDirectExit &&
-            flight.DirectAnimatedHero is { IsHiddenByClosingOverlay: true };
+            flight.CoordinatedSession is { IsCompleted: false } &&
+            flight.DirectAnimatedParticipant is not null;
+
         flight.StopAnimations(deferDirectTransformReset);
         if (deferDirectTransformReset)
         {
-            flight.DirectAnimatedHero!.DeferDirectTransformResetUntilOverlayClosed(flight.ShuttleVisual);
+            flight.DirectAnimatedParticipant!.DeferDirectTransformReset(
+                flight.ShuttleVisual,
+                flight.SavedDirectTransform);
         }
 
         if (flight.ShuttleBorder is not null)
@@ -1240,7 +1361,7 @@ public class HeroHost : ContentControl
 
         if (flight.HidDestination)
         {
-            flight.DestinationHero.EndFlightPlaceholderHide();
+            flight.DestinationParticipant.EndFlightPlaceholderHide();
         }
 
         if (flight.HidSourcePeer)
@@ -1257,7 +1378,9 @@ public class HeroHost : ContentControl
                 flight.SourceBounds,
                 flight.DestinationBounds,
                 flight.Duration,
-                flight.FlightMode));
+                flight.FlightMode,
+                flight.ShuttleMode,
+                isCancelled));
     }
 
     internal static Rect InterpolateRect(Rect from, Rect to, double t, HeroFlightMode mode) =>
@@ -1371,7 +1494,9 @@ public class HeroHost : ContentControl
         try
         {
             SnapshotCaptureCount++;
-            RenderTargetBitmap bitmap = new(new PixelSize(pixelWidth, pixelHeight), new Vector(96 * scale, 96 * scale));
+            PixelSize pixelSize = new(pixelWidth, pixelHeight);
+            LastSnapshotPixelSize = pixelSize;
+            RenderTargetBitmap bitmap = new(pixelSize, new Vector(96 * scale, 96 * scale));
             bitmap.Render(renderTarget);
             return bitmap;
         }
@@ -1381,11 +1506,11 @@ public class HeroHost : ContentControl
         }
     }
 
-    private sealed record PendingArrival(Hero Hero, object Tag, int RetryCount, bool HasPendingHide);
+    private sealed record PendingArrival(IHeroParticipant Participant, object Tag, int RetryCount, bool HasPendingHide);
 
     private sealed class DepartureRecord : IDisposable
     {
-        private readonly WeakReference<Hero>? _sourceHeroRef;
+        private readonly WeakReference<IHeroParticipant>? _sourceParticipantRef;
         private bool _ownershipTransferred;
 
         public DepartureRecord(
@@ -1393,7 +1518,7 @@ public class HeroHost : ContentControl
             Rect boundsInHost,
             CornerRadius cornerRadius,
             double renderScaling,
-            Hero? sourceHero,
+            IHeroParticipant? sourceParticipant,
             object? dataContext,
             IDataTemplate? shuttleTemplate,
             RenderTargetBitmap? snapshot)
@@ -1402,7 +1527,7 @@ public class HeroHost : ContentControl
             BoundsInHost = boundsInHost;
             CornerRadius = cornerRadius;
             RenderScaling = renderScaling;
-            _sourceHeroRef = sourceHero is null ? null : new WeakReference<Hero>(sourceHero);
+            _sourceParticipantRef = sourceParticipant is null ? null : new WeakReference<IHeroParticipant>(sourceParticipant);
             DataContext = dataContext;
             ShuttleTemplate = shuttleTemplate;
             Snapshot = snapshot;
@@ -1416,7 +1541,10 @@ public class HeroHost : ContentControl
 
         public double RenderScaling { get; }
 
-        public Hero? SourceHero => _sourceHeroRef is not null && _sourceHeroRef.TryGetTarget(out Hero? hero) ? hero : null;
+        public IHeroParticipant? SourceParticipant =>
+            _sourceParticipantRef is not null && _sourceParticipantRef.TryGetTarget(out IHeroParticipant? participant)
+                ? participant
+                : null;
 
         public object? DataContext { get; }
 
@@ -1424,12 +1552,12 @@ public class HeroHost : ContentControl
 
         public RenderTargetBitmap? Snapshot { get; }
 
-        public DispatcherTimer? ExpiryTimer { get; set; }
+        public IDisposable? ExpirySchedule { get; set; }
 
-        public void StopTimer()
+        public void StopExpiry()
         {
-            ExpiryTimer?.Stop();
-            ExpiryTimer = null;
+            ExpirySchedule?.Dispose();
+            ExpirySchedule = null;
         }
 
         public RenderTargetBitmap? TakeSnapshot()
@@ -1440,7 +1568,7 @@ public class HeroHost : ContentControl
 
         public void Dispose()
         {
-            StopTimer();
+            StopExpiry();
             if (!_ownershipTransferred)
             {
                 Snapshot?.Dispose();
@@ -1463,6 +1591,7 @@ public class HeroHost : ContentControl
             CornerRadius destinationCornerRadius,
             TimeSpan duration,
             HeroFlightMode flightMode,
+            HeroShuttleMode shuttleMode,
             double arcHeight,
             Easing easing,
             long startTimestamp,
@@ -1476,12 +1605,13 @@ public class HeroHost : ContentControl
             Image? destImage,
             RenderTargetBitmap? sourceSnapshot,
             RenderTargetBitmap? destSnapshot,
-            Hero destinationHero,
-            Hero? sourcePeer,
+            IHeroParticipant destinationParticipant,
+            IHeroParticipant? sourcePeer,
             bool hidDestination,
             bool hidSourcePeer,
-            Hero? directAnimatedHero,
-            bool isOverlayCoordinatedDirectExit,
+            IHeroParticipant? directAnimatedParticipant,
+            SavedCompositionTransform savedDirectTransform,
+            HeroDepartureSession? coordinatedSession,
             bool needsUiFrameLoop)
         {
             _owner = owner;
@@ -1493,6 +1623,7 @@ public class HeroHost : ContentControl
             DestinationCornerRadius = destinationCornerRadius;
             Duration = duration;
             FlightMode = flightMode;
+            ShuttleMode = shuttleMode;
             ArcHeight = arcHeight;
             Easing = easing;
             StartTimestamp = startTimestamp;
@@ -1506,12 +1637,13 @@ public class HeroHost : ContentControl
             DestImage = destImage;
             _sourceSnapshot = sourceSnapshot;
             _destSnapshot = destSnapshot;
-            DestinationHero = destinationHero;
+            DestinationParticipant = destinationParticipant;
             SourcePeer = sourcePeer;
             HidDestination = hidDestination;
             HidSourcePeer = hidSourcePeer;
-            DirectAnimatedHero = directAnimatedHero;
-            IsOverlayCoordinatedDirectExit = isOverlayCoordinatedDirectExit;
+            DirectAnimatedParticipant = directAnimatedParticipant;
+            SavedDirectTransform = savedDirectTransform;
+            CoordinatedSession = coordinatedSession;
             NeedsUiFrameLoop = needsUiFrameLoop;
         }
 
@@ -1530,6 +1662,8 @@ public class HeroHost : ContentControl
         public TimeSpan Duration { get; }
 
         public HeroFlightMode FlightMode { get; }
+
+        public HeroShuttleMode ShuttleMode { get; }
 
         public double ArcHeight { get; }
 
@@ -1553,21 +1687,23 @@ public class HeroHost : ContentControl
 
         public Image? DestImage { get; }
 
-        public Hero DestinationHero { get; }
+        public IHeroParticipant DestinationParticipant { get; }
 
-        public Hero? SourcePeer { get; }
+        public IHeroParticipant? SourcePeer { get; }
 
         public bool HidDestination { get; }
 
         public bool HidSourcePeer { get; }
 
-        public Hero? DirectAnimatedHero { get; }
+        public IHeroParticipant? DirectAnimatedParticipant { get; }
 
-        public bool IsOverlayCoordinatedDirectExit { get; }
+        public SavedCompositionTransform SavedDirectTransform { get; }
+
+        public HeroDepartureSession? CoordinatedSession { get; }
 
         public bool NeedsUiFrameLoop { get; }
 
-        public DispatcherTimer? CompletionTimer { get; set; }
+        public IDisposable? CompletionSchedule { get; set; }
 
         public (Rect Bounds, CornerRadius CornerRadius) EvaluateCurrentState(long timestamp)
         {
@@ -1582,24 +1718,19 @@ public class HeroHost : ContentControl
 
         public void StopAnimations(bool deferDirectTransformReset = false)
         {
-            CompletionTimer?.Stop();
-            CompletionTimer = null;
+            CompletionSchedule?.Dispose();
+            CompletionSchedule = null;
             ShuttleVisual?.StopAnimation("Translation");
             ShuttleVisual?.StopAnimation("Scale");
             SourceVisual?.StopAnimation("Opacity");
             DestVisual?.StopAnimation("Opacity");
 
-            if (DirectAnimatedHero is not null)
+            if (DirectAnimatedParticipant is not null)
             {
-                DirectAnimatedHero.IsDirectFlightActive = false;
+                DirectAnimatedParticipant.IsDirectFlightActive = false;
                 if (!deferDirectTransformReset && ShuttleVisual is not null)
                 {
-                    Presentation.OverlayCompositionAnimator.SetTranslationForced(
-                        ShuttleVisual,
-                        Presentation.OverlayCompositionAnimator.ZeroVector);
-                    Presentation.OverlayCompositionAnimator.SetScaleForced(
-                        ShuttleVisual,
-                        Presentation.OverlayCompositionAnimator.UnitScale);
+                    HeroParticipantHelpers.RestoreCompositionTransform(ShuttleVisual, SavedDirectTransform);
                 }
             }
         }

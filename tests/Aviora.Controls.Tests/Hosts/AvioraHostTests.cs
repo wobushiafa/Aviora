@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Animation.Easings;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless.XUnit;
@@ -256,6 +257,50 @@ public class AvioraHostTests
             await FlushDispatcherAsync();
             Assert.False(host.IsMountedInOverlayLayer);
             Assert.Empty(overlayLayer.Children);
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    [AvaloniaFact]
+    public async Task AvioraHost_forwards_Hero_configuration_properties_declaratively_and_dynamically()
+    {
+        var customEasing = new QuadraticEaseOut();
+        var host = new AvioraHost
+        {
+            HeroDuration = TimeSpan.FromMilliseconds(450),
+            HeroFlightMode = HeroFlightMode.Linear,
+            HeroShuttleMode = HeroShuttleMode.Direct,
+            HeroEasing = customEasing,
+            Content = new TextBlock { Text = "Hero Host Content" },
+        };
+        var window = new Window { Width = 500, Height = 400, Content = host };
+
+        try
+        {
+            Assert.Throws<ArgumentException>(() => host.HeroDuration = TimeSpan.FromMilliseconds(-1));
+
+            window.Show();
+            await FlushDispatcherAsync();
+
+            Assert.NotNull(host.HeroHost);
+            Assert.Equal(TimeSpan.FromMilliseconds(450), host.HeroHost!.Duration);
+            Assert.Equal(HeroFlightMode.Linear, host.HeroHost.FlightMode);
+            Assert.Equal(HeroShuttleMode.Direct, host.HeroHost.ShuttleMode);
+            Assert.Same(customEasing, host.HeroHost.Easing);
+
+            host.HeroDuration = TimeSpan.FromMilliseconds(180);
+            host.HeroFlightMode = HeroFlightMode.Arc;
+            host.HeroShuttleMode = HeroShuttleMode.Snapshot;
+            host.HeroEasing = null;
+
+            Assert.Equal(TimeSpan.FromMilliseconds(180), host.HeroHost.Duration);
+            Assert.Equal(HeroFlightMode.Arc, host.HeroHost.FlightMode);
+            Assert.Equal(HeroShuttleMode.Snapshot, host.HeroHost.ShuttleMode);
+            Assert.NotNull(host.HeroHost.Easing);
+            Assert.NotSame(customEasing, host.HeroHost.Easing);
         }
         finally
         {
