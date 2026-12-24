@@ -12,6 +12,7 @@
     <ResourceInclude Source="avares://Aviora.Controls/Themes/Controls/Dialog.axaml" />
     <ResourceInclude Source="avares://Aviora.Controls/Themes/Controls/Toast.axaml" />
     <ResourceInclude Source="avares://Aviora.Controls/Themes/Controls/Hero.axaml" />
+    <ResourceInclude Source="avares://Aviora.Controls/Themes/Controls/OtpInput.axaml" />
     <ResourceInclude Source="avares://Aviora.Controls/Themes/Controls/AvioraHost.axaml" />
   </ResourceDictionary.MergedDictionaries>
 </ResourceDictionary>

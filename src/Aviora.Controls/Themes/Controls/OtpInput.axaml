@@ -1,0 +1,74 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:controls="https://github.com/wobushiafa/Aviora">
+  <ControlTheme x:Key="{x:Type controls:OtpInput}"
+                TargetType="controls:OtpInput">
+    <Setter Property="HorizontalAlignment" Value="Left" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="FontSize" Value="18" />
+    <Setter Property="Foreground" Value="{DynamicResource AvioraTextBrush}" />
+    <Setter Property="SlotWidth" Value="40" />
+    <Setter Property="SlotHeight" Value="42" />
+    <Setter Property="SlotCornerRadius" Value="8" />
+    <Setter Property="SlotSpacing" Value="8" />
+    <Setter Property="SlotBackground" Value="{DynamicResource AvioraSurfaceBrush}" />
+    <Setter Property="SlotBorderBrush" Value="{DynamicResource AvioraBorderBrush}" />
+    <Setter Property="FocusedBorderBrush" Value="{DynamicResource AvioraAccentBrush}" />
+    <Setter Property="FocusRingShadow" Value="0 0 0 3 #300F766E" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <StackPanel Name="PART_SlotsHost"
+                    Orientation="Horizontal"
+                    Spacing="{TemplateBinding SlotSpacing}"
+                    TextElement.Foreground="{DynamicResource AvioraTextMutedBrush}"
+                    ClipToBounds="False" />
+      </ControlTemplate>
+    </Setter>
+
+    <Style Selector="^:small">
+      <Setter Property="SlotWidth" Value="32" />
+      <Setter Property="SlotHeight" Value="34" />
+      <Setter Property="SlotCornerRadius" Value="6" />
+      <Setter Property="FontSize" Value="14" />
+    </Style>
+    <Style Selector="^:medium">
+      <Setter Property="SlotWidth" Value="40" />
+      <Setter Property="SlotHeight" Value="42" />
+      <Setter Property="SlotCornerRadius" Value="8" />
+      <Setter Property="FontSize" Value="18" />
+    </Style>
+    <Style Selector="^:large">
+      <Setter Property="SlotWidth" Value="48" />
+      <Setter Property="SlotHeight" Value="50" />
+      <Setter Property="SlotCornerRadius" Value="10" />
+      <Setter Property="FontSize" Value="22" />
+    </Style>
+
+    <Style Selector="^:success">
+      <Setter Property="SlotBorderBrush" Value="{DynamicResource AvioraSuccessBrush}" />
+      <Setter Property="FocusedBorderBrush" Value="{DynamicResource AvioraSuccessBrush}" />
+      <Setter Property="StatusBackground" Value="{DynamicResource AvioraSuccessSubtleBrush}" />
+      <Setter Property="FocusRingShadow" Value="0 0 0 3 #3316A34A" />
+    </Style>
+    <Style Selector="^:warning">
+      <Setter Property="SlotBorderBrush" Value="{DynamicResource AvioraWarningBrush}" />
+      <Setter Property="FocusedBorderBrush" Value="{DynamicResource AvioraWarningBrush}" />
+      <Setter Property="StatusBackground" Value="{DynamicResource AvioraWarningSubtleBrush}" />
+      <Setter Property="FocusRingShadow" Value="0 0 0 3 #33D97706" />
+    </Style>
+    <Style Selector="^:error">
+      <Setter Property="SlotBorderBrush" Value="{DynamicResource AvioraDangerBrush}" />
+      <Setter Property="FocusedBorderBrush" Value="{DynamicResource AvioraDangerBrush}" />
+      <Setter Property="StatusBackground" Value="{DynamicResource AvioraDangerSubtleBrush}" />
+      <Setter Property="FocusRingShadow" Value="0 0 0 3 #33DC2626" />
+    </Style>
+
+    <Style Selector="^:readonly">
+      <Setter Property="SlotBackground" Value="{DynamicResource AvioraSurfaceRaisedBrush}" />
+    </Style>
+    <Style Selector="^:disabled">
+      <Setter Property="Opacity" Value="0.52" />
+      <Setter Property="SlotBackground" Value="{DynamicResource AvioraSubtleBrush}" />
+    </Style>
+  </ControlTheme>
+</ResourceDictionary>
