@@ -6,6 +6,30 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-24
+
+### Added
+
+- Added `Aviora.Core.Input` pure text-input rule engine (`TextInputMode`, `TextInputCharacterCasing`, `TextInputCoerceTrigger`, `ITextInputFilter`, `TextInputFilterOptions`, `TextInputFilterEngine`) and `TextInputAssist` attached properties (`InputRejected` routed event, full-width CJK normalization, fixed-decimal zero-padding, min/max clamping, character classes, regex, and custom filter strategies).
+- Added `OtpInput` segmented verification code / PIN control (`OtpInputStatus`, `OtpInputSize`, `OtpCompletedEventArgs`, `OtpInput.axaml`) with validation states, password masking (copy-blocked), grouped separators (`Separator` / `SeparatorInterval` / `SeparatorFactory`), smart paste, sparse slot editing, keyboard navigation, and `Completed` event/command.
+- Added `Badge` control (`BadgeType`, `BadgePlacement`, `BadgePanel`, `BadgeWave`, `Badge.axaml`) supporting wrapped and standalone inline modes, `Max` overflow (`{Max}+`), numeric roll transitions, `Show`/`ShowZero`, `IsDot`/`DotSize`, pulsing `IsProcessing` wave halo, 4-corner placement with `Offset`, custom `Value`/`ValueTemplate`, and custom colors/cutout borders.
+- Added semantic closed-path vector icons (`AvioraToastInfoIconGeometry`, `AvioraToastSuccessIconGeometry`, `AvioraToastWarningIconGeometry`, `AvioraToastErrorIconGeometry`, `AvioraToastCloseIconGeometry`) and custom `Icon`/`IconTemplate`/`ShowIcon` support on `Toast`.
+- Added attached `Hero.Key` property (freeing `Control.Tag`), `HeroDepartureSession` coordinated departure API, `CompositionCompletionClock` VSync-coalesced completion scheduler, `HeroHost.ArcHeight`/`MaxSnapshotRenderScaling`/`IsCornerRadiusAnimationEnabled`, `HeroFlightEventArgs.IsCancelled`/`ShuttleMode`, and `HeroOverlay` Escape/focus-trapping/focus-restoration support.
+- Added Chinese localization across `samples/Aviora.Demo` with new interactive showcase pages for `TextInputAssist`, `OtpInput`, and `Badge`, plus Light/Dark Skia-rendered preview boards in `README.md` and `README.en.md`.
+
+### Changed
+
+- Lowered `Aviora.Controls` minimum dependency baseline to `Avalonia 12.0.0` (`>= 12.0.0`) for maximum downstream compatibility across Avalonia 12.x, while upgrading `Aviora.Demo` and test projects to `Avalonia 12.2.2` and latest patch releases.
+- Cached static `GaugeZone` pens/geometries and `ActiveArc` pens/geometries in `GaugeBase` and `Thermometer` to eliminate per-frame allocations during high-frequency `Value` updates.
+- Added `EffectiveViewport` intersection checks and on-demand `LayoutUpdated` wake-on-unhide pausing to `BadgeWave`, `Loading`, and `ProgressRing` so offscreen or ancestor-hidden animations consume zero frames.
+
+### Fixed
+
+- Fixed single-frame fullscreen flicker and card blanking race during `HeroOverlay` + `HeroHost` `Direct` exits by unifying completion ownership under `HeroDepartureSession` and deferring source transform resets until after the overlay hides.
+- Fixed first-open fullscreen offset jump and fresh padded-container morph jump in `HeroHost` by deferring arrival bounds sampling until `LayoutUpdated` and verifying the entire ancestor chain has settled (`IsMeasureValid && IsArrangeValid`).
+- Fixed `HeroHost` shuttle `RenderTransformOrigin` (`TopLeft`) and aligned managed `Visual.Opacity` with compositor animation start values across `HeroHost`, `HeroTransitionControl`, and `HeroOverlay` so layout-triggered `SynchronizeCompositionProperties` never cancels GPU opacity fades.
+- Fixed `Toast` close button rendering without `FluentTheme` and removed AOT-unsafe parent bindings in `Toast.axaml`.
+
 ## [0.8.0] - 2026-12-09
 
 ### Added

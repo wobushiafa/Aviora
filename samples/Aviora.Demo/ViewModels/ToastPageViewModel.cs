@@ -70,7 +70,7 @@ public partial class ToastPageViewModel(IToastService toastService) : DemoPageVi
         Show("遥测数据管线已完成初始化。", "已连接", ToastSeverity.Information);
         Show("构建产物校验通过并已缓存。", "构建成功", ToastSeverity.Success);
         Show("内存占用已达到 84% 阈值。", "内存占用偏高", ToastSeverity.Warning);
-        _lastSession = toastService.Show(new ToastRequest("Release v0.8.0 已准备就绪，可以发布。")
+        _lastSession = toastService.Show(new ToastRequest("Release v0.9.0 已准备就绪，可以发布。")
         {
             Title = "部署就绪",
             Severity = ToastSeverity.Success,
